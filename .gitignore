@@ -1,0 +1,16 @@
+.DS_Store
+
+# Store real account
+.env
+
+# Obsidian Games files
+ObsidianGames/
+
+# Build output (see scripts/config.sh: build/ inside OG_CACHE)
+/prebuilt.lock
+/prebuilt/*.stage.*/
+/prebuilt/*.og-previous/
+build/
+.build/
+.cache/
+.pi/*.sqlite*

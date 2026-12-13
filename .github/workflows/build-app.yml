@@ -1,0 +1,116 @@
+# Builds "Obsidian Games.app" with scripts/make-app.sh when the prebuilt files, the
+# scripts or the window change, after the offline checks of scripts/test.sh, and uploads
+# it as a zip artifact.
+#
+# The app takes the prebuilt files as they are, so it can only be built once they match
+# the patches. When they don't, the Build patches workflow rebuilds them first; its commit
+# back to main (made with GITHUB_TOKEN) starts no push run, so this workflow also runs
+# after every successful Build patches run on main.
+#
+# The Release workflow calls it with a version; the prebuilt files must then match.
+name: Build app
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'app/**'
+      - 'prebuilt/**'
+      - 'scripts/**'
+      - '.github/workflows/build-app.yml'
+  pull_request:
+    paths:
+      - 'app/**'
+      - 'prebuilt/**'
+      - 'scripts/**'
+      - '.github/workflows/build-app.yml'
+  workflow_run:
+    workflows: [Build patches]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      version:
+        description: 'The app version (APP_VERSION) to build'
+        type: string
+        required: true
+    outputs:
+      artifact:
+        description: 'The name of the uploaded zip artifact'
+        value: ${{ jobs.app.outputs.artifact }}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-app-${{ github.event_name == 'workflow_run' && 'refs/heads/main' || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    # Xcode 26's actool crashes on the Icon Composer icons in app/icons; use the
+    # Xcode the app is built with locally (make-app.sh honours DEVELOPER_DIR).
+    runs-on: xcode-27
+    timeout-minutes: 30
+    outputs:
+      artifact: ${{ steps.zip.outputs.name }}
+    env:
+      OG_CACHE: ${{ github.workspace }}-cache
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      # empty except for a release; config.sh then keeps its own APP_VERSION
+      VERSION: ${{ inputs.version }}
+    steps:
+      # after Build patches, take main as it is now, with its commit of the prebuilt files
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'workflow_run' && 'main' || '' }}
+
+      - name: Check the prebuilt files match the patches
+        id: prebuilt
+        run: |
+          stale=$(scripts/stale-prebuilt.sh | tr '\n' ' ')
+          if [ -z "$stale" ]; then
+            echo "ready=true" >>"$GITHUB_OUTPUT"
+          elif [ "$GITHUB_EVENT_NAME" = workflow_run ] || [ -n "$VERSION" ]; then
+            echo "::error::prebuilt is out of date for: $stale. Rebuild it (Build patches) before releasing."
+            exit 1
+          else
+            echo "ready=false" >>"$GITHUB_OUTPUT"
+            echo "::notice::prebuilt is out of date for: $stale. Build patches rebuilds it; on main this workflow then runs again."
+          fi
+
+      - name: Run the offline checks
+        if: steps.prebuilt.outputs.ready == 'true'
+        run: scripts/test.sh
+
+      - name: Build the app
+        if: steps.prebuilt.outputs.ready == 'true'
+        run: scripts/make-app.sh
+
+      - name: Zip the app
+        if: steps.prebuilt.outputs.ready == 'true'
+        id: zip
+        run: |
+          app=$(bash -c '. scripts/config.sh >/dev/null 2>&1; printf %s "$OG_APP"')
+          version=$(bash -c '. scripts/config.sh >/dev/null 2>&1; printf %s "$APP_VERSION"')
+          if [ -n "$VERSION" ]; then
+            zip="$RUNNER_TEMP/Obsidian-Games-$version.zip"
+          else
+            zip="$RUNNER_TEMP/Obsidian-Games-$version-${GITHUB_SHA::7}.zip"
+          fi
+          codesign --verify --deep "$app"
+          # ditto keeps the bundle's symlinks, modes and signature
+          ditto -c -k --keepParent "$app" "$zip"
+          echo "zip=$zip" >>"$GITHUB_OUTPUT"
+          echo "name=${zip##*/}" >>"$GITHUB_OUTPUT"
+          ls -lh "$zip"
+
+      - name: Upload the app
+        if: steps.prebuilt.outputs.ready == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.zip.outputs.name }}
+          path: ${{ steps.zip.outputs.zip }}
+          if-no-files-found: error

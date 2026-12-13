@@ -1,0 +1,30 @@
+# Use LF for all text, including on Windows.
+* text=auto eol=lf
+
+*.swift text
+*.sh text
+*.json text
+*.yaml text
+*.yml text
+*.md text linguist-documentation
+
+# Blank context lines in a patch contain a space, even at EOF.
+*.patch text whitespace=-trailing-space
+
+# Third-party components, licenses, and build metadata.
+prebuilt/** linguist-vendored
+prebuilt/*/COPYING.LIB text
+prebuilt/*/LICENSE text
+prebuilt/*/SHA256SUMS text
+prebuilt/*/VERSION text
+
+# Keep icons and compiled libraries byte-for-byte intact.
+*.png binary !eol
+*.dll binary !eol
+*.drv binary !eol
+*.so binary !eol
+
+# Source archives need the build scripts, but not Git or CI configuration.
+/.gitattributes text export-ignore
+/.gitignore text export-ignore
+/.github export-ignore
