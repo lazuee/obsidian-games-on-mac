@@ -19,3 +19,4 @@ patches, in this order:
   patches/021-winemac-drop-dock-icon.patch sha256 d7baddf9d39c01793c12ac0431eb3e297767a867788211e7678c9f14d0610f6f
   patches/024-winemac-native-fullscreen.patch sha256 8b5734c8c2e23b4561a16d4f0035e35329f363804361ce03bf93562c81fd705b
   patches/025-winemac-keep-first-position.patch sha256 65f12656bbb321ec2299dafcb2c3c74a3d72ac543a0d2db4e2082fbb08bfe73b
+  patches/027-winemac-launcher-settings.patch sha256 5f155cf4bdec1f605280102d8a9eee929bb7977ee9ff37c815385ab834dcad50

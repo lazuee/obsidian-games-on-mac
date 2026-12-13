@@ -78,8 +78,17 @@ When you quit the game, the launcher reappears if it's still running.
 
 #### Change settings
 
-Edit `~/Library/Application Support/Obsidian Games/config.conf`. Quit the game and launcher,
-then reopen the app.
+With the launcher in front, choose **Obsidian Games → Settings…** (⌘,). This menu item
+is only in the launcher, not the installer or the game. Choose a game frame limit or
+type one (`0` for unlimited), adjust HDR boost, Wine synchronization or logging, and
+click **Save**.
+
+- **Frame limit and HDR:** Take effect the next time the game starts. If it’s running,
+  quit just the game and click **Play** again. The launcher can stay open.
+- **Wine synchronization and logging:** Quit both the game and launcher, then reopen the app.
+
+You can also edit `~/Library/Application Support/Obsidian Games/config.conf` manually.
+The launcher reads manual edits on startup, so restart it after editing the file.
 
 | Default in `config.conf` | Effect |
 |---|---|
@@ -88,8 +97,8 @@ then reopen the app.
 | `WINEMSYNC=1` | Enables Wine's macOS thread synchronization. |
 | `WINEDEBUG=-all` | Disables Wine debug output. |
 
-If you put your own `mtld3d.conf` beside `ros64.exe`, the app leaves it alone.
-Set the frame cap and HDR there instead of in `config.conf`.
+If you put your own `mtld3d.conf` beside `ros64.exe`, the app leaves it alone and disables
+the frame limit and HDR controls. Set those options in `mtld3d.conf` instead.
 
 #### Update or repair an installation
 
@@ -119,7 +128,7 @@ against each component's `VERSION` file.
 |---|---|
 | `scripts/build.sh status` | Reports the installed bottle's state without changing it. Look for `ready=yes` and `patches=ok`. |
 | `scripts/stale-prebuilt.sh` | Lists components that no longer match the patches, engine or Wine source. |
-| `scripts/test.sh` | Runs offline installation and recovery tests in a temporary checkout. |
+| `scripts/test.sh` | Tests installation, recovery and launcher settings offline in a temporary checkout. |
 
 #### Build and publish a release
 

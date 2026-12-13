@@ -161,7 +161,12 @@ REG
 esac
 STUB
 printf '#!/bin/bash\nexit 0\n' >"$engine/bin/wineserver"
-printf '#!/bin/bash\necho "launch $WINE_MAC_APP_BUNDLE $PWD $1"\n' >"$engine/lib/wine/x86_64-unix/wine"
+cat >"$engine/lib/wine/x86_64-unix/wine" <<'STUB'
+#!/bin/bash
+echo "launch $WINE_MAC_APP_BUNDLE $PWD $1"
+echo "settings $WINE_MAC_LAUNCHER_CONFIG ${WINE_MAC_CUSTOM_MTLD3D:-0} $WINEMSYNC $WINEDEBUG"
+echo "writer $WINE_MAC_MTLD3D_WRITER"
+STUB
 chmod 755 "$engine/bin/"* "$engine/lib/wine/x86_64-unix/wine"
 for i in "${!PATCH_FILES[@]}"; do
   IFS='|' read -r src rel kind mode stock <<<"${PATCH_FILES[$i]}"
@@ -427,8 +432,47 @@ rm "$OG_MAC_DATA/mac-only"
 conf="$OG_GAME_DIR/RosOrigin/x64/mtld3d.conf"
 grep -qxF 'present.maxFps = 42' "$conf"
 grep -qxF 'color.hdr.enable = true' "$conf"
-printf 'user file\n' >"$conf"
+grep -Fxq "settings $OG_CONFIG 0 1 -all" "$OG_WINE_LOG"
+export WINE_MAC_MTLD3D_WRITER="$HERE/mtld3d.sh"
+grep -Fxq "writer $WINE_MAC_MTLD3D_WRITER" "$OG_WINE_LOG"
+
+# Run the same test under each loader name. Only the launcher gets Settings…
+xcrun clang -arch x86_64 -framework AppKit -Wl,-rpath,"$OG_PREBUILT/ntdll" -Wl,-rpath,"$OG_PREBUILT/win32u" \
+  "$HERE/test-launcher-settings.m" -o "$T/$LAUNCHER_NAME"
+cat >"$OG_CONFIG" <<'CONF'
+MAX_FPS=30
+export MAX_FPS="42" # custom cap
+GAME_HDR=yes
+WINEDEBUG=-all,ros64.exe:+seh
+RUST_LOG=warn
+CONF
+for other in "$GAME_EXE" "$AGC_EXE"; do
+  cp "$T/$LAUNCHER_NAME" "$T/$other"
+  "$T/$other" "$OG_PREBUILT/winemac/winemac.so" "$OG_CONFIG" no-menu
+done
+# Check what the next Play will read *before* launch.sh runs again.
+"$T/$LAUNCHER_NAME" "$OG_PREBUILT/winemac/winemac.so" "$OG_CONFIG" display
+grep -Fxq 'present.maxFps = 117' "$conf"
+grep -Fxq 'color.hdr.enable = false' "$conf"
+grep -Fxq 'export MAX_FPS="117" # custom cap' "$OG_CONFIG"
+"$T/$LAUNCHER_NAME" "$OG_PREBUILT/winemac/winemac.so" "$OG_CONFIG"
+if grep -q 'present.maxFps' "$conf"; then fail 'uncapping required a launcher restart'; fi
+grep -Fxq 'MAX_FPS=30' "$OG_CONFIG"
+grep -Fxq 'export MAX_FPS="0" # custom cap' "$OG_CONFIG"
+grep -Fxq 'RUST_LOG=warn' "$OG_CONFIG"
 "$HERE/launch.sh"
+grep -Fxq "settings $OG_CONFIG 0 0 -all,ros64.exe:+seh" "$OG_WINE_LOG"
+"$T/$LAUNCHER_NAME" "$OG_PREBUILT/winemac/winemac.so" "$OG_CONFIG" reopen
+grep -qxF 'color.hdr.enable = false' "$conf"
+if grep -q 'present.maxFps' "$conf"; then fail 'uncapped frame rate'; fi
+ok 'launcher-only Settings, immediate FPS/HDR saves, Wine restart and config round-trip'
+
+# Re-check ownership on Save even if the custom file appeared after launch.
+printf 'user file\n' >"$conf"
+reject "$WINE_MAC_MTLD3D_WRITER" 120 1
+grep -qx 'user file' "$conf"
+"$HERE/launch.sh"
+grep -Fxq "settings $OG_CONFIG 1 0 -all,ros64.exe:+seh" "$OG_WINE_LOG"
 grep -qx 'user file' "$conf"
 "$HERE/set-retina-scale.sh" >"$T/progress"
 grep -qx 'RetinaScale=1.5  LogPixels=144' "$T/progress"

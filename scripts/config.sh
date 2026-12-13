@@ -153,7 +153,7 @@ MTLD3D_MANIFEST_SHA256=2b085b9feff82c7084b52030578eefd2fe59e92e9eeab45c0fc1e14fd
 
 # Flat in the checkout and the bundle: Swift syncs executable permissions too.
 APP_COMMANDS=(build.sh status.sh install-engine.sh install-game.sh install-patches.sh
-  configure.sh uninstall.sh launch.sh set-retina-scale.sh collect-logs.sh)
+  configure.sh uninstall.sh launch.sh mtld3d.sh set-retina-scale.sh collect-logs.sh)
 APP_LIBRARIES=(config.sh lib.sh lib-wine.sh lib-download.sh lib-patches.sh lib-prebuilt.sh)
 
 # Engine release, unpacked loader and stock file checksums

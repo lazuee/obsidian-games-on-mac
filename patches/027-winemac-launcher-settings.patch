@@ -1,0 +1,363 @@
+Add Settings… (Cmd+,) to the Obsidian Games launcher's application menu.
+
+The first launch from setup starts a child process. On later opens the installer
+execs the launcher in place, and macOS can already consider it a regular app.
+In that case Wine skipped creating the entire menu bar. Install it on the first
+window even without a policy change, but don't reactivate or rebuild on focus.
+
+Only offer Settings when launch.sh supplies WINE_MAC_LAUNCHER_CONFIG and ntdll
+names this process obs_launcher.exe. Other Wine children inherit the path.
+
+Save FPS/HDR through the same mtld3d.sh writer used at launch, so the game can
+pick up changes on the next Play without restarting the launcher. Wine's MSync
+and debug options still need a new Wine session.
+
+--- a/dlls/winemac.drv/cocoa_app.m
++++ b/dlls/winemac.drv/cocoa_app.m
+@@ -193,6 +193,306 @@
+ }
+ 
+ 
++/* The launcher owns this window. It has no Windows counterpart. */
++@interface WineLauncherSettings : NSWindow <NSComboBoxDelegate>
++{
++    NSString *path, *original;
++    NSDictionary *initialValues;
++    NSComboBox *fps;
++    NSButton *hdr, *msync;
++    NSPopUpButton *logging;
++    NSTextField *notice;
++}
++@end
++
++@implementation WineLauncherSettings
++
+++ (const char *)configPath
++{
++    const char *config = getenv("WINE_MAC_LAUNCHER_CONFIG");
++
++    /* Children inherit the environment. Use the exe name set by ntdll's
++       set_process_name(), not the identity Launch Services has for this PID. */
++    if (!config || !*config || strcmp(getprogname(), "obs_launcher.exe")) return NULL;
++    return config;
++}
++
+++ (BOOL)needsMenu
++{
++    if (![self configPath]) return NO;
++    NSMenu *menu = NSApp.mainMenu.itemArray.firstObject.submenu;
++    return !menu || [menu indexOfItemWithTarget:self andAction:@selector(showSettings:)] < 0;
++}
++
+++ (void)addToMenu:(NSMenu *)menu
++{
++    const char *config = [self configPath];
++    NSMenuItem *item;
++
++    if (!config) return;
++    item = [menu addItemWithTitle:@"Settings…" action:@selector(showSettings:) keyEquivalent:@","];
++    item.target = self;
++    item.representedObject = [[NSString stringWithUTF8String:config] stringByResolvingSymlinksInPath];
++    [menu addItem:[NSMenuItem separatorItem]];
++}
++
++/* config.conf is shell input. Read literal assignments as data, never execute
++   them here. Replace just the last value, retaining quotes and comments. */
++static NSRange setting_range(NSString *text, NSString *key)
++{
++    NSString *pattern = [NSString stringWithFormat:
++        @"(?m)^[ \\t]*(?:export[ \\t]+)?%@=([\"']?)([-+a-zA-Z0-9_,.:]*)\\1(?:[ \\t]+#.*)?[ \\t]*$", key];
++    NSRegularExpression *re = [NSRegularExpression regularExpressionWithPattern:pattern options:0 error:NULL];
++    NSTextCheckingResult *match = [[re matchesInString:text options:0 range:NSMakeRange(0, text.length)] lastObject];
++    return match ? [match rangeAtIndex:2] : NSMakeRange(NSNotFound, 0);
++}
++
++- (NSString *)setting:(NSString *)key fallback:(NSString *)fallback
++{
++    NSRange range = setting_range(original, key);
++    return range.location == NSNotFound ? fallback : [original substringWithRange:range];
++}
++
++- (NSDictionary *)values
++{
++    return @{@"MAX_FPS": fps.stringValue, @"GAME_HDR": hdr.state ? @"1" : @"0",
++             @"WINEMSYNC": msync.state ? @"1" : @"0", @"WINEDEBUG": logging.selectedItem.representedObject};
++}
++
++- (BOOL)displayChanged:(NSDictionary *)values
++{
++    return ![values[@"MAX_FPS"] isEqual:initialValues[@"MAX_FPS"]] ||
++           ![values[@"GAME_HDR"] isEqual:initialValues[@"GAME_HDR"]];
++}
++
++- (void)updateNotice:(id)sender
++{
++    NSDictionary *values = [self values];
++    if (![values[@"WINEMSYNC"] isEqual:initialValues[@"WINEMSYNC"]] ||
++        ![values[@"WINEDEBUG"] isEqual:initialValues[@"WINEDEBUG"]])
++        notice.stringValue = @"Restart the launcher and game to apply Wine changes.";
++    else if ([self displayChanged:values])
++        notice.stringValue = @"Restart only the game if it’s running. The launcher can stay open.";
++    else if (!fps.enabled)
++        notice.stringValue = @"Your mtld3d.conf controls the frame limit and HDR.";
++    else
++        notice.stringValue = @"No changes to save.";
++    notice.textColor = [NSColor secondaryLabelColor];
++}
++
++- (void)controlTextDidChange:(NSNotification *)note
++{
++    [self updateNotice:nil];
++}
++
++- (void)comboBoxSelectionDidChange:(NSNotification *)note
++{
++    /* NSComboBox sends this before updating stringValue. */
++    dispatch_async(dispatch_get_main_queue(), ^{ [self updateNotice:nil]; });
++}
++
++- (instancetype)initWithPath:(NSString *)file contents:(NSString *)text
++{
++    self = [super initWithContentRect:NSZeroRect styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable
++                              backing:NSBackingStoreBuffered defer:YES];
++    if (!self) return nil;
++    self.title = @"Settings";
++    self.releasedWhenClosed = YES;
++    path = [file copy];
++    original = [text copy];
++
++    fps = [[[NSComboBox alloc] init] autorelease];
++    [fps addItemsWithObjectValues:@[@"0", @"30", @"60", @"90", @"120", @"144", @"165", @"240"]];
++    fps.stringValue = [self setting:@"MAX_FPS" fallback:@"60"];
++    fps.delegate = self;
++    [fps.widthAnchor constraintEqualToConstant:84].active = YES;
++    [fps setAccessibilityLabel:@"Frame limit in frames per second"];
++    NSStackView *limit = [NSStackView stackViewWithViews:@[fps, [NSTextField labelWithString:@"FPS (0 for unlimited)"]]];
++
++    hdr = [NSButton checkboxWithTitle:@"Enable HDR boost" target:self action:@selector(updateNotice:)];
++    hdr.state = [@[@"1", @"y", @"yes", @"true", @"on"] containsObject:[self setting:@"GAME_HDR" fallback:@"0"]];
++    msync = [NSButton checkboxWithTitle:@"Use MSync for thread synchronization" target:self action:@selector(updateNotice:)];
++    msync.state = [[self setting:@"WINEMSYNC" fallback:@"1"] intValue] != 0;
++
++    logging = [[[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO] autorelease];
++    logging.target = self;
++    logging.action = @selector(updateNotice:);
++    [logging setAccessibilityLabel:@"Wine logging"];
++    NSString *debug = [self setting:@"WINEDEBUG" fallback:@"-all"];
++    NSArray *levels = @[@"-all", @"-all,err+all", @"-all,err+all,warn+all"];
++    [logging addItemsWithTitles:@[@"Off", @"Errors", @"Errors and warnings"]];
++    for (NSUInteger i = 0; i < levels.count; i++)
++        [logging itemAtIndex:i].representedObject = levels[i];
++    if (![levels containsObject:debug])
++    {
++        [logging addItemWithTitle:@"Custom (config.conf)"];
++        logging.lastItem.representedObject = debug;
++    }
++    [logging selectItemAtIndex:[logging indexOfItemWithRepresentedObject:debug]];
++
++    NSGridView *grid = [NSGridView gridViewWithViews:@[
++        @[[NSTextField labelWithString:@"Game frame limit:"], limit],
++        @[[NSGridCell emptyContentView], hdr],
++        @[[NSTextField labelWithString:@"Wine:"], msync],
++        @[[NSTextField labelWithString:@"Logging:"], logging]
++    ]];
++    grid.rowSpacing = 10;
++    grid.columnSpacing = 12;
++    [grid rowAtIndex:1].bottomPadding = 10;
++    grid.yPlacement = NSGridCellPlacementCenter;
++    [grid columnAtIndex:0].xPlacement = NSGridCellPlacementTrailing;
++    [grid columnAtIndex:1].xPlacement = NSGridCellPlacementLeading;
++
++    if (getenv("WINE_MAC_CUSTOM_MTLD3D")) fps.enabled = hdr.enabled = NO;
++    initialValues = [[self values] copy];
++    notice = [NSTextField labelWithString:@""];
++    notice.font = [NSFont systemFontOfSize:[NSFont smallSystemFontSize]];
++    [self updateNotice:nil];
++
++    NSButton *cancel = [NSButton buttonWithTitle:@"Cancel" target:self action:@selector(performClose:)];
++    NSButton *save = [NSButton buttonWithTitle:@"Save" target:self action:@selector(saveSettings:)];
++    cancel.keyEquivalent = @"\e";
++    save.keyEquivalent = @"\r";
++    NSStackView *buttons = [[[NSStackView alloc] init] autorelease];
++    [buttons setViews:@[cancel, save] inGravity:NSStackViewGravityTrailing];
++    NSStackView *stack = [NSStackView stackViewWithViews:@[grid, notice, buttons]];
++    stack.orientation = NSUserInterfaceLayoutOrientationVertical;
++    stack.alignment = NSLayoutAttributeTrailing;
++    stack.spacing = 20;
++    [notice.widthAnchor constraintEqualToAnchor:grid.widthAnchor].active = YES;
++    NSSize size = stack.fittingSize;
++    stack.frame = NSMakeRect(24, 20, size.width, size.height);
++    [self setContentSize:NSInsetRect(stack.frame, -24, -20).size];
++    [self.contentView addSubview:stack];
++    self.initialFirstResponder = fps;
++    return self;
++}
++
++- (void)dealloc
++{
++    [path release];
++    [original release];
++    [initialValues release];
++    [super dealloc];
++}
++
++static NSString *read_settings(NSString *file)
++{
++    NSError *error = nil;
++    NSString *text = [NSString stringWithContentsOfFile:file encoding:NSUTF8StringEncoding error:&error];
++    if (!text && error.code == NSFileReadNoSuchFileError) return @"";
++    if (!text) [NSApp presentError:error];
++    return text;
++}
++
+++ (void)showSettings:(NSMenuItem *)sender
++{
++    for (NSWindow *window in NSApp.windows)
++        if ([window isKindOfClass:self] && window.isVisible)
++        {
++            [window makeKeyAndOrderFront:nil];
++            return;
++        }
++
++    NSString *file = sender.representedObject;
++    NSString *text = read_settings(file);
++    if (!text) return;
++    WineLauncherSettings *window = [[self alloc] initWithPath:file contents:text];
++    [window center];
++    [window makeKeyAndOrderFront:nil];
++}
++
++/* Use launch.sh's renderer writer, not another copy of the format or file
++   ownership rules. Never evaluate config.conf from the running launcher. */
++- (NSString *)applyDisplaySettings:(NSDictionary *)values
++{
++    const char *writer = getenv("WINE_MAC_MTLD3D_WRITER"), *dir = getenv("OG_GAME_DIR");
++    NSString *failure = @"Could not update mtld3d.conf. Restart the launcher before playing.";
++    if (!writer || !*writer || !dir || !*dir) return failure;
++
++    NSTask *task = [[[NSTask alloc] init] autorelease];
++    task.executableURL = [NSURL fileURLWithPath:[NSString stringWithUTF8String:writer]];
++    task.arguments = @[values[@"MAX_FPS"], values[@"GAME_HDR"]];
++    task.environment = @{@"PATH": @"/usr/bin:/bin", @"HOME": NSHomeDirectory(),
++                         @"OG_GAME_DIR": [NSString stringWithUTF8String:dir]};
++    if (![task launchAndReturnError:NULL]) return failure;
++    [task waitUntilExit];
++    if (task.terminationReason != NSTaskTerminationReasonExit) return failure;
++    switch (task.terminationStatus)
++    {
++        case 0: return nil;
++        case 3: return @"Your custom mtld3d.conf was left unchanged. Set the frame limit and HDR there.";
++        case 4: return @"The game was not found. Reopen the launcher after installing the game.";
++        default: return failure;
++    }
++}
++
++- (void)saveSettings:(id)sender
++{
++    NSDictionary *values = [self values];
++    NSString *cap = values[@"MAX_FPS"];
++    NSCharacterSet *invalid = [[NSCharacterSet characterSetWithCharactersInString:@"0123456789"] invertedSet];
++    if ([self displayChanged:values] &&
++        (!cap.length || [cap rangeOfCharacterFromSet:invalid].location != NSNotFound || cap.longLongValue > INT_MAX))
++    {
++        notice.stringValue = @"Enter a whole number of FPS, or 0 for unlimited.";
++        notice.textColor = [NSColor systemRedColor];
++        [self makeFirstResponder:fps];
++        return;
++    }
++
++    NSMutableString *text = [NSMutableString stringWithString:original];
++    for (NSString *key in values)
++    {
++        NSString *value = values[key];
++        if ([value isEqual:initialValues[key]]) continue;
++        NSRange range = setting_range(text, key);
++        if (range.location != NSNotFound)
++            [text replaceCharactersInRange:range withString:value];
++        else
++        {
++            if (text.length && ![text hasSuffix:@"\n"]) [text appendString:@"\n"];
++            [text appendFormat:@"%@=%@\n", key, value];
++        }
++    }
++
++    if (![text isEqual:original])
++    {
++        NSError *error = nil;
++        NSString *current = read_settings(path);
++        if (!current) return;
++        if (![current isEqual:original])
++        {
++            notice.stringValue = @"config.conf changed. Close Settings and open it again.";
++            notice.textColor = [NSColor systemRedColor];
++            return;
++        }
++        if (![text writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:&error])
++        {
++            [NSApp presentError:error];
++            return;
++        }
++        if ([self displayChanged:values])
++        {
++            NSString *warning = [self applyDisplaySettings:values];
++            if (warning)
++            {
++                NSAlert *alert = [[[NSAlert alloc] init] autorelease];
++                alert.messageText = @"Settings saved to config.conf only";
++                alert.informativeText = warning;
++                [alert beginSheetModalForWindow:self completionHandler:^(NSModalResponse response) {
++                    [self close];
++                }];
++                return;
++            }
++        }
++    }
++    [self close];
++}
++
++@end
++
++
+ @implementation WineApplication
+ 
+ @synthesize wineController;
+@@ -402,7 +702,12 @@
+ 
+     - (void) transformProcessToForeground:(BOOL)activateIfTransformed
+     {
+-        if ([NSApp activationPolicy] != NSApplicationActivationPolicyRegular)
++        BOOL transform = [NSApp activationPolicy] != NSApplicationActivationPolicyRegular;
++
++        /* A direct launch execs Wine in an already-regular app. Its activation
++           policy can survive exec without a menu bar. Check the actual item:
++           even windowsMenu can refer to a menu that's no longer installed. */
++        if (transform || [WineLauncherSettings needsMenu])
+         {
+             NSMenu* mainMenu;
+             NSMenu* submenu;
+@@ -439,10 +744,12 @@
+                 }
+             }
+ 
+-            [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
+-
+-            if (activateIfTransformed)
+-                [self tryToActivateIgnoringOtherApps:YES];
++            if (transform)
++            {
++                [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
++                if (activateIfTransformed)
++                    [self tryToActivateIgnoringOtherApps:YES];
++            }
+ 
+             if (!enable_app_nap)
+             {
+@@ -461,6 +768,8 @@
+             submenu = [[[NSMenu alloc] initWithTitle:WineLocalizedString(STRING_MENU_WINE)] autorelease];
+             bundleName = [[NSBundle mainBundle] objectForInfoDictionaryKey:(NSString*)kCFBundleNameKey];
+ 
++            [WineLauncherSettings addToMenu:submenu];
++
+             if ([bundleName length])
+                 title = [NSString stringWithFormat:WineLocalizedString(STRING_MENU_ITEM_HIDE_APPNAME), bundleName];
+             else
