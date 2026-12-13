@@ -330,6 +330,25 @@ codesign --verify "$OG_LAUNCHER_APP"
 codesign --verify "$OG_AGC_APP"
 ok 'bundle metadata, categories and scoped permissions on install, Sync and configure'
 
+# Before patch 031, both Winsock DLLs were stock and had no backups.
+# Such a bottle must be upgradable with Sync, without downloading the engine.
+for arch in x86_64 i386; do
+  dll="$OG_ENGINE/lib/wine/$arch-windows/ws2_32.dll"
+  mv "$dll.stock" "$dll"
+done
+build status >"$T/status"
+grep -qx 'patches=update' "$T/status"
+for arch in x86_64 i386; do
+  grep -qxF "unpatched_file=wine/lib/wine/$arch-windows/ws2_32.dll" "$T/status"
+done
+build patches >"$T/progress"
+for arch in x86_64 i386; do
+  rel="$arch-windows/ws2_32.dll"
+  cmp "$OG_PREBUILT/ws2_32/$rel" "$OG_ENGINE/lib/wine/$rel"
+  cmp "$engine/lib/wine/$rel" "$OG_ENGINE/lib/wine/$rel.stock"
+done
+ok 'offline Winsock upgrade preserves the original 32-bit and 64-bit DLLs'
+
 # An older bottle has the stock renderer with no .stock backups. It must
 # be eligible for an offline Sync, not an engine download or prefix reset.
 renderer="$OG_ENGINE/lib/wine/d3d9/mtld3d"
