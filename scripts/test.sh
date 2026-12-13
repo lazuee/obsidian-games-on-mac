@@ -220,7 +220,9 @@ grep -qF '"GrabPointer"="n"' "$OG_PREFIX/user.reg"
 [ "$(grep -c '^"NativeFullscreen"=' "$OG_PREFIX/user.reg")" = 1 ] || fail 'fullscreen scope'
 grep -B1 -Fx '"NativeFullscreen"="y"' "$OG_PREFIX/user.reg" |
   grep -Fq '[Software\\Wine\\AppDefaults\\ros64.exe\\Mac Driver]' || fail 'game fullscreen'
-[ -s "$OG_CACHE/installs-1.32.json" ] || fail 'game cache'
+installed_version=$(game_version)
+[ -n "$installed_version" ] || fail 'missing game version in registry'
+[ -s "$OG_CACHE/installs-$installed_version.json" ] || fail "game cache for version $installed_version"
 build status >"$T/status"
 grep -qx 'patches=ok' "$T/status"
 grep -qx 'ready=yes' "$T/status"
