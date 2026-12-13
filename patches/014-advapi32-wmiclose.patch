@@ -1,0 +1,29 @@
+--- a/dlls/advapi32/advapi32.spec	2026-11-05 19:11:41.263002578 +0000
++++ b/dlls/advapi32/advapi32.spec	2026-11-05 19:11:41.263971265 +0000
+@@ -837,7 +837,7 @@
+ # @ stub UsePinForEncryptedFilesW
+ # @ stub WaitServiceState
+ @ stub WdmWmiServiceMain
+-@ stub WmiCloseBlock
++@ stdcall WmiCloseBlock(long)
+ # @ stub WmiCloseTraceWithCursor
+ # @ stub WmiConvertTimestamp
+ # @ stub WmiDevInstToInstanceNameA
+--- a/dlls/advapi32/wmi.c	2026-11-05 19:11:41.262984820 +0000
++++ b/dlls/advapi32/wmi.c	2026-11-05 19:11:41.263953063 +0000
+@@ -104,6 +104,15 @@
+ }
+ 
+ /******************************************************************************
++ * WmiCloseBlock [ADVAPI32.@]
++ */
++ULONG WINAPI WmiCloseBlock(WMIHANDLE handle)
++{
++    FIXME("%p: stub\n", handle);
++    return ERROR_SUCCESS;
++}
++
++/******************************************************************************
+  * WmiOpenBlock [ADVAPI32.@]
+  */
+ ULONG WINAPI WmiOpenBlock(GUID *guid, ULONG access, WMIHANDLE *handle)
