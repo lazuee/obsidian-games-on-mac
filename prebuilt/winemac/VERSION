@@ -21,3 +21,4 @@ patches, in this order:
   patches/025-winemac-keep-first-position.patch sha256 65f12656bbb321ec2299dafcb2c3c74a3d72ac543a0d2db4e2082fbb08bfe73b
   patches/027-winemac-launcher-settings.patch sha256 5f155cf4bdec1f605280102d8a9eee929bb7977ee9ff37c815385ab834dcad50
   patches/028-winemac-check-for-updates.patch sha256 7b11fa751e46b555633ea853b963378e2a1d0cb9e8ba43cda9e2734f46f8a2c4
+  patches/029-winemac-quit-wine-with-launcher.patch sha256 a1164a125c7041833fc2f059198083416b2767dc5b8d7a530573c252fbe9b0f2

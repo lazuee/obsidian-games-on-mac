@@ -72,9 +72,12 @@ After setup, `Obsidian Games.app` opens the launcher directly unless the bottle 
 |---|---|
 | Turn on **Settings → Basics → Full Screen** in ROS: Origin | The game moves to its own macOS Space. Turn it off to return to windowed mode. |
 | Leave full screen with the green window button | The game returns to the desktop but its **Full Screen** setting stays on. |
-| Press ⌘Q | The active game or launcher closes without asking. Wine forces it to quit if it's still running after 5 seconds. |
+| Press ⌘Q in the game | The game quits and the launcher reappears. |
+| Quit the launcher | The game closes, then Wine shuts down the entire Obsidian Games bottle, including AlphaGuard and background processes. |
 
-When you quit the game, the launcher reappears if it's still running.
+Minimizing or hiding the launcher keeps the game running. If the launcher exits,
+even after a crash or Force Quit, the game has up to 5 seconds to close normally
+before Wine shuts down. Other Wine bottles aren't affected.
 
 #### Change settings
 

@@ -3,15 +3,18 @@
 #import <objc/runtime.h>
 #include <assert.h>
 #include <dlfcn.h>
+#include <unistd.h>
 
 void testLauncherUpdates(NSMenuItem *item);
 
 // Simulate both Launch Services entry paths without putting the test process in the Dock.
 @interface TestApplication : NSApplication
 @property NSApplicationActivationPolicy policy;
+@property unsigned quitRequests;
 @end
 
 @implementation TestApplication
+- (void)terminate:(id)sender { assert([NSThread isMainThread]); _quitRequests++; }
 - (NSApplicationActivationPolicy)activationPolicy { return _policy; }
 - (BOOL)setActivationPolicy:(NSApplicationActivationPolicy)policy { _policy = policy; return YES; }
 @end
@@ -47,6 +50,69 @@ static void swapTitles(void)
 + (id)sharedController;
 - (void)transformProcessToForeground:(BOOL)activate;
 @end
+
+// Run the real driver at both ends. The launcher reports the PID it would
+// pass to its children, then waits for EOF or an abrupt exit.
+static void testLauncherExit(char **argv)
+{
+    TestApplication *app = (TestApplication *)NSApp;
+    Class controller = NSClassFromString(@"WineApplicationController");
+    setenv("WINE_MAC_LAUNCHER_CONFIG", argv[2], 1);
+    if (!strcmp(argv[3], "exit-owner"))
+    {
+        assert([controller sharedController]);
+        const char *pid = getenv("WINE_MAC_LAUNCHER_PID");
+        assert(pid && atoi(pid) == getpid());
+        puts(pid);
+        fflush(stdout);
+        getchar();
+        return;
+    }
+
+    BOOL game = !strcmp(getprogname(), "ros64.exe");
+    BOOL replacement = !strcmp(getprogname(), "obs_launcher.exe");
+    BOOL early = !strcmp(argv[3], "exit-early");
+    NSString *log = [@(getenv("WINEPREFIX")) stringByAppendingPathComponent:@"server.log"];
+    NSPipe *input = [NSPipe pipe], *output = [NSPipe pipe];
+    NSTask *launcher = [[[NSTask alloc] init] autorelease];
+    NSURL *dir = [[NSURL fileURLWithPath:@(argv[0])] URLByDeletingLastPathComponent];
+    launcher.executableURL = [dir URLByAppendingPathComponent:@"obs_launcher.exe"];
+    launcher.arguments = @[@(argv[1]), @(argv[2]), @"exit-owner"];
+    launcher.standardInput = input;
+    launcher.standardOutput = output;
+    assert([launcher launchAndReturnError:NULL]);
+    NSString *pid = @(launcher.processIdentifier).stringValue;
+    NSData *ready = [[pid stringByAppendingString:@"\n"] dataUsingEncoding:NSUTF8StringEncoding];
+    assert([output.fileHandleForReading.availableData isEqual:ready]);
+    setenv("WINE_MAC_LAUNCHER_PID", pid.UTF8String, 1);
+    if (early)
+    {
+        [input.fileHandleForWriting closeFile];
+        [launcher waitUntilExit];
+    }
+
+    assert([controller sharedController]);
+    assert(atoi(getenv("WINE_MAC_LAUNCHER_PID")) == (replacement ? getpid() : launcher.processIdentifier));
+    if (!early)
+    {
+        [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
+        assert(launcher.running && !app.quitRequests && ![NSFileManager.defaultManager fileExistsAtPath:log]);
+        if (!strcmp(argv[3], "exit-abrupt")) [launcher terminate];
+        else [input.fileHandleForWriting closeFile];
+        [launcher waitUntilExit];
+    }
+
+    // A replacement launcher or a closing game holds off wineserver -k.
+    // Helpers must not: it's the server that will shut them down.
+    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:replacement ? 0.2 : 3];
+    while (!app.quitRequests && deadline.timeIntervalSinceNow > 0)
+    {
+        if (!game && [NSFileManager.defaultManager fileExistsAtPath:log]) break;
+        [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.02]];
+    }
+    assert(app.quitRequests == (game ? 1 : 0));
+    if (!early) assert([NSFileManager.defaultManager fileExistsAtPath:log] == (!game && !replacement));
+}
 
 static NSMenu *buildMenu(NSApplicationActivationPolicy policy)
 {
@@ -89,6 +155,11 @@ int main(int argc, char **argv)
             return 1;
         }
         [TestApplication sharedApplication];
+        if (argc == 4 && !strncmp(argv[3], "exit-", 5))
+        {
+            testLauncherExit(argv);
+            return 0;
+        }
         Class settings = NSClassFromString(@"WineLauncherSettings");
         assert(settings);
         BOOL reopen = argc == 4 && !strcmp(argv[3], "reopen");

@@ -59,12 +59,12 @@ export WINE_MAC_APP_BUNDLE="$ICON_APP"
 # so winemac also checks the program name. Wine's own version isn't the app's.
 export WINE_MAC_LAUNCHER_CONFIG="$OG_CONFIG"
 export WINE_MAC_LAUNCHER_VERSION="$APP_VERSION"
-# The launcher minimizes itself when it starts the game; the Mac driver brings its window back
-# when the game (ros64.exe) quits (patches/017)
+# The launcher restores its window when the game exits (017). When the
+# launcher exits first, close the game and stop only this Wine prefix (029).
 export WINE_MAC_RESTORE_AFTER="$GAME_EXE"
-# Cmd+Q (or the Dock's Quit) quits the app it is pressed in at once, without asking it; the
-# other apps (launcher, game, AlphaGuard) stay (patches/019). Every process started from here
-# inherits it.
+export WINE_MAC_QUIT_SERVER="$OG_ENGINE/bin/wineserver"
+# Cmd+Q, Dock Quit and the game's launcher-exit handler all use the same
+# per-process close request and five-second fallback (019).
 export WINE_MAC_FORCE_QUIT="$FORCE_QUIT"
 # ROS Origin asks this each time it is closed; user32 answers OK without showing it (patches/020)
 export WINE_MSGBOX_AUTO_OK="$QUIT_PROMPT"

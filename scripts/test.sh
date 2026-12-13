@@ -2,7 +2,7 @@
 # Offline integration checks. Never inherit a real bottle or build directory.
 set -euo pipefail
 trap 'printf "  FAIL line %s: %s\n" "$LINENO" "$BASH_COMMAND" >&2' ERR
-unset "${!OG_@}" VERSION BUILD_NUMBER WINE_SRC_CACHE
+unset "${!OG_@}" VERSION BUILD_NUMBER WINE_SRC_CACHE WINEPREFIX WINE_MAC_QUIT_SERVER WINE_MAC_LAUNCHER_PID
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P)
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
@@ -167,6 +167,7 @@ echo "launch $WINE_MAC_APP_BUNDLE $PWD $1"
 echo "settings $WINE_MAC_LAUNCHER_CONFIG ${WINE_MAC_CUSTOM_MTLD3D:-0} $WINEMSYNC $WINEDEBUG"
 echo "writer $WINE_MAC_MTLD3D_WRITER"
 echo "app version $WINE_MAC_LAUNCHER_VERSION"
+echo "quit $WINE_MAC_RESTORE_AFTER $WINE_MAC_FORCE_QUIT $WINE_MAC_QUIT_SERVER"
 STUB
 chmod 755 "$engine/bin/"* "$engine/lib/wine/x86_64-unix/wine"
 for i in "${!PATCH_FILES[@]}"; do
@@ -452,6 +453,34 @@ for other in "$GAME_EXE" "$AGC_EXE"; do
   cp "$T/$LAUNCHER_NAME" "$T/$other"
   "$T/$other" "$OG_PREBUILT/winemac/winemac.so" "$OG_CONFIG" no-menu
 done
+grep -Fxq "quit $GAME_EXE 1 $OG_ENGINE/bin/wineserver" "$OG_WINE_LOG"
+(
+  export WINE_MAC_RESTORE_AFTER="$GAME_EXE" WINE_MAC_FORCE_QUIT="$FORCE_QUIT"
+  export WINE_MAC_QUIT_SERVER="$T/mock wineserver"
+  cat >"$WINE_MAC_QUIT_SERVER" <<'STUB'
+#!/bin/bash
+echo "$* $WINEPREFIX" >>"$WINEPREFIX/server.log"
+STUB
+  chmod +x "$WINE_MAC_QUIT_SERVER"
+  check_exit() {
+    local i
+    export WINEPREFIX="$T/prefix $1 $2"
+    mkdir "$WINEPREFIX"
+    "$T/$1" "$OG_PREBUILT/winemac/winemac.so" "$OG_CONFIG" "$2"
+    for ((i=0; i<100; i++)); do
+      [ ! -s "$WINEPREFIX/server.log" ] || break
+      sleep 0.03
+    done
+    [ -s "$WINEPREFIX/server.log" ] && [ "$(<"$WINEPREFIX/server.log")" = "-k $WINEPREFIX" ] ||
+      fail "Wine shutdown: $1 $2"
+  }
+  check_exit "$LAUNCHER_NAME" exit-normal
+  check_exit "$AGC_EXE" exit-normal
+  check_exit "$GAME_EXE" exit-normal
+  check_exit "$GAME_EXE" exit-abrupt
+  check_exit "$GAME_EXE" exit-early
+)
+ok 'launcher exit closes the game and stops its own Wine prefix, including helpers and abrupt exits'
 WINE_MAC_APP_BUNDLE="$OG_LAUNCHER_APP" "$T/$LAUNCHER_NAME" "$OG_PREBUILT/winemac/winemac.so" "$OG_CONFIG" updates
 ok 'launcher update dialogs, cancellation, version comparison and release links'
 # Check what the next Play will read *before* launch.sh runs again.
