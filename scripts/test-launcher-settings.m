@@ -4,6 +4,8 @@
 #include <assert.h>
 #include <dlfcn.h>
 
+void testLauncherUpdates(NSMenuItem *item);
+
 // Simulate both Launch Services entry paths without putting the test process in the Dock.
 @interface TestApplication : NSApplication
 @property NSApplicationActivationPolicy policy;
@@ -94,24 +96,33 @@ int main(int argc, char **argv)
         if (!reopen)
         {
             unsetenv("WINE_MAC_LAUNCHER_CONFIG");
-            assert(![buildMenu(NSApplicationActivationPolicyAccessory) itemWithTitle:@"Settings…"]);
+            NSMenu *stock = buildMenu(NSApplicationActivationPolicyAccessory);
+            assert(![stock itemWithTitle:@"Settings…"] && ![stock itemWithTitle:@"Check for Updates…"]);
         }
         setenv("WINE_MAC_LAUNCHER_CONFIG", argv[2], 1);
         NSMenu *menu = buildMenu(reopen ? NSApplicationActivationPolicyRegular : NSApplicationActivationPolicyAccessory);
         if (reopen)
         {
-            assert([menu itemWithTitle:@"Settings…"]);
+            assert([menu itemWithTitle:@"Settings…"] && [menu itemWithTitle:@"Check for Updates…"]);
             // Replacing the main menu can leave AppKit's previous windowsMenu behind.
             menu = buildMenu(NSApplicationActivationPolicyRegular);
         }
         swapTitles();
         if (argc == 4 && !strcmp(argv[3], "no-menu"))  // Same environment, different executable.
         {
-            assert(![menu itemWithTitle:@"Settings…"]);
+            assert(![menu itemWithTitle:@"Settings…"] && ![menu itemWithTitle:@"Check for Updates…"]);
             return 0;
         }
 
-        NSMenuItem *item = [menu itemAtIndex:0];
+        NSMenuItem *update = [menu itemAtIndex:0];
+        assert([update.title isEqual:@"Check for Updates…"] && !update.keyEquivalent.length);
+        assert([update.target respondsToSelector:update.action]);
+        if (argc == 4 && !strcmp(argv[3], "updates"))
+        {
+            testLauncherUpdates(update);
+            return 0;
+        }
+        NSMenuItem *item = [menu itemAtIndex:1];
         assert([item.title isEqual:@"Settings…"] && [item.keyEquivalent isEqual:@","]);
         assert(item.keyEquivalentModifierMask == NSEventModifierFlagCommand);
         assert(item.target == settings && [item.target respondsToSelector:item.action]);

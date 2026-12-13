@@ -100,6 +100,16 @@ The launcher reads manual edits on startup, so restart it after editing the file
 If you put your own `mtld3d.conf` beside `ros64.exe`, the app leaves it alone and disables
 the frame limit and HDR controls. Set those options in `mtld3d.conf` instead.
 
+#### Check for app updates
+
+With the launcher in front, choose **Obsidian Games → Check for Updates…**. This checks
+the Mac app against the latest public GitHub release, not the Windows launcher or game.
+It only checks when you ask. **Version History** opens the project’s releases in your browser.
+
+If an update is available, choose **View Update on GitHub** to download the ZIP. Quit
+the game and launcher, then [replace the app in Applications](#install-a-release).
+You don’t need to uninstall the game first.
+
 #### Update or repair an installation
 
 | What you see | What to do |
@@ -128,7 +138,7 @@ against each component's `VERSION` file.
 |---|---|
 | `scripts/build.sh status` | Reports the installed bottle's state without changing it. Look for `ready=yes` and `patches=ok`. |
 | `scripts/stale-prebuilt.sh` | Lists components that no longer match the patches, engine or Wine source. |
-| `scripts/test.sh` | Tests installation, recovery and launcher settings offline in a temporary checkout. |
+| `scripts/test.sh` | Tests installation, recovery, launcher settings and update checks offline in a temporary checkout. |
 
 #### Build and publish a release
 

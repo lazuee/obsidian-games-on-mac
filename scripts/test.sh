@@ -166,6 +166,7 @@ cat >"$engine/lib/wine/x86_64-unix/wine" <<'STUB'
 echo "launch $WINE_MAC_APP_BUNDLE $PWD $1"
 echo "settings $WINE_MAC_LAUNCHER_CONFIG ${WINE_MAC_CUSTOM_MTLD3D:-0} $WINEMSYNC $WINEDEBUG"
 echo "writer $WINE_MAC_MTLD3D_WRITER"
+echo "app version $WINE_MAC_LAUNCHER_VERSION"
 STUB
 chmod 755 "$engine/bin/"* "$engine/lib/wine/x86_64-unix/wine"
 for i in "${!PATCH_FILES[@]}"; do
@@ -436,9 +437,10 @@ grep -Fxq "settings $OG_CONFIG 0 1 -all" "$OG_WINE_LOG"
 export WINE_MAC_MTLD3D_WRITER="$HERE/mtld3d.sh"
 grep -Fxq "writer $WINE_MAC_MTLD3D_WRITER" "$OG_WINE_LOG"
 
-# Run the same test under each loader name. Only the launcher gets Settings…
+# Only the launcher gets Check for Updates… and Settings…
+grep -Fxq "app version $APP_VERSION" "$OG_WINE_LOG"
 xcrun clang -arch x86_64 -framework AppKit -Wl,-rpath,"$OG_PREBUILT/ntdll" -Wl,-rpath,"$OG_PREBUILT/win32u" \
-  "$HERE/test-launcher-settings.m" -o "$T/$LAUNCHER_NAME"
+  "$HERE/test-launcher-settings.m" "$HERE/test-launcher-updates.m" -o "$T/$LAUNCHER_NAME"
 cat >"$OG_CONFIG" <<'CONF'
 MAX_FPS=30
 export MAX_FPS="42" # custom cap
@@ -450,6 +452,8 @@ for other in "$GAME_EXE" "$AGC_EXE"; do
   cp "$T/$LAUNCHER_NAME" "$T/$other"
   "$T/$other" "$OG_PREBUILT/winemac/winemac.so" "$OG_CONFIG" no-menu
 done
+WINE_MAC_APP_BUNDLE="$OG_LAUNCHER_APP" "$T/$LAUNCHER_NAME" "$OG_PREBUILT/winemac/winemac.so" "$OG_CONFIG" updates
+ok 'launcher update dialogs, cancellation, version comparison and release links'
 # Check what the next Play will read *before* launch.sh runs again.
 "$T/$LAUNCHER_NAME" "$OG_PREBUILT/winemac/winemac.so" "$OG_CONFIG" display
 grep -Fxq 'present.maxFps = 117' "$conf"

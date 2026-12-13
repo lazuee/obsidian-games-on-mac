@@ -1,0 +1,233 @@
+Add Check for Updates… above Settings… in the launcher's application menu.
+
+Only check when asked. Compare the packaged Mac app version (not Wine or
+the game) with the latest stable release from this project's GitHub repo.
+Show native AppKit dialogs, and open release pages only on request. No
+credentials, automatic downloads or changes to the running app or bottle.
+
+--- a/dlls/winemac.drv/cocoa_app.m
++++ b/dlls/winemac.drv/cocoa_app.m
+@@ -193,6 +193,189 @@
+ }
+ 
+ 
++/* Use the original multi-resolution icon for the Dock and update dialogs.
++   NSApp.applicationIconImage can return just a 32-point snapshot. */
++static NSImage *mac_bundle_icon(void)
++{
++    const char *bundle = getenv("WINE_MAC_APP_BUNDLE");
++    NSString *path = bundle ? [NSString stringWithUTF8String:bundle] : nil;
++    if (!path || ![[NSFileManager defaultManager] fileExistsAtPath:path]) return nil;
++    return [[NSWorkspace sharedWorkspace] iconForFile:path];
++}
++
++@interface WineLauncherUpdate : NSPanel
++{
++    NSImageView *icon;
++    NSURLSessionDataTask *task;
++}
++@end
++
++@implementation WineLauncherUpdate
++
++static NSString *const launcher_releases = @"lazuee/obsidian-games-on-mac/releases";
++
++- (instancetype)init
++{
++    self = [super initWithContentRect:NSMakeRect(0, 0, 400, 114) styleMask:NSWindowStyleMaskTitled
++                              backing:NSBackingStoreBuffered defer:NO];
++    if (!self) return nil;
++    self.title = @"Software Update";
++    self.releasedWhenClosed = NO;
++
++    icon = [NSImageView imageViewWithImage:mac_bundle_icon() ?: NSApp.applicationIconImage];
++    icon.imageScaling = NSImageScaleProportionallyUpOrDown;
++    icon.frame = NSMakeRect(20, 46, 64, 64);
++    [self.contentView addSubview:icon];
++
++    NSTextField *label = [NSTextField labelWithString:@"Checking for updates…"];
++    label.font = [NSFont boldSystemFontOfSize:NSFont.systemFontSize];
++    label.frame = NSMakeRect(90, 84, 292, 16);
++    [self.contentView addSubview:label];
++
++    NSProgressIndicator *progress = [[[NSProgressIndicator alloc] initWithFrame:NSMakeRect(92, 56, 288, 20)] autorelease];
++    progress.style = NSProgressIndicatorStyleBar;
++    progress.indeterminate = YES;
++    [progress setAccessibilityLabel:label.stringValue];
++    [self.contentView addSubview:progress];
++    [progress startAnimation:nil];
++
++    NSButton *cancel = [NSButton buttonWithTitle:@"Cancel" target:self action:@selector(cancelOperation:)];
++    cancel.keyEquivalent = @"\e";
++    cancel.controlSize = NSControlSizeLarge;
++    cancel.frame = NSMakeRect(280, 20, 100, 28);
++    [self.contentView addSubview:cancel];
++    return self;
++}
++
++- (void)cancelOperation:(id)sender
++{
++    [task cancel];
++    [self close];
++}
++
++- (void)close
++{
++    [task release];
++    task = nil;
++    [super close];
++}
++
++/* release.yml publishes vX.Y.Z. Do not take a URL or arbitrary display text
++   from the response; both links are always to this project's GitHub releases. */
++static BOOL launcher_version(NSString *version)
++{
++    return version.length && version.length <= 32 &&
++           [version rangeOfString:@"\\A[0-9]+\\.[0-9]+\\.[0-9]+\\z" options:NSRegularExpressionSearch].length > 0;
++}
++
++static NSString *published_version(NSData *data)
++{
++    id release = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL] : nil;
++    if (![release isKindOfClass:[NSDictionary class]] ||
++        ![release[@"draft"] isEqual:@NO] || ![release[@"prerelease"] isEqual:@NO]) return nil;
++
++    NSString *tag = release[@"tag_name"];
++    if (![tag isKindOfClass:[NSString class]] || ![tag hasPrefix:@"v"]) return nil;
++    NSString *version = [tag substringFromIndex:1];
++    return launcher_version(version) ? version : nil;
++}
++
++- (void)showResult:(NSString *)latest status:(NSInteger)status
++{
++    const char *version = getenv("WINE_MAC_LAUNCHER_VERSION");
++    NSString *current = version ? [NSString stringWithUTF8String:version] : nil;
++    NSURL *history = [NSURL URLWithString:[@"https://github.com/" stringByAppendingString:launcher_releases]];
++    NSURL *update = nil;
++    NSComparisonResult order;
++    NSAlert *alert = [[[NSAlert alloc] init] autorelease];
++    alert.icon = icon.image;
++    alert.alertStyle = NSAlertStyleInformational;
++
++    if (!latest || !launcher_version(current))
++    {
++        alert.messageText = @"Couldn’t check for updates";
++        if (status == 404)
++            alert.informativeText = @"No public release was found. If the repository is private, sign in to GitHub and open Version History.";
++        else if (!status)
++            alert.informativeText = @"Couldn’t reach GitHub. Check your internet connection and try again.";
++        else if (status == 403 || status == 429)
++            alert.informativeText = @"GitHub is limiting update checks. Please try again later.";
++        else if (!latest)
++            alert.informativeText = @"GitHub didn’t return a valid release. Please try again later.";
++        else
++            alert.informativeText = @"The installed version of Obsidian Games couldn’t be determined.";
++    }
++    else if ((order = [latest compare:current options:NSNumericSearch]) == NSOrderedDescending)
++    {
++        alert.messageText = @"An update is available!";
++        alert.informativeText = [NSString stringWithFormat:
++            @"Obsidian Games %@ is available. You’re using %@. You can download the new version from GitHub.", latest, current];
++        update = [history URLByAppendingPathComponent:[@"tag/v" stringByAppendingString:latest]];
++        [alert addButtonWithTitle:@"View Update on GitHub"];
++        [alert addButtonWithTitle:@"Not Now"].keyEquivalent = @"\e";
++    }
++    else
++    {
++        alert.messageText = @"You’re up to date!";
++        if (order == NSOrderedSame)
++            alert.informativeText = [NSString stringWithFormat:
++                @"Obsidian Games %@ is currently the newest version available.", current];
++        else
++            alert.informativeText = [NSString stringWithFormat:
++                @"Obsidian Games %@ is newer than the latest published version (%@).", current, latest];
++    }
++    if (!update) [alert addButtonWithTitle:@"OK"];
++    [alert addButtonWithTitle:@"Version History"];
++
++    NSModalResponse response = [alert runModal];
++    if (update && response == NSAlertFirstButtonReturn)
++        [[NSWorkspace sharedWorkspace] openURL:update];
++    else if (response == (update ? NSAlertThirdButtonReturn : NSAlertSecondButtonReturn))
++        [[NSWorkspace sharedWorkspace] openURL:history];
++}
++
++- (void)startCheck
++{
++    NSString *url = [NSString stringWithFormat:@"https://api.github.com/repos/%@/latest", launcher_releases];
++    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:url]
++        cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:15];
++    [request setValue:@"Obsidian-Games-on-Mac" forHTTPHeaderField:@"User-Agent"];
++    request.HTTPShouldHandleCookies = NO;
++
++    /* The completion keeps this panel alive. Cancel clears its task immediately,
++       so a late response cannot show an alert or affect a subsequent check. */
++    task = [[[NSURLSession sharedSession] dataTaskWithRequest:request completionHandler:
++        ^(NSData *data, NSURLResponse *response, NSError *error) {
++            NSInteger status = !error && [response isKindOfClass:[NSHTTPURLResponse class]] ?
++                [(NSHTTPURLResponse *)response statusCode] : 0;
++            NSString *latest = status == 200 ? published_version(data) : nil;
++            dispatch_async(dispatch_get_main_queue(), ^{
++                if (!task) return;
++                [self close];
++                [self showResult:latest status:status];
++            });
++        }] retain];
++    [task resume];
++}
++
+++ (void)checkForUpdates:(id)sender
++{
++    for (WineLauncherUpdate *panel in NSApp.windows)
++        if ([panel isKindOfClass:self] && panel->task)
++        {
++            [panel makeKeyAndOrderFront:nil];
++            return;
++        }
++
++    WineLauncherUpdate *panel = [[[self alloc] init] autorelease];
++    [panel center];
++    [panel makeKeyAndOrderFront:nil];
++    [panel startCheck];
++}
++
++@end
++
++
+ /* The launcher owns this window. It has no Windows counterpart. */
+ @interface WineLauncherSettings : NSWindow <NSComboBoxDelegate>
+ {
+@@ -221,7 +404,8 @@
+ {
+     if (![self configPath]) return NO;
+     NSMenu *menu = NSApp.mainMenu.itemArray.firstObject.submenu;
+-    return !menu || [menu indexOfItemWithTarget:self andAction:@selector(showSettings:)] < 0;
++    return !menu || [menu indexOfItemWithTarget:self andAction:@selector(showSettings:)] < 0 ||
++           [menu indexOfItemWithTarget:[WineLauncherUpdate class] andAction:@selector(checkForUpdates:)] < 0;
+ }
+ 
+ + (void)addToMenu:(NSMenu *)menu
+@@ -230,6 +414,8 @@
+     NSMenuItem *item;
+ 
+     if (!config) return;
++    item = [menu addItemWithTitle:@"Check for Updates…" action:@selector(checkForUpdates:) keyEquivalent:@""];
++    item.target = [WineLauncherUpdate class];
+     item = [menu addItemWithTitle:@"Settings…" action:@selector(showSettings:) keyEquivalent:@","];
+     item.target = self;
+     item.representedObject = [[NSString stringWithUTF8String:config] stringByResolvingSymlinksInPath];
+@@ -849,12 +1035,8 @@
+             // CrossOver Hack 10912: Mac Edit menu
+             [self changeEditMenuKeyEquivalentsForWindow:[NSApp keyWindow]];
+ 
+-            {
+-                const char *bundle = getenv("WINE_MAC_APP_BUNDLE");
+-                NSString *appPath = bundle ? [NSString stringWithUTF8String:bundle] : nil;
+-                if (appPath && [[NSFileManager defaultManager] fileExistsAtPath:appPath])
+-                    self.applicationIcon = [[NSWorkspace sharedWorkspace] iconForFile:appPath];
+-            }
++            NSImage *bundleIcon = mac_bundle_icon();
++            if (bundleIcon) self.applicationIcon = bundleIcon;
+             [NSApp setApplicationIconImage:self.applicationIcon];
+         }
+     }

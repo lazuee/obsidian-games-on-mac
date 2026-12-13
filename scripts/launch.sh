@@ -55,9 +55,10 @@ fi
 icon_name=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleName' "$ICON_APP/Contents/Info.plist" 2>/dev/null || true)
 export WINEPRELOADERAPPNAME="${icon_name:-$APP_NAME}"
 export WINE_MAC_APP_BUNDLE="$ICON_APP"
-# Settings… in the launcher's application menu (patches/027). The game inherits this
-# too, so winemac also checks the Windows program name before offering the menu item.
+# Launcher-only menu items (patches/027 and 028). The game inherits these too,
+# so winemac also checks the program name. Wine's own version isn't the app's.
 export WINE_MAC_LAUNCHER_CONFIG="$OG_CONFIG"
+export WINE_MAC_LAUNCHER_VERSION="$APP_VERSION"
 # The launcher minimizes itself when it starts the game; the Mac driver brings its window back
 # when the game (ros64.exe) quits (patches/017)
 export WINE_MAC_RESTORE_AFTER="$GAME_EXE"
