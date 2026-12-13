@@ -66,7 +66,7 @@ prebuilt_inputs() {
       "lib/wine/x86_64-unix/winemac.so:ENGINE_WINEMAC_SHA256" \
       "lib/wine/x86_64-windows/winemac.drv:ENGINE_WINEMAC_PE64_SHA256" \
       "lib/wine/i386-windows/winemac.drv:ENGINE_WINEMAC_PE32_SHA256" ;;
-    advapi32|user32|d3dcompiler) prebuilt_engine "lib/wine/x86_64-windows/$pe_name:ENGINE_${component_upper}_PE64_SHA256" \
+    advapi32|user32|d3dcompiler|ws2_32) prebuilt_engine "lib/wine/x86_64-windows/$pe_name:ENGINE_${component_upper}_PE64_SHA256" \
       "lib/wine/i386-windows/$pe_name:ENGINE_${component_upper}_PE32_SHA256" ;;
   esac
 }
@@ -160,7 +160,7 @@ prebuilt_configure() { # <source-directory> (run from the variant's build direct
         grep -qxF "#define SONAME_LIBFREETYPE \"$ft_soname\"" include/config.h
       fi
       ;;
-    winemac|advapi32|user32|d3dcompiler)
+    winemac|advapi32|user32|d3dcompiler|ws2_32)
       # x86_64 Wine tools run under Rosetta. Keep the PE paths independent of the build directory.
       "$configure" --build=x86_64-apple-darwin "${opts[@]}" "${cross[@]}" \
         --without-freetype --without-opencl --without-unwind \
@@ -235,6 +235,8 @@ prebuilt_pe_dll_facts() {
   # d3dcompiler: the engine imports __chkstk (i386: _chkstk), llvm-mingw links its own; llvm-mingw
   # imports ucrtbase's wcslen, which the engine's build inlines.
   if [ "$component" = d3dcompiler ]; then exceptions="$exceptions|__chkstk|_chkstk|wcslen"; fi
+  # Only the engine's 64-bit ws2_32 inlines wcslen. Stock and patched must still match exactly.
+  if [[ "$1" = */x86_64-windows/ws2_32.dll ]]; then exceptions="$exceptions|wcslen"; fi
   prebuilt_pe_facts "$1" | awk -v names="$exceptions" '$0 !~ "^ *Symbol: (" names ") \\("'
 }
 
@@ -290,7 +292,7 @@ prebuilt_stage() { # <adjacent stage directory>
     case "$component" in
       ntdll|win32u) printf "%s: Wine's %s (x86_64 unix side) for the %s engine\n" "$unix_name" "$component" "$ENGINE_NAME" ;;
       winemac) printf "winemac.so: Wine's Mac driver (x86_64 unix side) for the %s engine\n" "$ENGINE_NAME" ;;
-      advapi32|user32|d3dcompiler) printf "%s: Wine's %s (x86_64-windows and i386-windows) for the %s engine\n" "$pe_name" "$component" "$ENGINE_NAME" ;;
+      advapi32|user32|d3dcompiler|ws2_32) printf "%s: Wine's %s (x86_64-windows and i386-windows) for the %s engine\n" "$pe_name" "$component" "$ENGINE_NAME" ;;
     esac
     wine_source_line
     case "$component" in
@@ -325,7 +327,7 @@ prebuilt_verify_stage() { # <adjacent stage directory>
     prebuilt_die "The staged patch manifest does not match the current patches; rebuild"
 }
 
-build_prebuilt() { # <ntdll|win32u|winemac|advapi32|user32|d3dcompiler>
+build_prebuilt() { # <ntdll|win32u|winemac|advapi32|user32|d3dcompiler|ws2_32>
   local component=$1 dest="$OG_PREBUILT/$1" work="$OG_ENGINE_WORK/$1"
   local src mingw engine_dir engine_lib dll_dir="dlls/$1" unix_name='' pe_name='' component_upper=''
   local stock patched patches manifest ncpu ft_inc ft_soname='@loader_path/../../external/libfreetype.6.dylib'
@@ -340,6 +342,7 @@ build_prebuilt() { # <ntdll|win32u|winemac|advapi32|user32|d3dcompiler>
     winemac) dll_dir=dlls/winemac.drv unix_name=winemac.so pe_name=winemac.drv ;;
     advapi32) pe_name=advapi32.dll component_upper=ADVAPI32 ;;
     user32) pe_name=user32.dll component_upper=USER32 ;;
+    ws2_32) pe_name=ws2_32.dll component_upper=WS2_32 ;;
     # d3dcompiler_47 builds d3dcompiler_43's sources (PARENTSRC); its patches change those
     d3dcompiler) dll_dir=dlls/d3dcompiler_47 pe_name=d3dcompiler_47.dll component_upper=D3DCOMPILER ;;
     *) prebuilt_die "Unknown component $component" ;;
