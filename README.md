@@ -137,11 +137,18 @@ After editing a patch, rebuild its component before packaging the app. For examp
 `scripts/build-ntdll.sh` for `ntdll`. Packaging checks the patch order and SHA-256 hashes
 against each component's `VERSION` file.
 
+For the UDP compatibility fixes, rebuild `ntdll` (patch 030) and `ws2_32` (patch 031).
+On dual-stack UDP sockets, macOS rejects some IPv4 options. Wine retries them with
+their IPv6 equivalents, so the settings affect both protocols. In particular,
+`IP_DONTFRAGMENT` also stops oversized IPv6 datagrams from being fragmented.
+Winsock accepts `SIO_UDP_NETRESET` without changing ICMP reporting.
+
 | Command | What it checks |
 |---|---|
 | `scripts/build.sh status` | Reports the installed bottle's state without changing it. Look for `ready=yes` and `patches=ok`. |
 | `scripts/stale-prebuilt.sh` | Lists components that no longer match the patches, engine or Wine source. |
 | `scripts/test.sh` | Tests installation, recovery, launcher settings and update checks offline in a temporary checkout. |
+| `scripts/test-udp.sh` | Tests 32-bit and 64-bit Winsock over loopback in a temporary bottle, using the archives cached by `scripts/build-ws2_32.sh`. |
 
 #### Build and publish a release
 
