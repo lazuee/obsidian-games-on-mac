@@ -1,0 +1,120 @@
+Keep a game's window where it was first shown.
+
+ros64.exe creates its main window centred on the screen and shows it there; a few seconds later,
+when its loader is done, it moves the window 10 points up (centred in the work area) with
+SWP_ASYNCWINDOWPOS, keeping its size, so the window is seen to jump.  With
+KeepFirstWindowPosition=y in the executable's own Mac Driver key,
+HKCU\Software\Wine\AppDefaults\<exe>\Mac Driver, the process's first titled top-level window
+keeps the position it was shown at: the first move of it that keeps its size, within 30 seconds
+of showing it, is not applied, and Wine is told the window is still where it was, as for any
+frame Cocoa adjusts.  A move that also resizes the window, and every later move, is applied.
+
+--- a/dlls/winemac.drv/cocoa_window.h
++++ b/dlls/winemac.drv/cocoa_window.h
+@@ -42,6 +42,7 @@
+     NSSize lockedAspect;
+     BOOL scalesContent;
+     NSSize unscaledContentSize;
++    NSTimeInterval keepPositionUntil;
+     WineWindow* latentParentWindow;
+     NSMutableArray* latentChildWindows;
+ 
+--- a/dlls/winemac.drv/cocoa_window.m
++++ b/dlls/winemac.drv/cocoa_window.m
+@@ -1915,6 +1915,7 @@
+             if ([NSApp isHidden])
+                 [NSApp unhide:nil];
+             wasVisible = [self isVisible];
++            if (!wasVisible) [self startKeepingFirstPosition];
+ 
+             if (activate)
+                 [controller tryToActivateIgnoringOtherApps:YES];
+@@ -2134,8 +2135,58 @@
+ #endif
+     }
+ 
++    /* KeepFirstWindowPosition: ros64.exe shows its window centred on the screen, then, a few
++       seconds later when its loader is done, moves it 10 points up with SWP_ASYNCWINDOWPOS (the
++       same size), so it is seen to jump.  The process's first titled top-level window keeps the
++       position it was shown at: the first move of it that keeps its size, within 30 seconds of
++       showing it, is not applied, and Wine is told the window stayed where it is. */
++    - (void) startKeepingFirstPosition
++    {
++        static BOOL used;
++
++        if (!keep_first_window_position || used) return;
++        if (!([self styleMask] & NSWindowStyleMaskTitled) || self.parentWindow || self.latentParentWindow)
++            return;
++        used = TRUE;
++        keepPositionUntil = [[NSProcessInfo processInfo] systemUptime] + 30;
++    }
++
++    /* contentRect is top-down, as -setFrameFromWine: gets it. */
++    - (BOOL) keepsFirstPositionAgainst:(NSRect)contentRect
++    {
++        NSRect current;
++
++        if (!keepPositionUntil) return NO;
++        if ([[NSProcessInfo processInfo] systemUptime] > keepPositionUntil || NSIsEmptyRect(contentRect) ||
++            ([self styleMask] & NSWindowStyleMaskFullScreen) || ![self isVisible])
++        {
++            keepPositionUntil = 0;
++            return NO;
++        }
++
++        current = [self contentRectForFrameRect:self.wine_fractionalFrame];
++        [[WineApplicationController sharedController] flipRect:&current];
++        if (NSEqualPoints(current.origin, contentRect.origin)) return NO;
++
++        /* A move that resizes is the program's own choice. */
++        keepPositionUntil = 0;
++        if (!(fabs(contentRect.size.width - current.size.width) < 1 &&
++              fabs(contentRect.size.height - current.size.height) < 1) &&
++            !(scalesContent && fabs(contentRect.size.width - unscaledContentSize.width) < 1 &&
++              fabs(contentRect.size.height - unscaledContentSize.height) < 1))
++            return NO;
++        return YES;
++    }
++
+     - (void) setFrameFromWine:(NSRect)contentRect
+     {
++        if ([self keepsFirstPositionAgainst:contentRect])
++        {
++            /* The back end adopts the frame the window still has. */
++            [self windowDidResize:nil skipSizeMove:TRUE];
++            return;
++        }
++
+         if (native_fullscreen && !NSIsEmptyRect(contentRect) && !NSEqualRects(gameFrame, contentRect))
+         {
+             gameFrame = contentRect;
+--- a/dlls/winemac.drv/macdrv_cocoa.h
++++ b/dlls/winemac.drv/macdrv_cocoa.h
+@@ -132,6 +132,7 @@
+ extern int topmost_float_inactive;
+ extern bool capture_displays_for_fullscreen;
+ extern bool native_fullscreen;
++extern bool keep_first_window_position;
+ /* CrossOver Hack 10912: Mac Edit menu */
+ extern int mac_edit_menu;
+ extern bool left_option_is_alt;
+--- a/dlls/winemac.drv/macdrv_main.c
++++ b/dlls/winemac.drv/macdrv_main.c
+@@ -45,6 +45,7 @@
+ int topmost_float_inactive = TOPMOST_FLOAT_INACTIVE_NONFULLSCREEN;
+ bool capture_displays_for_fullscreen = false;
+ bool native_fullscreen = false;
++bool keep_first_window_position = false;
+ BOOL allow_vsync = TRUE;
+ BOOL allow_set_gamma = TRUE;
+ /* CrossOver Hack 10912: Mac Edit menu */
+@@ -338,6 +339,9 @@
+ 
+     if (!get_config_key(NULL, appkey, "NativeFullscreen", buffer, sizeof(buffer)))
+         native_fullscreen = IS_OPTION_TRUE(buffer[0]);
++
++    if (!get_config_key(NULL, appkey, "KeepFirstWindowPosition", buffer, sizeof(buffer)))
++        keep_first_window_position = IS_OPTION_TRUE(buffer[0]);
+ 
+     if (!get_config_key(hkey, appkey, "AllowVerticalSync", buffer, sizeof(buffer)))
+         allow_vsync = IS_OPTION_TRUE(buffer[0]);

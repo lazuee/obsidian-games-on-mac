@@ -1,0 +1,324 @@
+Keep D3DCompile2's results on disk, so the same shader is compiled once.
+
+The launcher (obs_launcher.exe) is a Flutter app; its renderer reaches Direct3D 11 through ANGLE,
+which compiles about 170 HLSL shaders with D3DCompile each time the launcher starts.  vkd3d's
+HLSL compiler takes 1-10 seconds under Rosetta for each of the eight largest pixel shaders, and
+ANGLE compiles those one after another: the launcher's window appeared about 42 seconds after it
+started, ~31 of them in D3DCompile.  With WINE_D3DCOMPILER_CACHE set to a directory (launch.sh
+sets one per engine), D3DCompile2 writes each result there and, when the same call comes again,
+returns it from disk.  A file is used only when its stored key (the source, macros, file name,
+entry point, profile, flags and compiler version) matches the call byte for byte and its
+checksum holds.  Calls with an include handler or secondary data are not cached.  Successes,
+E_FAIL and E_NOTIMPL are kept; ANGLE retries a shader vkd3d cannot compile with two more flag
+sets, and those failures are kept too.  Only functions the DLL already imports are used, so its
+imports and exports stay the same.  Without the variable nothing changes.
+
+--- a/dlls/d3dcompiler_43/compiler.c
++++ b/dlls/d3dcompiler_43/compiler.c
+@@ -302,7 +302,249 @@
+         const char *target, UINT flags, UINT effect_flags, UINT secondary_flags,
+         const void *secondary_data, SIZE_T secondary_data_size, ID3DBlob **shader,
+         ID3DBlob **error_messages, unsigned int compiler_version);
++
++/* WINE_D3DCOMPILER_CACHE (set by the Obsidian Games launch script): a directory that keeps what
++   D3DCompile2 returned, so a program that compiles the same HLSL every time it starts gets it
++   back from disk. The launcher (Flutter's renderer, through ANGLE) compiles about 170 shaders
++   each start, eight of them taking 1-10 seconds in vkd3d's HLSL compiler under Rosetta.
++   A file holds its full key (source, macros, file name, entry point, profile, flags, compiler
++   version) and is used only when that key matches byte for byte, so a hash collision is a miss.
++   Calls with an include handler or secondary data are not cached: their result may depend on
++   more than the arguments. Only results that do not depend on the moment are kept: success,
++   E_FAIL and E_NOTIMPL (a shader vkd3d cannot compile; ANGLE then retries with other flags).
++   The key does not name the compiler build: launch.sh keeps one directory per engine.
++   A file is written in place with no sharing, and checked against its checksum when read, so a
++   write cut short is a miss and is written again. Only functions the DLL already imports are
++   used. Without the variable nothing changes. */
++
++#define SHADER_CACHE_MAGIC 0x32434344u /* "DCC2" */
++#define SHADER_CACHE_NO_MESSAGES 0xffffffffu
++#define SHADER_CACHE_MAX_FILE (64u << 20)
++
++struct shader_cache_header
++{
++    UINT32 magic;
++    UINT32 hr;
++    UINT32 key_size;
++    UINT32 shader_size;
++    UINT32 messages_size;
++    UINT32 reserved;
++    UINT64 checksum;
++};
++
++struct shader_cache_key
++{
++    unsigned char *data;
++    SIZE_T size, capacity;
++    BOOL failed;
++};
++
++static UINT64 shader_cache_hash(UINT64 hash, const void *data, SIZE_T size)
++{
++    const unsigned char *p = data;
++
++    while (size--)
++    {
++        hash ^= *p++;
++        hash *= 0x100000001b3ull;
++    }
++    return hash;
++}
++
++static void shader_cache_append(struct shader_cache_key *key, const void *data, SIZE_T size)
++{
++    unsigned char *grown;
++    SIZE_T capacity;
++
++    if (key->failed) return;
++    if (key->capacity - key->size < size)
++    {
++        capacity = max(key->capacity * 2, key->size + size + 256);
++        if (!(grown = realloc(key->data, capacity)))
++        {
++            key->failed = TRUE;
++            return;
++        }
++        key->data = grown;
++        key->capacity = capacity;
++    }
++    memcpy(key->data + key->size, data, size);
++    key->size += size;
++}
++
++/* Each field is its length then its bytes, so no two different argument lists share a key. */
++static void shader_cache_append_field(struct shader_cache_key *key, const void *data, SIZE_T size)
++{
++    UINT64 length = data ? size : ~(UINT64)0;
++
++    shader_cache_append(key, &length, sizeof(length));
++    if (data) shader_cache_append(key, data, size);
++}
++
++static void shader_cache_append_string(struct shader_cache_key *key, const char *str)
++{
++    shader_cache_append_field(key, str, str ? strlen(str) : 0);
++}
++
++static void shader_cache_append_uint(struct shader_cache_key *key, UINT value)
++{
++    shader_cache_append_field(key, &value, sizeof(value));
++}
++
++static BOOL shader_cache_build_key(struct shader_cache_key *key, const void *data, SIZE_T data_size,
++        const char *filename, const D3D_SHADER_MACRO *macros, const char *entry_point,
++        const char *profile, UINT flags, UINT effect_flags)
++{
++    static const char tag[] = "wine d3dcompiler cache 2";
++    UINT macro_count = 0;
++
++    shader_cache_append_field(key, tag, sizeof(tag) - 1);
++    shader_cache_append_uint(key, D3D_COMPILER_VERSION);
++    shader_cache_append_uint(key, flags);
++    shader_cache_append_uint(key, effect_flags);
++    shader_cache_append_string(key, entry_point);
++    shader_cache_append_string(key, profile);
++    shader_cache_append_string(key, filename);
++    for (; macros && macros->Name; ++macros, ++macro_count)
++    {
++        shader_cache_append_string(key, macros->Name);
++        shader_cache_append_string(key, macros->Definition);
++    }
++    shader_cache_append_uint(key, macro_count);
++    shader_cache_append_field(key, data, data_size);
++    return !key->failed && key->size <= SHADER_CACHE_MAX_FILE;
++}
++
++/* <directory>\<64-bit hash of the key, in hex>.dcc */
++static char *shader_cache_path(const char *dir, const struct shader_cache_key *key)
++{
++    static const char hex[] = "0123456789abcdef";
++    UINT64 hash = shader_cache_hash(0xcbf29ce484222325ull, key->data, key->size);
++    SIZE_T len = strlen(dir);
++    char *path, *p;
++    int i;
++
++    if (!(path = malloc(len + 1 + 16 + 4 + 1))) return NULL;
++    memcpy(path, dir, len);
++    p = path + len;
++    if (len && p[-1] != '\\' && p[-1] != '/') *p++ = '\\';
++    for (i = 60; i >= 0; i -= 4) *p++ = hex[(hash >> i) & 0xf];
++    memcpy(p, ".dcc", 5);
++    return path;
++}
++
++static BOOL shader_cache_same(const unsigned char *a, const unsigned char *b, SIZE_T size)
++{
++    while (size--) if (*a++ != *b++) return FALSE;
++    return TRUE;
++}
++
++static BOOL shader_cache_make_blob(const unsigned char *data, SIZE_T size, ID3DBlob **blob)
++{
++    if (FAILED(D3DCreateBlob(size, blob))) return FALSE;
++    memcpy(ID3D10Blob_GetBufferPointer(*blob), data, size);
++    return TRUE;
++}
++
++/* TRUE: *hr, *shader_blob and *messages_blob are the stored result. */
++static BOOL shader_cache_load(const char *path, const struct shader_cache_key *key, HRESULT *hr,
++        ID3DBlob **shader_blob, ID3DBlob **messages_blob)
++{
++    const struct shader_cache_header *header;
++    unsigned char *buffer = NULL;
++    const unsigned char *body;
++    UINT64 body_size;
++    DWORD size, read;
++    BOOL ok = FALSE;
++    HANDLE file;
++
++    file = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
++    if (file == INVALID_HANDLE_VALUE) return FALSE;
++    size = GetFileSize(file, NULL);
++    if (size != INVALID_FILE_SIZE && size >= sizeof(*header) && size <= SHADER_CACHE_MAX_FILE
++            && (buffer = malloc(size)) && ReadFile(file, buffer, size, &read, NULL) && read == size)
++    {
++        header = (const struct shader_cache_header *)buffer;
++        body = buffer + sizeof(*header);
++        body_size = (UINT64)header->key_size + header->shader_size
++                + (header->messages_size == SHADER_CACHE_NO_MESSAGES ? 0 : header->messages_size);
++        ok = header->magic == SHADER_CACHE_MAGIC && body_size == size - sizeof(*header)
++                && header->key_size == key->size
++                && header->checksum == shader_cache_hash(0xcbf29ce484222325ull, body, body_size)
++                && shader_cache_same(body, key->data, key->size);
++    }
++    CloseHandle(file);
++    if (!ok)
++    {
++        free(buffer);
++        return FALSE;
++    }
++
++    body += header->key_size;
++    *shader_blob = NULL;
++    if (messages_blob) *messages_blob = NULL;
++    if (SUCCEEDED(header->hr) && !shader_cache_make_blob(body, header->shader_size, shader_blob))
++        ok = FALSE;
++    body += header->shader_size;
++    if (ok && messages_blob && header->messages_size != SHADER_CACHE_NO_MESSAGES
++            && !shader_cache_make_blob(body, header->messages_size, messages_blob))
++    {
++        if (*shader_blob) ID3D10Blob_Release(*shader_blob);
++        *shader_blob = NULL;
++        ok = FALSE;
++    }
++    if (ok) *hr = header->hr;
++    free(buffer);
++    return ok;
++}
++
++static void shader_cache_store(const char *path, const struct shader_cache_key *key, HRESULT hr,
++        ID3DBlob *shader, ID3DBlob *messages)
++{
++    struct shader_cache_header header = {0};
++    const void *shader_data = NULL, *messages_data = NULL;
++    UINT64 checksum;
++    DWORD written;
++    HANDLE file;
++
++    if (shader && ID3D10Blob_GetBufferSize(shader) > SHADER_CACHE_MAX_FILE) return;
++    if (messages && ID3D10Blob_GetBufferSize(messages) > SHADER_CACHE_MAX_FILE) return;
++    header.magic = SHADER_CACHE_MAGIC;
++    header.hr = hr;
++    header.key_size = key->size;
++    if (shader)
++    {
++        shader_data = ID3D10Blob_GetBufferPointer(shader);
++        header.shader_size = ID3D10Blob_GetBufferSize(shader);
++    }
++    header.messages_size = SHADER_CACHE_NO_MESSAGES;
++    if (messages)
++    {
++        messages_data = ID3D10Blob_GetBufferPointer(messages);
++        header.messages_size = ID3D10Blob_GetBufferSize(messages);
++    }
++    checksum = shader_cache_hash(0xcbf29ce484222325ull, key->data, key->size);
++    if (shader_data) checksum = shader_cache_hash(checksum, shader_data, header.shader_size);
++    if (messages_data) checksum = shader_cache_hash(checksum, messages_data, header.messages_size);
++    header.checksum = checksum;
+ 
++    /* No sharing: a reader or a second writer meanwhile fails to open it and compiles instead. */
++    file = CreateFileA(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
++    if (file == INVALID_HANDLE_VALUE)
++    {
++        TRACE("Cannot write %s.\n", debugstr_a(path));
++        return;
++    }
++    if (WriteFile(file, &header, sizeof(header), &written, NULL) && written == sizeof(header)
++            && WriteFile(file, key->data, key->size, &written, NULL) && written == key->size
++            && (!shader_data || (WriteFile(file, shader_data, header.shader_size, &written, NULL)
++            && written == header.shader_size))
++            && (!messages_data || (WriteFile(file, messages_data, header.messages_size, &written, NULL)
++            && written == header.messages_size)))
++        TRACE("Stored %s.\n", debugstr_a(path));
++    CloseHandle(file);
++}
++
+ HRESULT WINAPI D3DCompile2(const void *data, SIZE_T data_size, const char *filename,
+         const D3D_SHADER_MACRO *macros, ID3DInclude *include, const char *entry_point,
+         const char *profile, UINT flags, UINT effect_flags, UINT secondary_flags,
+@@ -310,7 +552,10 @@
+         ID3DBlob **messages_blob)
+ {
+     struct d3dcompiler_include_from_file include_from_file;
+-    ID3DBlob *dummy_blob;
++    struct shader_cache_key cache_key = {0};
++    ID3DBlob *dummy_blob, *cache_messages = NULL;
++    const char *cache_dir;
++    char *cache_path = NULL;
+     HRESULT hr;
+ 
+     TRACE("data %p, data_size %Iu, filename %s, macros %p, include %p, entry_point %s, "
+@@ -320,6 +565,27 @@
+             debugstr_a(profile), flags, effect_flags, secondary_flags, secondary_data,
+             secondary_data_size, shader_blob, messages_blob);
+ 
++    if (data && !include && !secondary_flags && !secondary_data
++            && (cache_dir = getenv("WINE_D3DCOMPILER_CACHE")) && *cache_dir)
++    {
++        if (shader_cache_build_key(&cache_key, data, data_size, filename, macros, entry_point,
++                profile, flags, effect_flags))
++            cache_path = shader_cache_path(cache_dir, &cache_key);
++        if (cache_path && shader_cache_load(cache_path, &cache_key, &hr,
++                shader_blob ? shader_blob : &dummy_blob, messages_blob))
++        {
++            TRACE("Loaded %s, hr %#lx.\n", debugstr_a(cache_path), hr);
++            if (!shader_blob && SUCCEEDED(hr))
++                ID3D10Blob_Release(dummy_blob);
++            free(cache_path);
++            free(cache_key.data);
++            return hr;
++        }
++        /* Keep the messages even when this caller does not ask for them, for later callers. */
++        if (cache_path && !messages_blob)
++            messages_blob = &cache_messages;
++    }
++
+     if (include == D3D_COMPILE_STANDARD_FILE_INCLUDE)
+     {
+         include_from_file.ID3DInclude_iface.lpVtbl = &d3dcompiler_include_from_file_vtbl;
+@@ -334,6 +600,16 @@
+ 
+     hr = vkd3d_D3DCompile2VKD3D(data, data_size, filename, macros, include, entry_point, profile, flags, effect_flags,
+             secondary_flags, secondary_data, secondary_data_size, shader_blob, messages_blob, D3D_COMPILER_VERSION);
++    if (cache_path)
++    {
++        if (hr == S_OK || hr == E_FAIL || hr == E_NOTIMPL)
++            shader_cache_store(cache_path, &cache_key, hr, SUCCEEDED(hr) ? *shader_blob : NULL,
++                    *messages_blob);
++        if (cache_messages)
++            ID3D10Blob_Release(cache_messages);
++        free(cache_path);
++    }
++    free(cache_key.data);
+     if (SUCCEEDED(hr) && shader_blob == &dummy_blob)
+         ID3D10Blob_Release(dummy_blob);
+     return hr;

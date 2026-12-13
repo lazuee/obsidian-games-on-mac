@@ -1,0 +1,514 @@
+Move a game's borderless fullscreen window into its own macOS Space.
+
+NativeFullscreen=y is read only from the executable's Mac Driver key. Like
+jdrly/swtor-on-mac's winemac-native-fullscreen.patch, promote the borderless
+window to FullScreenPrimary, then ask AppKit to toggle fullscreen. Use Wine's
+requested content rect, not a window the user enlarged on the Mac side.
+
+A Space can be shorter than the display on a MacBook with a camera housing.
+Keep the game's requested size and origin, stretch its content to the Space
+and map input in both directions (patch 018). Don't send the animation or
+the shorter frame to the game as a resize. When the game returns to windowed
+mode, apply its latest frame and decorations after AppKit finishes exiting.
+
+Exiting via macOS instead does not change ROS's internal switch. Keep the
+virtual frame and input mapping in a titled desktop window until ROS sends
+a windowed request. Don't replay the borderless frame on the desktop.
+
+--- a/dlls/winemac.drv/macdrv_main.c
++++ b/dlls/winemac.drv/macdrv_main.c
+@@ -44,6 +44,7 @@
+ 
+ int topmost_float_inactive = TOPMOST_FLOAT_INACTIVE_NONFULLSCREEN;
+ bool capture_displays_for_fullscreen = false;
++bool native_fullscreen = false;
+ BOOL allow_vsync = TRUE;
+ BOOL allow_set_gamma = TRUE;
+ /* CrossOver Hack 10912: Mac Edit menu */
+@@ -334,6 +335,9 @@
+ 
+     if (!get_config_key(hkey, appkey, "CaptureDisplaysForFullscreen", buffer, sizeof(buffer)))
+         capture_displays_for_fullscreen = IS_OPTION_TRUE(buffer[0]);
++
++    if (!get_config_key(NULL, appkey, "NativeFullscreen", buffer, sizeof(buffer)))
++        native_fullscreen = IS_OPTION_TRUE(buffer[0]);
+ 
+     if (!get_config_key(hkey, appkey, "AllowVerticalSync", buffer, sizeof(buffer)))
+         allow_vsync = IS_OPTION_TRUE(buffer[0]);
+--- a/dlls/winemac.drv/macdrv_cocoa.h
++++ b/dlls/winemac.drv/macdrv_cocoa.h
+@@ -131,6 +131,7 @@
+ extern bool macdrv_err_on;
+ extern int topmost_float_inactive;
+ extern bool capture_displays_for_fullscreen;
++extern bool native_fullscreen;
+ /* CrossOver Hack 10912: Mac Edit menu */
+ extern int mac_edit_menu;
+ extern bool left_option_is_alt;
+--- a/dlls/winemac.drv/cocoa_window.m
++++ b/dlls/winemac.drv/cocoa_window.m
+@@ -416,6 +416,12 @@
+ 
+ 
+ @interface WineWindow ()
++{
++    NSRect gameFrame; /* last Wine content rect, top-down, before patch 018 scaling */
++    NSRect gameWindowFrame; /* last normal titled window, Cocoa coordinates */
++    struct macdrv_window_features gameFeatures;
++    BOOL gameFrameManaged, gameSpaceScheduled, gameSpaceDeclined;
++}
+ 
+ @property (readwrite, nonatomic) BOOL disabled;
+ @property (readwrite, nonatomic) BOOL noForeground;
+@@ -1048,6 +1054,7 @@
+         WineContentView* contentView;
+         NSTrackingArea* trackingArea;
+         NSNotificationCenter* nc = [NSNotificationCenter defaultCenter];
++        NSRect requestedFrame = window_frame;
+ 
+         [[WineApplicationController sharedController] flipRect:&window_frame];
+ 
+@@ -1076,6 +1083,8 @@
+         window->savedContentMinSize = NSZeroSize;
+         window->savedContentMaxSize = NSMakeSize(FLT_MAX, FLT_MAX);
+         window->resizable = wf->resizable;
++        window->gameFrame = requestedFrame;
++        window->gameFeatures = *wf;
+         window->_lastDisplayTime = [[NSDate distantPast] timeIntervalSinceReferenceDate];
+ 
+         [window registerForDraggedTypes:@[(NSString*)kUTTypeData, (NSString*)kUTTypeContent]];
+@@ -1164,7 +1173,12 @@
+         if ([self collectionBehavior] & NSWindowCollectionBehaviorFullScreenPrimary)
+             [[self standardWindowButton:NSWindowFullScreenButton] setEnabled:!self.disabled];
+ 
+-        if ([self preventResizing])
++        if (gameFrameManaged)
++        {
++            [self setContentMinSize:NSZeroSize];
++            [self setContentMaxSize:NSMakeSize(FLT_MAX, FLT_MAX)];
++        }
++        else if ([self preventResizing])
+         {
+             NSSize size = [self contentRectForFrameRect:self.wine_fractionalFrame].size;
+             [self setContentMinSize:size];
+@@ -1178,15 +1192,133 @@
+ 
+         if (allow_immovable_windows || cursor_clipping_locks_windows)
+             [self setMovable:[self allowsMovingWithMaximized:maximized]];
++    }
++
++    /* NativeFullscreen is per executable. Use the application's unscaled request,
++       never the Cocoa frame: Fill, manual fullscreen and the animation must not
++       look like a game mode change. All of this runs on the main thread. */
++    - (BOOL) wantsGameSpace
++    {
++        NSScreen* screen = [self screen];
++        NSRect rect;
++
++        if (!screen || gameFeatures.title_bar || gameFeatures.utility || gameFeatures.prevents_app_activation ||
++            maximized || self.parentWindow || self.latentParentWindow) return NO;
++
++        rect = [screen frame];
++        [[WineApplicationController sharedController] flipRect:&rect];
++        return fabs(NSMinX(rect) - NSMinX(gameFrame)) <= 1 && fabs(NSMaxX(rect) - NSMaxX(gameFrame)) <= 1 &&
++               fabs(NSMinY(rect) - NSMinY(gameFrame)) <= 1 && fabs(NSMaxY(rect) - NSMaxY(gameFrame)) <= 1;
++    }
++
++    - (void) syncGameSpace
++    {
++        BOOL wants;
++
++        if (closing || pendingOrderOut || enteringFullScreen || exitingFullScreen || ![self screen]) return;
++        wants = [self wantsGameSpace];
++        if (!wants) gameSpaceDeclined = NO;
++
++        if (gameFrameManaged)
++        {
++            if (!wants)
++            {
++                if ([self styleMask] & NSWindowStyleMaskFullScreen)
++                    [super toggleFullScreen:nil];
++                else
++                    [self finishGameSpace]; /* already out via the green button */
++            }
++            return;
++        }
++
++        /* Do not take over a Space the user opened, or switch desktops on
++           behalf of an inactive game. A key-window change retries entry. */
++        if (!wants || gameSpaceDeclined || ([self styleMask] & NSWindowStyleMaskFullScreen) ||
++            !([self collectionBehavior] & NSWindowCollectionBehaviorParticipatesInCycle) ||
++            disabled || noForeground || ![self isVisible] || [self isMiniaturized] ||
++            ![NSApp isActive] || ![self isOnActiveSpace] ||
++            [[WineApplicationController sharedController] areDisplaysCaptured]) return;
++
++        gameFrameManaged = YES;
++        [queue discardEventsMatchingMask:event_mask_for_type(WINDOW_FRAME_CHANGED) forWindow:self];
++        [self adjustFullScreenBehavior:[self collectionBehavior]];
++        [self updateFullscreen]; /* release the desktop's hidden Dock and menu bar */
++        [self wine_applyContentScale];
++        [super toggleFullScreen:nil];
+     }
+ 
++    /* Wine sets frame, decorations and visibility separately. Coalesce the
++       burst and never start an AppKit animation inside a synchronous Wine call. */
++    - (void) scheduleGameSpace
++    {
++        if (!native_fullscreen || gameSpaceScheduled || closing || enteringFullScreen || exitingFullScreen) return;
++        if (gameFeatures.title_bar && !gameFrameManaged && !gameSpaceDeclined) return;
++        gameSpaceScheduled = YES;
++        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 200 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
++            gameSpaceScheduled = NO;
++            [self syncGameSpace];
++        });
++    }
++
++    /* The green button exits AppKit fullscreen; it doesn't turn off ROS's
++       setting. Keep the Wine frame virtual until the game changes modes.
++       Replaying its last borderless request here would cover the desktop. */
++    - (void) showGameOnDesktop
++    {
++        const struct macdrv_window_features features = {
++            .title_bar = TRUE, .close_button = TRUE, .minimize_button = TRUE,
++            .maximize_button = TRUE, .resizable = TRUE, .shadow = TRUE
++        };
++        NSRect visible = [[self screen] visibleFrame];
++        NSRect frame = gameWindowFrame;
++        BOOL ignored = ignore_windowResize;
++
++        if (closing || pendingOrderOut) return;
++        ignore_windowResize = YES;
++        [self applyWindowFeatures:&features];
++
++        /* A game that started in fullscreen has no previous desktop frame. */
++        if (NSIsEmptyRect(frame) || !NSContainsRect(visible, frame))
++        {
++            CGFloat scale = 0.8 * MIN(NSWidth(visible) / NSWidth(gameFrame), NSHeight(visible) / NSHeight(gameFrame));
++            NSRect content = NSMakeRect(0, 0, floor(NSWidth(gameFrame) * scale), floor(NSHeight(gameFrame) * scale));
++            frame = [self frameRectForContentRect:content];
++            frame.origin.x = floor(NSMidX(visible) - NSWidth(frame) / 2);
++            frame.origin.y = floor(NSMidY(visible) - NSHeight(frame) / 2);
++        }
++
++        [self setFrameAndWineFrame:frame];
++        ignore_windowResize = ignored;
++        [self updateFullscreen];
++    }
++
++    - (void) finishGameSpace
++    {
++        BOOL ignored = ignore_windowResize;
++
++        gameFrameManaged = NO;
++        if (closing) return;
++
++        /* Restore the latest Wine request, not AppKit's pre-animation frame.
++           A title bar change may itself deliver a synchronous resize. */
++        ignore_windowResize = YES;
++        [self setWindowFeatures:&gameFeatures];
++        [self adjustFullScreenBehavior:[self collectionBehavior]];
++        if (scalesContent) lockedAspect = unscaledContentSize = gameFrame.size;
++        [self applyFrameFromWine:gameFrame];
++        [[self contentView] setBoundsSize:gameFrame.size];
++        ignore_windowResize = ignored;
++        [self updateFullscreen];
++        [self scheduleGameSpace];
++    }
++
+     - (void) adjustFullScreenBehavior:(NSWindowCollectionBehavior)behavior
+     {
+         NSUInteger style = [self styleMask];
+ 
+-        if (behavior & NSWindowCollectionBehaviorParticipatesInCycle &&
++        if (gameFrameManaged || (behavior & NSWindowCollectionBehaviorParticipatesInCycle &&
+             style & NSWindowStyleMaskResizable && !(style & NSWindowStyleMaskUtilityWindow) && !maximized &&
+-            !(self.parentWindow || self.latentParentWindow))
++            !(self.parentWindow || self.latentParentWindow)))
+         {
+             behavior |= NSWindowCollectionBehaviorFullScreenPrimary;
+             behavior &= ~NSWindowCollectionBehaviorFullScreenAuxiliary;
+@@ -1208,6 +1340,19 @@
+ 
+     - (void) setWindowFeatures:(const struct macdrv_window_features*)wf
+     {
++        if (native_fullscreen)
++        {
++            BOOL changed = gameFeatures.title_bar != wf->title_bar || gameFeatures.utility != wf->utility ||
++                           gameFeatures.prevents_app_activation != wf->prevents_app_activation;
++            gameFeatures = *wf;
++            if (changed) [self scheduleGameSpace];
++            if (gameFrameManaged) return;
++        }
++        [self applyWindowFeatures:wf];
++    }
++
++    - (void) applyWindowFeatures:(const struct macdrv_window_features*)wf
++    {
+         static const NSUInteger usedStyles = NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable |
+                                              NSWindowStyleMaskResizable | NSWindowStyleMaskUtilityWindow | NSWindowStyleMaskBorderless |
+                                              NSWindowStyleMaskNonactivatingPanel;
+@@ -1408,6 +1553,7 @@
+         if (state->maximized != maximized)
+         {
+             maximized = state->maximized;
++            [self scheduleGameSpace];
+             [self adjustFeaturesForState];
+ 
+             if (!maximized && [self inLiveResize])
+@@ -1846,6 +1992,7 @@
+                 needAdjustWindowLevels = TRUE;
+             }
+             pendingOrderOut = FALSE;
++            if (!wasVisible) [self scheduleGameSpace];
+ 
+             if ([self becameEligibleParentOrChild])
+                 needAdjustWindowLevels = TRUE;
+@@ -1945,7 +2092,8 @@
+     - (void) updateFullscreen
+     {
+         NSRect contentRect = [self contentRectForFrameRect:self.wine_fractionalFrame];
+-        BOOL nowFullscreen = !([self styleMask] & NSWindowStyleMaskFullScreen) && screen_covered_by_rect(contentRect, [NSScreen screens]);
++        BOOL nowFullscreen = !gameFrameManaged && !([self styleMask] & NSWindowStyleMaskFullScreen) &&
++                             screen_covered_by_rect(contentRect, [NSScreen screens]);
+ 
+         if (nowFullscreen != fullscreen)
+         {
+@@ -1988,6 +2136,14 @@
+ 
+     - (void) setFrameFromWine:(NSRect)contentRect
+     {
++        if (native_fullscreen && !NSIsEmptyRect(contentRect) && !NSEqualRects(gameFrame, contentRect))
++        {
++            gameFrame = contentRect;
++            [self scheduleGameSpace];
++            if (gameFrameManaged) [self wine_applyContentScale];
++        }
++        if (gameFrameManaged) return; /* keep the native frame under AppKit control */
++
+         /* A scaled window (patch 018): Wine's size for it is the unscaled one.  That size keeps
+            the window as large as it is on screen (top-left stays); any other size is a new one
+            the program chose, which the window takes at a scale of 1. */
+@@ -2003,6 +2159,11 @@
+             }
+         }
+ 
++        [self applyFrameFromWine:contentRect];
++    }
++
++    - (void) applyFrameFromWine:(NSRect)contentRect
++    {
+         /* Origin is (left, top) in a top-down space.  Need to convert it to
+            (left, bottom) in a bottom-up space. */
+         [[WineApplicationController sharedController] flipRect:&contentRect];
+@@ -2210,7 +2371,7 @@
+     {
+         savedContentMinSize = minSize;
+         savedContentMaxSize = maxSize;
+-        if (![self preventResizing])
++        if (!gameFrameManaged && ![self preventResizing])
+         {
+             [self setContentMinSize:minSize];
+             [self setContentMaxSize:maxSize];
+@@ -2243,6 +2404,10 @@
+         macdrv_event* event;
+         NSUInteger style = self.styleMask;
+ 
++        /* The camera housing can shorten the Space. Reporting its frame or
++           the exit animation to Wine would move/resize the game's back buffer. */
++        if (gameFrameManaged) return;
++
+         if (isFullscreen)
+             style |= NSWindowStyleMaskFullScreen;
+         else
+@@ -3068,6 +3233,8 @@
+     {
+         macdrv_query* query;
+         NSSize size;
++
++        if (gameFrameManaged) return proposedSize;
+ 
+         query = macdrv_create_query();
+         query->type = QUERY_MIN_MAX_INFO;
+@@ -3093,6 +3260,7 @@
+         /* CrossOver Hack #18896: don't return here based on causing_becomeKeyWindow */
+ 
+         [controller windowGotFocus:self];
++        [self scheduleGameSpace];
+     }
+ 
+     - (void) windowDidChangeOcclusionState:(NSNotification*)notification
+@@ -3103,6 +3271,7 @@
+     - (void) windowDidChangeScreen:(NSNotification*)notification
+     {
+         [self checkWineDisplayLink];
++        [self scheduleGameSpace];
+     }
+ 
+     - (void)windowDidDeminiaturize:(NSNotification *)notification
+@@ -3136,7 +3305,7 @@
+ 
+     - (void) windowDidEndLiveResize:(NSNotification *)notification
+     {
+-        if (!maximized && !scalesContent)
++        if (!maximized && !scalesContent && !gameFrameManaged)
+         {
+             macdrv_event* event = macdrv_create_event(WINDOW_RESIZE_ENDED, self);
+             [queue postEvent:event];
+@@ -3148,6 +3317,11 @@
+     {
+         enteringFullScreen = FALSE;
+         enteredFullScreenTime = [[NSProcessInfo processInfo] systemUptime];
++        if (gameFrameManaged)
++        {
++            [self wine_applyContentScale];
++            [self scheduleGameSpace]; /* game may have switched back during entry */
++        }
+         if (pendingOrderOut)
+             [self doOrderOut];
+     }
+@@ -3155,8 +3329,15 @@
+     - (void) windowDidExitFullScreen:(NSNotification*)notification
+     {
+         exitingFullScreen = FALSE;
+-        [self setFrameAndWineFrame:nonFullscreenFrame];
+-        [self windowDidResize:nil];
++        if (gameFrameManaged && gameSpaceDeclined && [self wantsGameSpace])
++            [self showGameOnDesktop];
++        else if (gameFrameManaged)
++            [self finishGameSpace];
++        else
++        {
++            [self setFrameAndWineFrame:nonFullscreenFrame];
++            [self windowDidResize:nil];
++        }
+         if (pendingOrderOut)
+             [self doOrderOut];
+     }
+@@ -3165,6 +3346,11 @@
+     {
+         enteringFullScreen = FALSE;
+         enteredFullScreenTime = 0;
++        if (gameFrameManaged)
++        {
++            gameSpaceDeclined = YES;
++            [self finishGameSpace];
++        }
+         if (pendingOrderOut)
+             [self doOrderOut];
+     }
+@@ -3222,9 +3408,16 @@
+ 
+         if (ignore_windowResize || exitingFullScreen) return;
+ 
++        /* Wine may resize the window to the full display before removing
++           its title. Never save that intermediate frame as the restore size. */
++        if (native_fullscreen && !enteringFullScreen && !maximized && [self isVisible] &&
++            ([self styleMask] & (NSWindowStyleMaskTitled | NSWindowStyleMaskFullScreen)) == NSWindowStyleMaskTitled &&
++            NSWidth(frame) >= 320 && NSHeight(frame) >= 200 && NSContainsRect([[self screen] visibleFrame], frame))
++            gameWindowFrame = frame;
++
+         [self wine_applyContentScale];
+ 
+-        if ([self preventResizing])
++        if (!gameFrameManaged && [self preventResizing])
+         {
+             NSRect contentRect = [self contentRectForFrameRect:frame];
+             [self setContentMinSize:contentRect.size];
+@@ -3301,6 +3494,8 @@
+     - (void) windowWillExitFullScreen:(NSNotification*)notification
+     {
+         exitingFullScreen = TRUE;
++        /* If the user left the Space by hand, don't take them straight back. */
++        if (gameFrameManaged) gameSpaceDeclined = [self wantsGameSpace];
+         [self postWindowFrameChanged:nonFullscreenFrame fullscreen:FALSE resizing:FALSE skipSizeMove:FALSE];
+     }
+ 
+@@ -3336,15 +3531,22 @@
+     - (void) wine_applyContentScale
+     {
+         NSView* view = [self contentView];
++        NSSize size = gameFrameManaged ? gameFrame.size : unscaledContentSize;
+ 
+-        if (!scalesContent || !view) return;
+-        if (!NSEqualSizes([view bounds].size, unscaledContentSize))
+-            [view setBoundsSize:unscaledContentSize];
++        if ((!scalesContent && !gameFrameManaged) || !view) return;
++        if (!NSEqualSizes([view bounds].size, size))
++            [view setBoundsSize:size];
+     }
+ 
+     /* a content rect (bottom-up) as Wine knows it: the unscaled size, same top-left */
+     - (NSRect) wine_unscaledContentRect:(NSRect)contentRect
+     {
++        if (gameFrameManaged)
++        {
++            contentRect = gameFrame;
++            [[WineApplicationController sharedController] flipRect:&contentRect];
++            return contentRect;
++        }
+         if (!scalesContent) return contentRect;
+         contentRect.origin.y = NSMaxY(contentRect) - unscaledContentSize.height;
+         contentRect.size = unscaledContentSize;
+@@ -3356,12 +3558,13 @@
+     {
+         NSRect rect;
+ 
+-        if (!scalesContent || ![self isVisible] || [self isMiniaturized]) return NO;
++        if ((!scalesContent && !gameFrameManaged) || ![self isVisible] || [self isMiniaturized]) return NO;
+         rect = [self contentRectForFrameRect:[self frame]];
+         if (rect.size.width < 1 || rect.size.height < 1) return NO;
+         [[WineApplicationController sharedController] flipRect:&rect];
+         *actual = NSRectToCGRect(rect);
+-        *unscaled = CGRectMake(rect.origin.x, rect.origin.y, unscaledContentSize.width, unscaledContentSize.height);
++        *unscaled = gameFrameManaged ? NSRectToCGRect(gameFrame) :
++                    CGRectMake(rect.origin.x, rect.origin.y, unscaledContentSize.width, unscaledContentSize.height);
+         return YES;
+     }
+ 
+@@ -3371,8 +3574,8 @@
+         CGRect a, u;
+ 
+         if (![self wine_scaledContent:&a unscaled:&u]) return pt;
+-        pt.x = a.origin.x + (pt.x - a.origin.x) * u.size.width / a.size.width;
+-        pt.y = a.origin.y + (pt.y - a.origin.y) * u.size.height / a.size.height;
++        pt.x = u.origin.x + (pt.x - a.origin.x) * u.size.width / a.size.width;
++        pt.y = u.origin.y + (pt.y - a.origin.y) * u.size.height / a.size.height;
+         return pt;
+     }
+ 
+@@ -3401,8 +3604,8 @@
+             if (pt.x >= CGRectGetMinX(u) && pt.x <= CGRectGetMaxX(u) &&
+                 pt.y >= CGRectGetMinY(u) && pt.y <= CGRectGetMaxY(u))
+             {
+-                pt.x = a.origin.x + (pt.x - a.origin.x) * a.size.width / u.size.width;
+-                pt.y = a.origin.y + (pt.y - a.origin.y) * a.size.height / u.size.height;
++                pt.x = a.origin.x + (pt.x - u.origin.x) * a.size.width / u.size.width;
++                pt.y = a.origin.y + (pt.y - u.origin.y) * a.size.height / u.size.height;
+                 return pt;
+             }
+         }
+@@ -3439,6 +3642,7 @@
+ 
+     - (NSSize) windowWillResize:(NSWindow*)sender toSize:(NSSize)frameSize
+     {
++        if (gameFrameManaged) return frameSize;
+         if ([self inLiveResize])
+         {
+             if (maximized)
+@@ -3487,6 +3691,7 @@
+     - (void) windowWillStartLiveResize:(NSNotification *)notification
+     {
+         [self endWindowDragging];
++        if (gameFrameManaged) return;
+ 
+         if (maximized)
+         {
+@@ -3525,6 +3730,8 @@
+         NSRect currentContentRect, proposedContentRect, newContentRect, screenRect;
+         NSSize maxSize;
+ 
++        if (gameFrameManaged) return proposedFrame;
++
+         query = macdrv_create_query();
+         query->type = QUERY_MIN_MAX_INFO;
+         query->window = (macdrv_window)[self retain];

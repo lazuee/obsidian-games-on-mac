@@ -1,0 +1,122 @@
+Run a child process from its app bundle when the prefix's Resources holds one.
+
+If Contents/MacOS of an app bundle next to the prefix holds a loader named after
+the child's exe (ros64.exe), exec that instead of the plain loader, so macOS
+names and icons the process as that app, and have the loader use the bundle's
+CFBundleName rather than the exe name for the application menu.  The bundle's path goes
+to the child in WINE_MAC_APP_BUNDLE (patches/001 takes the Dock icon from it).  The loader is a
+hard link to the engine's with an ntdll.so link beside it, created when the
+bundle is built.
+
+--- a/dlls/ntdll/unix/loader.c
++++ b/dlls/ntdll/unix/loader.c
+@@ -30,6 +30,7 @@
+ #include <stdarg.h>
+ #include <stdio.h>
+ #include <signal.h>
++#include <dirent.h>
+ #include <spawn.h>
+ #include <string.h>
+ #include <stdlib.h>
+@@ -700,6 +701,77 @@
+         free(app_name);
+     }
+ }
++
++/* Look for a loader named after the exe (e.g. ros64.exe) in Contents/MacOS of an
++ * app bundle that sits in the Resources directory holding the prefix
++ * (<app>/Contents/Resources/prefix).  A process run from inside the bundle is
++ * named, and given its icon, by macOS as that app.  Returns NULL if there is none.
++ */
++static char *find_bundle_loader(const char *image_path)
++{
++    char resources[PATH_MAX], path[PATH_MAX], *p;
++    const char *exe_name;
++    struct dirent *entry;
++    char *ret = NULL;
++    DIR *dir;
++
++    if (!config_dir || !image_path || !realpath( config_dir, resources )) return NULL;
++    if (!(p = strrchr( resources, '/' ))) return NULL;
++    *p = 0;
++
++    exe_name = image_path;
++    if ((p = strrchr( exe_name, '\\' ))) exe_name = p + 1;
++    if ((p = strrchr( exe_name, '/' ))) exe_name = p + 1;
++    if (!*exe_name) return NULL;
++
++    if (!(dir = opendir( resources ))) return NULL;
++    while ((entry = readdir( dir )))
++    {
++        size_t len = strlen( entry->d_name );
++
++        if (len < 5 || strcmp( entry->d_name + len - 4, ".app" )) continue;
++        snprintf( path, sizeof(path), "%s/%s/Contents/MacOS/%s", resources, entry->d_name, exe_name );
++        if (!access( path, X_OK ))
++        {
++            ret = strdup( path );
++            break;
++        }
++    }
++    closedir( dir );
++    return ret;
++}
++
++/* The loader renames the bundle name embedded in it to the exe name (CW hack 13438),
++ * which is what AppKit then uses for the application menu.  When running from inside
++ * an app bundle, ask for that bundle's CFBundleName instead, and name the bundle in
++ * WINE_MAC_APP_BUNDLE, which winemac takes the Dock icon from. */
++static void set_bundle_app_name(const char *loader_path)
++{
++    char app_path[PATH_MAX], name[256], *p;
++    CFURLRef url;
++    CFBundleRef bundle;
++    CFTypeRef value;
++    int i;
++
++    strlcpy( app_path, loader_path, sizeof(app_path) );
++    for (i = 0; i < 3; i++)  /* <app>/Contents/MacOS/<loader> */
++    {
++        if (!(p = strrchr( app_path, '/' ))) return;
++        *p = 0;
++    }
++    setenv( "WINE_MAC_APP_BUNDLE", app_path, 1 );
++    if (!(url = CFURLCreateFromFileSystemRepresentation( NULL, (const UInt8 *)app_path, strlen( app_path ), true )))
++        return;
++    if ((bundle = CFBundleCreate( NULL, url )))
++    {
++        value = CFBundleGetValueForInfoDictionaryKey( bundle, kCFBundleNameKey );
++        if (value && CFGetTypeID( value ) == CFStringGetTypeID() &&
++            CFStringGetCString( value, name, sizeof(name), kCFStringEncodingUTF8 ) && name[0])
++            setenv( "WINEPRELOADERAPPNAME", name, 1 );
++        CFRelease( bundle );
++    }
++    CFRelease( url );
++}
+ #endif
+ 
+ 
+@@ -879,9 +951,21 @@
+      * which will show up as the icon name in the Dock.
+      * When the preloader is not being used, WINEDLLPATH needs to be set correctly for
+      * the loader to find ntdll.so, so don't even attempt this unless WINEDLLPATH is set.
++     *
++     * A loader provided by an app bundle takes precedence: running from inside the
++     * bundle gets the process the bundle's name and icon in the Dock and menu bar.
+      */
+-    if (getenv("WINEDLLPATH"))
+-        replace_wineloader_path_with_link( &(argv[1]), image_path );
++    {
++        char *bundle_loader = find_bundle_loader( image_path );
++
++        if (bundle_loader)
++        {
++            argv[1] = bundle_loader;
++            set_bundle_app_name( bundle_loader );
++        }
++        else if (getenv("WINEDLLPATH"))
++            replace_wineloader_path_with_link( &(argv[1]), image_path );
++    }
+ #endif
+ 
+     /* CW HACK: re-exec i386 processes through the x87sidecar (ROSETTA_X87_PATH,

@@ -1,0 +1,160 @@
+msync: avoid waking the whole worker pool for one semaphore permit.
+
+Base: https://github.com/athei/wine/tree/d23b39774528237cafe49f9a073286f854b779c0
+Engine: cx-26.3.0-8 (Wine 11.0, x86_64).
+
+Adapted from Jan Drlý's Wine changes for GW2 on Mac:
+  e81da113fde (semaphore wakes), c6060f6028e (owned mutexes),
+  a986cf29d91 (rollback notifications), 29eae08c788 (clock reads).
+
+Wake one direct waiter per single release. Wait-all relays that wake
+only while a permit is still available. Broadcast for batches and rollback.
+Never skip a release wake based on a local waiter count. Retain the
+engine's relative deadline origin and clock. No changes to the shared
+memory layout or wineserver.
+
+Wine's LGPL-2.1-or-later terms apply (see dlls/ntdll/unix/msync.c).
+
+--- a/dlls/ntdll/unix/msync.c
++++ b/dlls/ntdll/unix/msync.c
+@@ -646,12 +646,14 @@
+     }
+ }
+
+-static inline void signal_all( void *shm, unsigned int shm_idx )
++static inline void signal_waiters( void *shm, unsigned int shm_idx, BOOL one )
+ {
+     __thread static mach_msg_header_t send_header;
+     struct event *event_obj = (struct event *)shm;
+
+-    __ulock_wake( UL_COMPARE_AND_WAIT_SHARED | ULF_WAKE_ALL, shm, 0 );
++    /* One new semaphore permit can satisfy one direct waiter. Multi-object and
++     * alertable waits register with the server and still need the notification below. */
++    __ulock_wake( UL_COMPARE_AND_WAIT_SHARED | (one ? 0 : ULF_WAKE_ALL), shm, 0 );
+
+     if (!__atomic_load_n( &event_obj->multiple_waiters, __ATOMIC_SEQ_CST ))
+         return;
+@@ -680,7 +682,7 @@
+
+     if (prev_count) *prev_count = current;
+
+-    signal_all( (void *)semaphore, obj );
++    signal_waiters( semaphore, obj, count == 1 );
+     return STATUS_SUCCESS;
+ }
+
+@@ -700,7 +702,7 @@
+     LONG current;
+
+     if (!(current = __atomic_exchange_n( &event->signaled, 1, __ATOMIC_SEQ_CST )))
+-        signal_all( (void *)event, obj );
++        signal_waiters( event, obj, FALSE );
+
+     if (prev_state) *prev_state = current;
+
+@@ -728,7 +730,7 @@
+      * Unfortunately we can't really do much better. Fortunately this is rarely
+      * used (and publicly deprecated). */
+     if (!(current = __atomic_exchange_n( &event->signaled, 1, __ATOMIC_SEQ_CST )))
+-        signal_all( (void *)event, obj );
++        signal_waiters( event, obj, FALSE );
+
+     /* Try to give other threads a chance to wake up. Hopefully erring on this
+      * side is the better thing to do... */
+@@ -763,7 +765,7 @@
+     if (!--mutex->count)
+     {
+         __atomic_store_n( &mutex->tid, 0, __ATOMIC_SEQ_CST );
+-        signal_all( (void *)mutex, obj );
++        signal_waiters( mutex, obj, FALSE );
+     }
+
+     return STATUS_SUCCESS;
+@@ -826,15 +828,19 @@
+         if (count == 1) single_wait = 1;
+     }
+
+-    NtQuerySystemTime( &now );
++    /* Only a finite relative wait needs the current time. A poll's deadline
++     * is already expired; keep one deadline across retries and wait-all. */
+     if (timeout)
+     {
+         if (timeout->QuadPart == TIMEOUT_INFINITE)
+             timeout = NULL;
+-        else if (timeout->QuadPart > 0)
++        else if (timeout->QuadPart >= 0)
+             end = timeout->QuadPart;
+         else
++        {
++            NtQuerySystemTime( &now );
+             end = now.QuadPart - timeout->QuadPart;
++        }
+     }
+
+     for (i = 0; i < count; i++)
+@@ -970,9 +976,11 @@
+         while (1)
+         {
+             BOOL abandoned;
++            ULONGLONG grabbed;
+
+ tryagain:
+             abandoned = FALSE;
++            grabbed = 0;
+
+             /* First step: try to wait on each object in sequence. */
+
+@@ -1000,6 +1008,12 @@
+                     while (!__atomic_load_n( &event->signaled, __ATOMIC_SEQ_CST ))
+                     {
+                         status = do_single_wait( objs[i], objs_shm[i], alert_obj, alert_obj_shm, timeout ? &end : NULL, current_tid );
++                        /* Wait-all hasn't taken the permit. Pass the wake to another direct
++                         * waiter before blocking on the next object, but only if a permit
++                         * remains. Otherwise wait-all threads can keep waking each other. */
++                        if (!alert_obj && status == STATUS_SUCCESS && event->msync_type == MSYNC_SEMAPHORE &&
++                            __atomic_load_n( &event->signaled, __ATOMIC_SEQ_CST ))
++                            __ulock_wake( UL_COMPARE_AND_WAIT_SHARED, event, 0 );
+                         if (status != STATUS_PENDING)
+                             break;
+                     }
+@@ -1046,6 +1060,7 @@
+                         goto tooslow;
+                     if (__sync_val_compare_and_swap( &mutex->tid, tid, current_tid ) != tid)
+                         goto tooslow;
++                    grabbed |= 1ull << i;
+                     if (tid == ~0)
+                         abandoned = TRUE;
+                     break;
+@@ -1103,16 +1118,20 @@
+                 case MSYNC_MUTEX:
+                 {
+                     struct mutex *mutex = (struct mutex *)objs_shm[i];
+-                    /* HACK: This won't do the right thing with abandoned
+-                     * mutexes, but fixing it is probably more trouble than
+-                     * it's worth. */
+-                    __atomic_store_n( &mutex->tid, 0, __ATOMIC_SEQ_CST );
++                    /* Never give up a mutex the caller already owned. Wake threads
++                     * that saw an object temporarily taken by this failed pass. */
++                    if (grabbed & (1ull << i))
++                    {
++                        __atomic_store_n( &mutex->tid, 0, __ATOMIC_SEQ_CST );
++                        signal_waiters( mutex, objs[i], FALSE );
++                    }
+                     break;
+                 }
+                 case MSYNC_SEMAPHORE:
+                 {
+                     struct semaphore *semaphore = (struct semaphore *)objs_shm[i];
+                     __sync_fetch_and_add( &semaphore->count, 1 );
++                    signal_waiters( semaphore, objs[i], FALSE );
+                     break;
+                 }
+                 case MSYNC_AUTO_EVENT:
+@@ -1120,6 +1139,7 @@
+                 {
+                     struct event *event = (struct event *)objs_shm[i];
+                     __atomic_store_n( &event->signaled, 1, __ATOMIC_SEQ_CST );
++                    signal_waiters( event, objs[i], FALSE );
+                     break;
+                 }
+                 default:

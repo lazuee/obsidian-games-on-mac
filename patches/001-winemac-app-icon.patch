@@ -1,0 +1,21 @@
+Use the app bundle's icon instead of Wine's generated icon.
+
+The bundle is the one WINE_MAC_APP_BUNDLE names: scripts/run.sh sets it to the bottle's app for
+the launcher, and ntdll (002) replaces it with ROS Origin.app for ros64.exe.  Without it (or with
+a path that does not exist) Wine's own icon stays.
+
+--- a/dlls/winemac.drv/cocoa_app.m
++++ b/dlls/winemac.drv/cocoa_app.m
+@@ -417,6 +417,12 @@
+             // CrossOver Hack 10912: Mac Edit menu
+             [self changeEditMenuKeyEquivalentsForWindow:[NSApp keyWindow]];
+ 
++            {
++                const char *bundle = getenv("WINE_MAC_APP_BUNDLE");
++                NSString *appPath = bundle ? [NSString stringWithUTF8String:bundle] : nil;
++                if (appPath && [[NSFileManager defaultManager] fileExistsAtPath:appPath])
++                    self.applicationIcon = [[NSWorkspace sharedWorkspace] iconForFile:appPath];
++            }
+             [NSApp setApplicationIconImage:self.applicationIcon];
+         }
+     }

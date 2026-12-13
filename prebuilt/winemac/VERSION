@@ -1,0 +1,21 @@
+winemac.so: Wine's Mac driver (x86_64 unix side) for the cx-26.3.0-8 engine
+sources: athei/wine d23b39774528237cafe49f9a073286f854b779c0 (codeload tar.gz sha256 7002111d61bbf28e88cc2504080747d27d074907a7e278f6c78cf6cefe09746e)
+x86_64-windows/winemac.drv, i386-windows/winemac.drv: its PE sides, from the same build
+patches, in this order:
+  patches/001-winemac-app-icon.patch sha256 39640fc7f7936c5b516fa73136f638e63fb74198ae6b50a0f88e01c8818a19f2
+  patches/003-winemac-borderless-win.patch sha256 d5b4ce231a08e81a5ce23a5de98503d4559872c1eefb940cbedbac0d12f37c01
+  patches/004-winemac-native-win-size.patch sha256 0a3e4e2121192bf36eec0354092fcc1b5c0c964e3409665e4991c1927955a6a3
+  patches/006-winemac-gl-relative-mouse.patch sha256 f837230c46d9092797f090357fd030eccab528f77cdc2d04d28ec3ba852f0552
+  patches/007-winemac-gl-input-thread.patch sha256 9a22d60a2dafd5575b192f5419a701fac886b7d1f7621b9afd202401b40bd32d
+  patches/008-winemac-mouse.patch sha256 c3a25c6b6b94194d6981d8a81f0b1edae7dc0324753962e91f9cdcde6a9e9767
+  patches/009-winemac-window.patch sha256 1d8eb53fa2b6890cab56d7a51954a02bded4f02ca860b60ca77af61b466966a7
+  patches/010-winemac-borderless-cover.patch sha256 5f98ab1d0b78a1d0c6a3c6dbe5e63abbd4100594dd8a3bb8fbb5278b4b20c451
+  patches/011-winemac-allow-resize.patch sha256 d28a28d14b632728d030789868eab3e01d8de1688668ef607b4c7f516d0e2f64
+  patches/012-winemac-min-size.patch sha256 7e2981e32298004bc483b478caf2ac559e8296d5e58a757af8acff4ac9566782
+  patches/013-winemac-keep-aspect.patch sha256 0db32a0e75f1925b1547e92efdeb59004a1b6bf02d448d930d375949afdb106e
+  patches/017-winemac-restore-after-game.patch sha256 60dd86c9178d01349842fbc45d0d0b60401b38fef68980c149854e47bae1bf9b
+  patches/018-winemac-scale-window.patch sha256 df27bcf5458515bc1706902659690a615255a9ffcb40d2cd783cbee82d0ade1b
+  patches/019-winemac-force-quit.patch sha256 92cca08fa565d4b59bed0bfb22d695dab9534cbb1bd66c135a1a45cbd1fd73af
+  patches/021-winemac-drop-dock-icon.patch sha256 d7baddf9d39c01793c12ac0431eb3e297767a867788211e7678c9f14d0610f6f
+  patches/024-winemac-native-fullscreen.patch sha256 8b5734c8c2e23b4561a16d4f0035e35329f363804361ce03bf93562c81fd705b
+  patches/025-winemac-keep-first-position.patch sha256 65f12656bbb321ec2299dafcb2c3c74a3d72ac543a0d2db4e2082fbb08bfe73b

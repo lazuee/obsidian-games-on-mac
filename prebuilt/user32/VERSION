@@ -1,0 +1,4 @@
+user32.dll: Wine's user32 (x86_64-windows and i386-windows) for the cx-26.3.0-8 engine
+sources: athei/wine d23b39774528237cafe49f9a073286f854b779c0 (codeload tar.gz sha256 7002111d61bbf28e88cc2504080747d27d074907a7e278f6c78cf6cefe09746e)
+patches, in this order:
+  patches/020-user32-msgbox-auto-ok.patch sha256 6c5c21b74f591a64427437d56bd3ac4b9b77e5f73c4745cdd9bfede3522285f2
