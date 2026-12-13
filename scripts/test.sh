@@ -167,7 +167,7 @@ echo "launch $WINE_MAC_APP_BUNDLE $PWD $1"
 echo "settings $WINE_MAC_LAUNCHER_CONFIG ${WINE_MAC_CUSTOM_MTLD3D:-0} $WINEMSYNC $WINEDEBUG"
 echo "writer $WINE_MAC_MTLD3D_WRITER"
 echo "app version $WINE_MAC_LAUNCHER_VERSION"
-echo "quit $WINE_MAC_RESTORE_AFTER $WINE_MAC_FORCE_QUIT $WINE_MAC_QUIT_SERVER"
+echo "quit $WINE_MAC_FORCE_QUIT $WINE_MAC_QUIT_SERVER"
 STUB
 chmod 755 "$engine/bin/"* "$engine/lib/wine/x86_64-unix/wine"
 for i in "${!PATCH_FILES[@]}"; do
@@ -234,6 +234,13 @@ grep -qF '"GrabPointer"="n"' "$OG_PREFIX/user.reg"
 [ "$(grep -c '^"NativeFullscreen"=' "$OG_PREFIX/user.reg")" = 1 ] || fail 'fullscreen scope'
 grep -B1 -Fx '"NativeFullscreen"="y"' "$OG_PREFIX/user.reg" |
   grep -Fq '[Software\\Wine\\AppDefaults\\ros64.exe\\Mac Driver]' || fail 'game fullscreen'
+# The launcher watches both apps; only the game gets a graceful close on launcher exit.
+driver_setting() { reg_value "Software\\\\Wine\\\\AppDefaults\\\\$1\\\\Mac Driver" "$2"; }
+restore_after=$(driver_setting "$LAUNCHER_NAME" RestoreAfter)
+[ "$restore_after" = "$GAME_EXE;$AGC_EXE" ] && [ "$(grep -c '^"RestoreAfter"=' "$OG_PREFIX/user.reg")" = 1 ] ||
+  fail 'launcher restore scope'
+[ "$(driver_setting "$GAME_EXE" QuitWithLauncher)" = y ] && [ "$(grep -c '^"QuitWithLauncher"=' "$OG_PREFIX/user.reg")" = 1 ] ||
+  fail 'game close scope'
 installed_version=$(game_version)
 [ -n "$installed_version" ] || fail 'missing game version in registry'
 [ -s "$OG_CACHE/installs-$installed_version.json" ] || fail "game cache for version $installed_version"
@@ -241,6 +248,16 @@ build status >"$T/status"
 grep -qx 'patches=ok' "$T/status"
 grep -qx 'ready=yes' "$T/status"
 ok 'engine, prefix, setup failure and retry, registry, plists, installs.json and ready'
+
+# An existing install had neither Mac Driver setting. Sync must add both.
+grep -Ev '^"(RestoreAfter|QuitWithLauncher)"=' "$OG_PREFIX/user.reg" >"$T/old.reg"
+mv "$T/old.reg" "$OG_PREFIX/user.reg"
+build status >"$T/status"
+grep -qx 'patches=update' "$T/status"
+build patches >"$T/progress"
+[ "$(driver_setting "$LAUNCHER_NAME" RestoreAfter)" = "$restore_after" ] || fail 'Sync launcher restore'
+[ "$(driver_setting "$GAME_EXE" QuitWithLauncher)" = y ] || fail 'Sync game close'
+ok 'Sync migrates launcher restore and game quit settings'
 
 check_game_plists() {
   local app key plist="$OG_GAME_APP/Contents/Info.plist"
@@ -453,9 +470,11 @@ for other in "$GAME_EXE" "$AGC_EXE"; do
   cp "$T/$LAUNCHER_NAME" "$T/$other"
   "$T/$other" "$OG_PREBUILT/winemac/winemac.so" "$OG_CONFIG" no-menu
 done
-grep -Fxq "quit $GAME_EXE 1 $OG_ENGINE/bin/wineserver" "$OG_WINE_LOG"
+"$T/$LAUNCHER_NAME" "$OG_PREBUILT/winemac/winemac.so" "$restore_after" restore
+ok 'game and AlphaGuard each restore the launcher independently, including background exits'
+grep -Fxq "quit 1 $OG_ENGINE/bin/wineserver" "$OG_WINE_LOG"
 (
-  export WINE_MAC_RESTORE_AFTER="$GAME_EXE" WINE_MAC_FORCE_QUIT="$FORCE_QUIT"
+  export WINE_MAC_FORCE_QUIT="$FORCE_QUIT"
   export WINE_MAC_QUIT_SERVER="$T/mock wineserver"
   cat >"$WINE_MAC_QUIT_SERVER" <<'STUB'
 #!/bin/bash

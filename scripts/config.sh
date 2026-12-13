@@ -262,10 +262,12 @@ SETTINGS=(
   "reg|y|Software\\Wine\\AppDefaults\\$LAUNCHER_NAME\\Mac Driver|no title bar|BorderLess|y|"
   "reg|y|Software\\Wine\\AppDefaults\\$LAUNCHER_NAME\\Mac Driver|window width limit|MaxWidth|0.76|"
   "reg|y|Software\\Wine\\AppDefaults\\$LAUNCHER_NAME\\Mac Driver|window height limit|MaxHeight|0.73|"
+  "reg|y|Software\\Wine\\AppDefaults\\$LAUNCHER_NAME\\Mac Driver|restore launcher after game or AlphaGuard exits|RestoreAfter|$GAME_EXE;$AGC_EXE|"
   # the game's x64\version.dll (the launcher's, since patch 2.07) loads ros_origin_sdk.dll, which
   # opens the game's data packs (origin\*.opk); Wine's own version.dll would take its place and
   # the game would find no shaders and crash as its window opens
   "reg|y|Software\\Wine\\AppDefaults\\$GAME_EXE\\DllOverrides|the game's own version.dll|version|native,builtin|"
+  "reg|y|Software\\Wine\\AppDefaults\\$GAME_EXE\\Mac Driver|close game before Wine shuts down|QuitWithLauncher|y|"
   "reg|y|Software\\Wine\\AppDefaults\\$GAME_EXE\\Mac Driver|game window may resize|AllowResize|y|"
   "reg|y|Software\\Wine\\AppDefaults\\$GAME_EXE\\Mac Driver|game fullscreen in its own Space|NativeFullscreen|y|"
   # the game shows its window centred on the screen, then moves it 10 points up (patch 025)

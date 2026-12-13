@@ -49,7 +49,61 @@ static void swapTitles(void)
 @interface NSObject (WineController)
 + (id)sharedController;
 - (void)transformProcessToForeground:(BOOL)activate;
+- (void)observeExitsForRestore:(NSString *)names;
+- (void)setupWineSession:(BOOL)quitWithLauncher;
 @end
+
+static BOOL waitFor(BOOL (^ready)(void))
+{
+    NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:5];
+    while (!ready() && deadline.timeIntervalSinceNow > 0)
+        [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.02]];
+    return ready();
+}
+
+// The standalone driver has no Wine registry. Supply the launcher's actual
+// RestoreAfter value from the test prefix and count requests without windows.
+static void testLauncherRestore(char **argv)
+{
+    Class cls = NSClassFromString(@"WineApplicationController");
+    id controller = [cls sharedController];
+    __block unsigned restores = 0;
+    Method method = class_getInstanceMethod(cls, @selector(unminimizeWindowIfNoneVisible));
+    IMP count = imp_implementationWithBlock(^(id sender) {
+        assert([NSThread isMainThread]);
+        restores++;
+    });
+    IMP original = method_setImplementation(method, count);
+    [controller observeExitsForRestore:@(argv[2])];
+
+    NSURL *dir = [[NSURL fileURLWithPath:@(argv[0])] URLByDeletingLastPathComponent];
+    NSMutableArray *apps = [NSMutableArray array];
+    for (NSString *exe in @[@"obs_launcher.exe", @"agc.exe", @"ros64.exe"])
+    {
+        NSTask *app = [[[NSTask alloc] init] autorelease];
+        app.executableURL = [dir URLByAppendingPathComponent:exe];
+        app.arguments = @[@"accessory"];
+        app.standardInput = [NSPipe pipe];
+        assert([app launchAndReturnError:NULL]);
+        [apps addObject:app];
+    }
+    NSSet *tracked = [controller valueForKey:@"restoreAfterApps"];
+    assert(waitFor(^BOOL{ return tracked.count == 2; }));
+    assert(!restores);
+
+    // An unrelated exit must do nothing. AGC exiting while the game still
+    // runs must restore immediately; the game's later exit must do it again.
+    for (NSUInteger i = 0; i < apps.count; i++)
+    {
+        NSTask *app = apps[i];
+        [[app.standardInput fileHandleForWriting] closeFile];
+        [app waitUntilExit];
+        assert(!app.terminationStatus);
+        assert(waitFor(^BOOL{ return restores == i && tracked.count == 2 - i; }));
+    }
+    method_setImplementation(method, original);
+    imp_removeBlock(count);
+}
 
 // Run the real driver at both ends. The launcher reports the PID it would
 // pass to its children, then waits for EOF or an abrupt exit.
@@ -91,7 +145,9 @@ static void testLauncherExit(char **argv)
         [launcher waitUntilExit];
     }
 
-    assert([controller sharedController]);
+    id driver = [controller sharedController];
+    assert(driver);
+    if (game) [driver setupWineSession:YES];  // Simulate the game's QuitWithLauncher setting.
     assert(atoi(getenv("WINE_MAC_LAUNCHER_PID")) == (replacement ? getpid() : launcher.processIdentifier));
     if (!early)
     {
@@ -148,6 +204,14 @@ int main(int argc, char **argv)
 {
     @autoreleasepool
     {
+        if (argc == 2 && !strcmp(argv[1], "accessory"))
+        {
+            [NSApplication sharedApplication];
+            [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+            [NSApp finishLaunching];
+            getchar();
+            return 0;
+        }
         assert(argc == 3 || argc == 4);
         if (!dlopen(argv[1], RTLD_LAZY | RTLD_LOCAL))
         {
@@ -155,6 +219,11 @@ int main(int argc, char **argv)
             return 1;
         }
         [TestApplication sharedApplication];
+        if (argc == 4 && !strcmp(argv[3], "restore"))
+        {
+            testLauncherRestore(argv);
+            return 0;
+        }
         if (argc == 4 && !strncmp(argv[3], "exit-", 5))
         {
             testLauncherExit(argv);

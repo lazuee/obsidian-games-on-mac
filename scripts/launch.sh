@@ -59,9 +59,8 @@ export WINE_MAC_APP_BUNDLE="$ICON_APP"
 # so winemac also checks the program name. Wine's own version isn't the app's.
 export WINE_MAC_LAUNCHER_CONFIG="$OG_CONFIG"
 export WINE_MAC_LAUNCHER_VERSION="$APP_VERSION"
-# The launcher restores its window when the game exits (017). When the
-# launcher exits first, close the game and stop only this Wine prefix (029).
-export WINE_MAC_RESTORE_AFTER="$GAME_EXE"
+# On launcher exit, stop only this Wine prefix (029). RestoreAfter and
+# QuitWithLauncher are per-executable Mac Driver settings in config.sh.
 export WINE_MAC_QUIT_SERVER="$OG_ENGINE/bin/wineserver"
 # Cmd+Q, Dock Quit and the game's launcher-exit handler all use the same
 # per-process close request and five-second fallback (019).
