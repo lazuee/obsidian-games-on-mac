@@ -6,14 +6,19 @@ reg_value() { # <key> <name>
   reg_value_in "[$1]" "$2"
 }
 
-reg_value_in() { # <section prefix> <name> — for keys without a fixed name (the uninstall entries' <GUID>_is1)
+reg_value_in() { # <section prefix> <name> [--all] — uninstall entries have different GUIDs
   # the key comes through the environment: -v would collapse its doubled backslashes, ENVIRON does not
   [ -r "$OG_PREFIX/user.reg" ] || return 0
-  env section="$1" name="$2" awk '
+  env section="$1" name="$2" mode="${3:-}" awk '
+    BEGIN { prefix = "\"" ENVIRON["name"] "\"=\"" }
     index($0, ENVIRON["section"]) == 1 { k = 1; next }
     /^\[/ { k = 0 }
-    k && index($0, "\"" ENVIRON["name"] "\"=\"") == 1 {
-      v = substr($0, length(ENVIRON["name"]) + 4); gsub(/\"/, "", v); print v; exit
+    k && index($0, prefix) == 1 {
+      v = substr($0, length(prefix) + 1)
+      sub(/"$/, "", v)
+      gsub(/\\"/, "", v)
+      print v
+      if (ENVIRON["mode"] != "--all") exit
     }' "$OG_PREFIX/user.reg" 2>/dev/null
 }
 
@@ -29,13 +34,20 @@ win_path() {
 game_version() { reg_value "$GAME_REG" Version; }
 game_install() { win_path "$(reg_value "$GAME_REG" InstallPath)"; }
 
-# DisplayIcon ends in an optional icon index, not part of the executable path.
+# The game's own DisplayIcon can point to unins000.exe and precede the launcher.
+# Only accept a registered launcher that exists, ignoring any numeric icon index.
 launcher_exe() {
-  local win
-  win=$(reg_value_in "$UNINSTALL_REG" DisplayIcon)
-  win_path "${win%,*}"
+  local icon exe
+  while IFS= read -r icon; do
+    if [[ $icon =~ ,[[:space:]]*-?[0-9]+$ ]]; then icon=${icon%,*}; fi
+    exe=$(win_path "$icon")
+    [ "${exe##*/}" = "$LAUNCHER_NAME" ] && [ -f "$exe" ] || continue
+    printf '%s\n' "$exe"
+    return 0
+  done < <(reg_value_in "$UNINSTALL_REG" DisplayIcon --all)
+  return 1
 }
-game_ready() { [ -f "$OG_READY" ] && [ -f "$(launcher_exe)" ]; }
+game_ready() { [ -f "$OG_READY" ] && launcher_exe >/dev/null; }
 
 # Match literal paths, including the stand-in bundles used by the patched loader.
 wine_running() {

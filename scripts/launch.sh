@@ -10,6 +10,7 @@ WINEMSYNC=$DEFAULT_WINEMSYNC WINEDEBUG=$DEFAULT_WINEDEBUG
 MAX_FPS=$DEFAULT_MAX_FPS GAME_HDR=$DEFAULT_GAME_HDR
 # Only this entry point loads the user's settings.
 [ ! -f "$OG_CONFIG" ] || . "$OG_CONFIG"
+launcher=$(launcher_exe) || die "The launcher installation is missing."
 export WINEMSYNC WINEDEBUG
 # The launcher's renderer (Flutter, through ANGLE) compiles the same ~170 HLSL shaders each time
 # it starts, ~31 s of them in Wine's HLSL compiler. d3dcompiler_47 keeps the results in this
@@ -91,12 +92,8 @@ export WINE_MSGBOX_AUTO_OK="$QUIT_PROMPT"
 
 link_launcher_data
 
-# Never split an installation path at a space. Release the setup lock on exec;
-# running Wine processes are checked separately before changing the bottle.
-location=$(win_path "$(reg_value_in "$UNINSTALL_REG" InstallLocation)")
-launcher=$(reg_value_in "$UNINSTALL_REG" DisplayIcon)
-[ -d "$location" ] && [ -n "$launcher" ] || die "The launcher installation is missing."
-cd "$location"
-# Bash 3.2 keeps a duplicate fd if the close is on the exec command itself.
+# Use the validated executable's directory, not another uninstall entry's InstallLocation.
+cd "${launcher%/*}"
+# Release the setup lock before exec. Bash 3.2 otherwise keeps a duplicate fd.
 exec 9>&-
-exec "$LOADER" "${launcher%,*}" >>"$OG_WINE_LOG" 2>&1
+exec "$LOADER" "$launcher" >>"$OG_WINE_LOG" 2>&1

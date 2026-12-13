@@ -151,9 +151,9 @@ do_game() {
   # uninstall entry's DisplayIcon for the launcher), and on disk, not trusted: the setup exits 0
   # and writes both even when it never got there. The launcher is in a Launcher folder of its own,
   # or beside the game when the setup made no such folder.
-  local install launcher; install=$(game_install); launcher=$(launcher_exe)
+  local install; install=$(game_install)
   [ -n "$install" ] && [ -d "$install" ] || { stop_wineserver; die "The setup did not finish: the game client is not on disk."; }
-  [ -n "$launcher" ] && [ -f "$launcher" ] || {
+  launcher_exe >/dev/null || {
     stop_wineserver
     die "The setup did not finish: there is no ${LAUNCHER_NAME}."
   }

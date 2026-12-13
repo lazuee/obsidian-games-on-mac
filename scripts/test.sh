@@ -144,11 +144,16 @@ case "$1" in
   *.exe)
     mkdir -p "$OG_GAME_DIR/RosOrigin/x64" "$OG_GAME_DIR/Launcher Folder" "$WINEPREFIX/drive_c/users/crossover/AppData/Roaming"
     touch "$OG_GAME_DIR/RosOrigin/x64/ros64.exe" "$OG_GAME_DIR/Launcher Folder/obs_launcher.exe"
+    # The full client can register the game's uninstaller before the launcher.
+    touch "$OG_GAME_DIR/RosOrigin/unins000.exe"
     cat >>"$WINEPREFIX/user.reg" <<'REG'
 [Software\\Obsidian Games\\Games\\ros-origin] 1
 "InstallPath"="C:\\ObsidianGames\\RosOrigin"
 "Version"="1.32"
-[Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Example] 1
+[Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Game] 1
+"DisplayIcon"="C:\\ObsidianGames\\RosOrigin\\unins000.exe"
+"InstallLocation"="C:\\ObsidianGames\\RosOrigin\\"
+[Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Launcher] 1
 "DisplayIcon"="C:\\ObsidianGames\\Launcher Folder\\obs_launcher.exe,0"
 "InstallLocation"="C:\\ObsidianGames\\Launcher Folder"
 REG
@@ -214,6 +219,8 @@ reject env FAIL_REG=1 "$HERE/build.sh" game installer
 grep -q '@error Could not configure' "$T/error"
 [ ! -f "$OG_READY" ] || fail 'failed setup marked ready'
 build game installer >"$T/progress"
+launcher="$OG_GAME_DIR/Launcher Folder/$LAUNCHER_NAME"
+[ "$(launcher_exe)" = "$launcher" ] || fail 'selected the wrong launcher executable'
 [ -z "$(unconfigured_settings)" ] || fail 'settings did not round-trip'
 grep -qF '"GrabPointer"="n"' "$OG_PREFIX/user.reg"
 # Only the game may turn a borderless window into a native macOS Space.
@@ -403,6 +410,13 @@ printf '%s\n' "$T/changed/launch.sh" "$T/missing.sh" | reject build copy-scripts
 cmp "$HERE/launch.sh" "$OG_RESOURCES/scripts/launch.sh"
 ok 'drift repair, settings, executable modes and all-or-nothing script sync'
 
+# An existing uninstaller must not make a missing launcher look ready or run instead.
+mv "$launcher" "$T/missing-launcher"
+if game_ready; then fail 'game ready without launcher'; fi
+reject "$HERE/launch.sh"
+grep -q 'launcher installation is missing' "$T/error"
+mv "$T/missing-launcher" "$launcher"
+
 mkdir -p "$OG_MAC_DATA" "$OG_WIN_DATA"
 touch "$OG_WIN_DATA/prefix-only" "$OG_MAC_DATA/mac-only"
 reject "$HERE/launch.sh"
@@ -418,8 +432,7 @@ printf 'user file\n' >"$conf"
 grep -qx 'user file' "$conf"
 "$HERE/set-retina-scale.sh" >"$T/progress"
 grep -qx 'RetinaScale=1.5  LogPixels=144' "$T/progress"
-grep -Fq "launch $OG_LAUNCHER_APP " "$OG_LOGS/wine.log"
-grep -q 'Launcher Folder.*obs_launcher.exe$' "$OG_LOGS/wine.log"
+grep -Fxq "launch $OG_LAUNCHER_APP ${launcher%/*} $launcher" "$OG_LOGS/wine.log" || fail 'launcher directory or executable'
 touch "$OG_SUPPORT/unrelated"
 build uninstall >"$T/progress"
 [ "$(<"$OG_SUPPORT/dxvk.conf")" = settings ] || fail 'uninstall removed custom settings'
