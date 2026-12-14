@@ -458,13 +458,40 @@ ok 'launcher bundle name and migration'
 printf 'MAX_FPS=42\nGAME_HDR=1\n' >"$OG_CONFIG"
 build configure >"$T/progress"
 grep -qx 'MAX_FPS=42' "$OG_CONFIG"
-printf '%s\n' "$HERE/lib.sh" "$HERE/launch.sh" | build copy-scripts
+printf '%s\n' "$HERE"/{config,lib,lib-wine,mtld3d,launch}.sh | build copy-scripts
 [ -x "$OG_RESOURCES/scripts/launch.sh" ] && [ ! -x "$OG_RESOURCES/scripts/lib.sh" ] || fail 'script modes'
 mkdir "$T/changed"
 echo broken >"$T/changed/launch.sh"
 printf '%s\n' "$T/changed/launch.sh" "$T/missing.sh" | reject build copy-scripts
 cmp "$HERE/launch.sh" "$OG_RESOURCES/scripts/launch.sh"
 ok 'drift repair, settings, executable modes and all-or-nothing script sync'
+
+# A selector for an unsupported runtime must never target the installed bottle.
+bad_args() {
+  local rc=0
+  "$@" </dev/null >"$T/out" 2>"$T/error" || rc=$?
+  [ "$rc" = 2 ] && [ ! -s "$T/out" ] && [ -s "$T/error" ] || fail "expected usage error: $*"
+}
+cp "$OG_CONFIG" "$T/before.conf"
+cp "$OG_LOGFILE" "$T/before.log"
+bad_args build --arm64 uninstall
+for cmd in status engine patches configure uninstall find-download copy-scripts; do
+  bad_args build "$cmd" --arm64
+done
+for cmd in game list-zip check-zip; do
+  bad_args build "$cmd"
+  bad_args build "$cmd" --arm64
+  bad_args build "$cmd" "installer path" --arm64
+done
+bad_args "$HERE/uninstall.sh" --typo
+bad_args "$HERE/launch.sh" --arm64
+bad_args "$OG_LAUNCHER_APP/Contents/MacOS/run" --arm64
+bad_args "$HERE/set-retina-scale.sh" 1.5 --arm64
+bad_args env OG_PATCHES="$T/no-patches" "$HERE/make-app.sh" --install --arm64
+cmp "$OG_CONFIG" "$T/before.conf"
+cmp "$OG_LOGFILE" "$T/before.log"
+[ -f "$launcher" ] && [ ! -e "$OG_WINE_LOG" ] || fail 'invalid arguments changed or launched the bottle'
+ok 'unsupported arguments cannot select, launch or uninstall the default bottle'
 
 # An existing uninstaller must not make a missing launcher look ready or run instead.
 mv "$launcher" "$T/missing-launcher"
@@ -555,7 +582,7 @@ ok 'launcher-only Settings, immediate FPS/HDR saves, Wine restart and config rou
 printf 'user file\n' >"$conf"
 reject "$WINE_MAC_MTLD3D_WRITER" 120 1
 grep -qx 'user file' "$conf"
-"$HERE/launch.sh"
+"$OG_LAUNCHER_APP/Contents/MacOS/run"
 grep -Fxq "settings $OG_CONFIG 1 0 -all,ros64.exe:+seh" "$OG_WINE_LOG"
 grep -qx 'user file' "$conf"
 "$HERE/set-retina-scale.sh" >"$T/progress"
