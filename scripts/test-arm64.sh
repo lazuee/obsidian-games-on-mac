@@ -179,7 +179,7 @@ mv "$T/wow64.dll" "$SOURCE/lib/wine/aarch64-windows/wow64.dll"
 cat >"$T/inject.sh" <<'SH'
 set -euo pipefail
 OG_RUNTIME=arm64
-. "$1/lib.sh"; . "$1/lib-wine.sh"; . "$1/lib-arm64.sh"
+. "$1/lib.sh"; . "$1/lib-wine.sh"; . "$1/lib-arm64.sh"; . "$1/lib-arm64-install.sh"
 begin_install engine
 # Fail the second move, the one that puts the new tree in place after the old one is set aside.
 mv() { if [ "$1" = "$STAGE_DIR" ]; then return 1; fi; command mv "$@"; }

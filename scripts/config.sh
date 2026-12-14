@@ -181,7 +181,7 @@ APP_COMMANDS=(build.sh status.sh install-engine.sh install-game.sh install-patch
   configure.sh uninstall.sh launch.sh mtld3d.sh set-retina-scale.sh collect-logs.sh
   arm64-status.sh arm64-install-engine.sh arm64-launch.sh)
 APP_LIBRARIES=(config.sh lib.sh runtime.sh lib-wine.sh lib-download.sh lib-patches.sh lib-prebuilt.sh
-  lib-arm64.sh)
+  lib-arm64.sh lib-arm64-status.sh lib-arm64-install.sh)
 
 # Engine release, unpacked loader and stock file checksums
 ENGINE_ID=cx26

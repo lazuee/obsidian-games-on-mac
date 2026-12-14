@@ -7,6 +7,7 @@ OG_RUNTIME=arm64
 require_no_args "$@"
 . "$HERE/lib-wine.sh"
 . "$HERE/lib-arm64.sh"
+. "$HERE/lib-arm64-status.sh"
 
 begin_install launch
 arm64_require_launchable
