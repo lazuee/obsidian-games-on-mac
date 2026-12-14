@@ -143,7 +143,7 @@ WINE_SRC_SHA256=7002111d61bbf28e88cc2504080747d27d074907a7e278f6c78cf6cefe09746e
 WINE_SDK=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk
 MINGW_URL=https://github.com/mstorsjo/llvm-mingw/releases/download/20261006/llvm-mingw-20261006-ucrt-macos-universal.tar.xz
 MINGW_SHA256=a7a19b11048e89372637d26279cdb7c430ed3cf8c1e224310421312bf986ebf6
-WINE_COMPONENTS=(ntdll win32u winemac advapi32 user32 d3dcompiler ws2_32)
+WINE_COMPONENTS=(ntdll win32u winemac advapi32 user32 d3dcompiler ws2_32 winecoreaudio)
 PREBUILT_COMPONENTS=("${WINE_COMPONENTS[@]}" mtld3d)
 # make-app.sh bundles the checked-in prebuilt/mtld3d/ files. No separate download is needed.
 # Pin the matching Unix and PE files (plus VERSION and LICENSE) as one set.
@@ -181,7 +181,7 @@ LEGACY_RENDERER_CONFIG_SHA256=68bc7bdc7b03c39fa70a9a889a84ce2b5beca2e746381f20dc
 
 # Engine files checked after unpacking (the known-good engine); all but the loader are replaced by
 # the app's builds (build-ntdll.sh, build-win32u.sh, build-winemac.sh, build-advapi32.sh,
-# build-user32.sh, build-d3dcompiler.sh, build-ws2_32.sh)
+# build-user32.sh, build-d3dcompiler.sh, build-ws2_32.sh, build-winecoreaudio.sh)
 ENGINE_LOADER_SHA256=2100dea802b2c560ba5d719c20ba1fcc1c8a09daf66580a4da6dd48e552d5a05
 ENGINE_NTDLL_SHA256=f1ca0f092c9435299bb06f2e6e9c92b52b4b0ab5016a42c1a4ce01ccc18c9f4a
 ENGINE_WIN32U_SHA256=3f58b3fdd196fc6e04211a5009fe3ab078b435e2915641d237c084f737e09837
@@ -196,6 +196,7 @@ ENGINE_D3DCOMPILER_PE64_SHA256=e58f2ec9e2796978724cd262537369b55471beb64d41ba294
 ENGINE_D3DCOMPILER_PE32_SHA256=78c5dd004e02140d9f8ca05778dd10b7b55cda99b66c7873e85c0e91e068bdff
 ENGINE_WS2_32_PE64_SHA256=5e527a18ab2c314ab7ea2b0f34e579bac42c3027a6f4b223874ee982bdf9fc88
 ENGINE_WS2_32_PE32_SHA256=215f368aac78ad5a33a045995868fcdd8584307aad506217bc106427f20186ae
+ENGINE_WINECOREAUDIO_SHA256=ddbfdded179fa09c15e38f245d1d5b71b5089231d0a4798fc040d4cf3c80d9ee
 
 # These hashes verify only the engine's original mtld3d v0.12.0 files in d3d9/mtld3d.
 # Install and Sync keep them as .stock backups and replace them with the bundled $MTLD3D_VERSION.
@@ -227,6 +228,7 @@ PATCH_FILES=(
   "d3dcompiler/i386-windows/d3dcompiler_47.dll|i386-windows/d3dcompiler_47.dll|pe|644|${ENGINE_D3DCOMPILER_PE32_SHA256:-}"
   "ws2_32/x86_64-windows/ws2_32.dll|x86_64-windows/ws2_32.dll|pe|644|${ENGINE_WS2_32_PE64_SHA256:-}"
   "ws2_32/i386-windows/ws2_32.dll|i386-windows/ws2_32.dll|pe|644|${ENGINE_WS2_32_PE32_SHA256:-}"
+  "winecoreaudio/winecoreaudio.so|x86_64-unix/winecoreaudio.so|macho|755|$ENGINE_WINECOREAUDIO_SHA256"
 )
 
 # Runtime defaults. Only launch.sh reads user overrides.

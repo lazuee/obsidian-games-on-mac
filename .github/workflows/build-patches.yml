@@ -36,7 +36,7 @@ on:
   workflow_dispatch:
     inputs:
       components:
-        description: 'Also rebuild these, space-separated (ntdll win32u winemac advapi32 user32 d3dcompiler ws2_32), or "all"'
+        description: 'Also rebuild these, space-separated (ntdll win32u winemac winecoreaudio advapi32 user32 d3dcompiler ws2_32), or "all"'
         default: ''
 
 permissions:
@@ -61,7 +61,7 @@ jobs:
           BEFORE: ${{ github.event.before }}
           PR_BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          all="ntdll win32u winemac advapi32 user32 d3dcompiler ws2_32"
+          all="ntdll win32u winemac winecoreaudio advapi32 user32 d3dcompiler ws2_32"
           stale=$(scripts/stale-prebuilt.sh)
           echo "Out of date: ${stale:-none}"
           changed=""
@@ -87,7 +87,7 @@ jobs:
           picked="$stale $changed ${INPUT:-}"
           case " $picked " in *" all "*) picked=$all ;; esac
           # shellcheck disable=SC2086 # split the space-separated list
-          json=$(printf '%s\n' $picked | sort -u | grep -x -E 'ntdll|win32u|winemac|advapi32|user32|d3dcompiler|ws2_32' |
+          json=$(printf '%s\n' $picked | sort -u | grep -x -E 'ntdll|win32u|winemac|winecoreaudio|advapi32|user32|d3dcompiler|ws2_32' |
             jq -R . | jq -sc .)
           echo "components=$json" >>"$GITHUB_OUTPUT"
           echo "To build: $json"
@@ -200,7 +200,7 @@ jobs:
           built=""
           for dir in "$ARTIFACTS"/*/; do
             dir=${dir%/} c=${dir##*/}
-            case " ntdll win32u winemac advapi32 user32 d3dcompiler ws2_32 " in *" $c "*) ;; *) echo "::error::Unexpected artifact folder $c"; exit 1 ;; esac
+            case " ntdll win32u winemac winecoreaudio advapi32 user32 d3dcompiler ws2_32 " in *" $c "*) ;; *) echo "::error::Unexpected artifact folder $c"; exit 1 ;; esac
             rm -rf "prebuilt/$c"
             cp -R "$dir" "prebuilt/$c"
             # download-artifact drops the execute bit

@@ -1,0 +1,45 @@
+winecoreaudio: keep each pull from the device under half a period.
+
+Based on the Highball engine patch hb-0015 (MetalHorizon-FH6-Mac-Launcher,
+LGPL-2.1-or-later), applied to athei/wine d23b39774528237cafe49f9a073286f854b779c0.
+
+The output unit asks the render callback for its whole I/O buffer at once,
+512 frames by default, which at 48 kHz is 10.7 ms. A shared-mode client is
+woken every 10 ms, so a game that keeps about one period queued had less
+than the device asked for at most pulls, and the rest played as silence.
+Before the unit is initialized, a render stream now sets its I/O buffer to
+half a period at the device's rate (240 frames at 48 kHz) when the current
+buffer is larger. A failure only logs.
+
+--- a/dlls/winecoreaudio.drv/coreaudio.c
++++ b/dlls/winecoreaudio.drv/coreaudio.c
+@@ -793,6 +793,29 @@
+                            "This can be enabled under Security & Privacy in System Preferences.\n");
+     }
+ 
++    if(stream->flow == eRender){
++        /* The device pulls its whole I/O buffer at once: 512 frames by default, 10.7 ms at
++         * 48 kHz, longer than the 10 ms period a shared-mode client is woken for. A client
++         * that keeps about one period queued is then short at most pulls, and the rest of
++         * each pull plays as silence. Pull at most half a period at a time. */
++        AudioStreamBasicDescription hw;
++        UInt32 hw_size = sizeof(hw), cur = 0, cur_size = sizeof(cur), frames;
++        if(AudioUnitGetProperty(stream->unit, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Output, 0,
++                                &hw, &hw_size) == noErr && hw.mSampleRate > 0 &&
++           AudioUnitGetProperty(stream->unit, kAudioDevicePropertyBufferFrameSize, kAudioUnitScope_Global, 0,
++                                &cur, &cur_size) == noErr){
++            frames = muldiv(stream->period / 2, (int)hw.mSampleRate, 10000000);
++            if(frames > 0 && cur > frames){
++                sc = AudioUnitSetProperty(stream->unit, kAudioDevicePropertyBufferFrameSize, kAudioUnitScope_Global, 0,
++                                          &frames, sizeof(frames));
++                if(sc != noErr)
++                    WARN("Couldn't set the I/O buffer to %u frames: %x\n", (unsigned)frames, (int)sc);
++                else
++                    TRACE("I/O buffer %u -> %u frames at %u Hz\n", (unsigned)cur, (unsigned)frames, (unsigned)hw.mSampleRate);
++            }
++        }
++    }
++
+     sc = AudioUnitInitialize(stream->unit);
+     if(sc != noErr){
+         WARN("Couldn't initialize: %x\n", (int)sc);
