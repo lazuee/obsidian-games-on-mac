@@ -5,9 +5,9 @@ Guidance for AI coding agents working in this repository.
 ## Project
 
 Obsidian Games on Mac: a macOS app (Swift, in `app/`) plus shell scripts (`scripts/`)
-that set up CrossOver 26 Wine (x86_64, under Rosetta) so ROS: Origin runs through the
-Obsidian Games launcher on Apple silicon. Wine is customized with numbered patches in
-`patches/`, and the built binaries ship in `prebuilt/`.
+that run ROS: Origin through the Obsidian Games launcher on Apple silicon. The default
+runtime is CrossOver 26 Wine (x86_64, under Rosetta). Wine is customized with numbered
+patches in `patches/`, and the built binaries ship in `prebuilt/`.
 
 ## Code style
 
@@ -26,13 +26,20 @@ Obsidian Games launcher on Apple silicon. Wine is customized with numbered patch
 - Check each binary against its destination in `PATCH_FILES`, not the Swift app's
   architecture. A `win64` prefix can have different system DLL architectures;
   verify `kernel32.dll` before replacing the engine or updating the prefix.
+- Keep source review separate from runtime installation. Record immutable
+  revisions and license notices with `runtime/arm64/audit_sources.py`. A source
+  inventory is not a build, signing authorization or a redistribution decision.
+- Fetch dependencies from their own upstreams. Keep research-only references out
+  of the project and PR text. Preserve notices for code actually used.
 - Stop Wine (`wineserver -k`) before `scripts/build.sh patches`, which refuses to run
   while any Wine process is alive.
 - Opening `/Applications/Obsidian Games.app` re-patches the engine from the app
   bundle's own `prebuilt/`. To test a rebuilt component, run
   `scripts/make-app.sh --install`, then open the app.
-- Stay on CrossOver 26 x86_64 Wine under Rosetta. Do not propose native ARM64 Wine or
-  mtld3d 0.16.0 and later (AlphaGuard flags them).
+- Keep `--arm64` opt-in. Never reuse the default engine, bottle or settings for
+  an explicit runtime request. If its artifacts are missing, fail before touching
+  the default installation; do not fall back.
+- Do not propose mtld3d 0.16.0 and later (AlphaGuard flags them).
 
 ## Testing
 

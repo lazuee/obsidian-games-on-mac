@@ -127,7 +127,7 @@ You don’t need to uninstall the game first.
 and [mtld3d at `3cbdd7f`](https://github.com/athei/mtld3d/tree/3cbdd7f7b0ec8401db5d308b37a447b8ca8fe214)
 (v0.15.5 plus nine commits, the last before it dropped Intel Wine, and
 [patch 033](patches/033-mtld3d-vb-diff-upload.patch)), which translates
-Direct3D 9 to Metal. The project stays on CrossOver's x86_64 Wine under Rosetta. AlphaGuard,
+Direct3D 9 to Metal. The default engine is CrossOver's x86_64 Wine under Rosetta. AlphaGuard,
 the game's anti-cheat, flags native ARM64 Wine as a suspicious tool in its anti-VM check but
 accepts CrossOver 26 under Rosetta. [mtld3d v0.16.0](https://github.com/athei/mtld3d/releases/tag/v0.16.0)
 dropped support for x86_64 Wine.
@@ -160,11 +160,15 @@ plays silence at 48 kHz.
 |---|---|
 | `scripts/build.sh status` | Reports the installed bottle's state without changing it. Look for `ready=yes` and `patches=ok`. |
 | `scripts/stale-prebuilt.sh` | Lists components that no longer match the patches, engine or Wine source. |
-| `scripts/test.sh` | Tests installation, recovery, launcher settings and update checks offline in a temporary checkout. |
+| `scripts/test.sh` | Tests installation, recovery, launcher settings, update checks and source verification offline in a temporary checkout. |
+| `scripts/test-app.sh <built.app>` | Checks the signed installer and packaged commands against a disposable bottle before release. |
 | `scripts/test-udp.sh` | Tests 32-bit and 64-bit Winsock over loopback in a temporary bottle, using the archives cached by `scripts/build-ws2_32.sh`. |
 
-The installer and launch commands don’t support `--arm64`. They reject it instead of using
-your existing bottle. For a relative installer path that starts with `-`, use `./` before the name.
+The Swift app runs on Apple silicon, but the Wine engine is x86_64. A request for
+`--arm64` exits with status 2 before accessing the existing bottle. See the
+[runtime inventory](runtime/arm64/README.md) for the pinned source audit, standalone helper build and licensing notes.
+Launch and settings commands also check the prefix architecture before running Wine.
+For a relative installer path that starts with `-`, use `./` before the name.
 
 #### Build and publish a release
 
@@ -180,7 +184,7 @@ values. **Sync** updates existing bundles.
 | Trigger | GitHub Actions |
 |---|---|
 | A patch or shared build script changes, or a component's `VERSION` is stale | [Build patches](.github/workflows/build-patches.yml) rebuilds affected components. On `main`, it commits changed files in `prebuilt/`. |
-| `app/`, `scripts/` or `prebuilt/` changes, or Build patches succeeds on `main` | [Build app](.github/workflows/build-app.yml) runs `scripts/test.sh` and `scripts/make-app.sh`, then uploads the ZIP. |
+| `app/`, `scripts/`, `prebuilt/` or `runtime/arm64/` changes, or Build patches succeeds on `main` | [Build app](.github/workflows/build-app.yml) runs the offline tests, builds the app and checks the signed bundle with `scripts/test-app.sh` before uploading the ZIP. |
 | You push a `vX.Y.Z` tag | [Release](.github/workflows/release.yml) sets the app version to `X.Y.Z` and publishes the ZIP and `SHA256SUMS`. |
 
 The app workflow uses Xcode 27.2 because Xcode 26's `actool` crashes when compiling the icons
