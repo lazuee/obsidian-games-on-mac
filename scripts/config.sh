@@ -149,12 +149,12 @@ PREBUILT_COMPONENTS=("${WINE_COMPONENTS[@]}" mtld3d)
 # Pin the matching Unix and PE files (plus VERSION and LICENSE) as one set.
 # v0.13 fixed frame pacing for covered windows. v0.16 dropped x86_64 Wine.
 MTLD3D_VERSION=v0.15.5
-MTLD3D_MANIFEST_SHA256=2b085b9feff82c7084b52030578eefd2fe59e92e9eeab45c0fc1e14fd6f6f824
+MTLD3D_MANIFEST_SHA256=d98233d6a64b0799dbb98ddc25488e17ad71c524e5da3f2a3d53615a843b6aa9
 # Inputs of scripts/build-mtld3d.sh, which rebuilds those files from source. The Rust toolchain,
 # xwin and the MSVC CRT and Windows SDK pins are the ones upstream's Makefile and CI use.
-MTLD3D_COMMIT=553d7588fdba673db2151dab3574ae1348fe3152
+MTLD3D_COMMIT=3cbdd7f7b0ec8401db5d308b37a447b8ca8fe214
 MTLD3D_SRC_URL=https://codeload.github.com/athei/mtld3d/tar.gz/$MTLD3D_COMMIT
-MTLD3D_SRC_SHA256=9147085d713331ab8636c5a29803c9f4a95daabdb237bb9d3551e184f61175d8
+MTLD3D_SRC_SHA256=d8bca5b9acf1d0e0fad042b8fd05617ead3f6ea3b0542bad707486f40c0f73b0
 MTLD3D_RUST=1.100.0
 MTLD3D_XWIN_VERSION=0.10.0
 MTLD3D_XWIN_CRT_VERSION=14.44.17.14

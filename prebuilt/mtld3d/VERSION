@@ -1,4 +1,5 @@
 v0.15.5
-source: https://github.com/athei/mtld3d/releases/download/v0.15.5/mtld3d.tar.xz
-archive sha256: 7891b4aa01db634315308bc922bb300d1706528adb9f4e828067001542540bef
-Unmodified Wine builtins (wine/x86_64-unix, wine/x86_64-windows, wine/i386-windows).
+sources: athei/mtld3d 3cbdd7f7b0ec8401db5d308b37a447b8ca8fe214 (codeload tar.gz sha256 d8bca5b9acf1d0e0fad042b8fd05617ead3f6ea3b0542bad707486f40c0f73b0)
+built with Rust 1.100.0, production profile
+patches, in this order:
+  (none)

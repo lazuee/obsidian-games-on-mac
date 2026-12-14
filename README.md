@@ -124,7 +124,8 @@ You don’t need to uninstall the game first.
 #### Rebuild Wine components
 
 [`scripts/config.sh`](scripts/config.sh) pins [athei/wine at `d23b397`](https://github.com/athei/wine/tree/d23b39774528237cafe49f9a073286f854b779c0)
-and [mtld3d v0.15.5](https://github.com/athei/mtld3d/releases/tag/v0.15.5), which translates
+and [mtld3d at `3cbdd7f`](https://github.com/athei/mtld3d/tree/3cbdd7f7b0ec8401db5d308b37a447b8ca8fe214)
+(v0.15.5 plus nine commits, the last before it dropped Intel Wine), which translates
 Direct3D 9 to Metal. The project stays on CrossOver's x86_64 Wine under Rosetta. AlphaGuard,
 the game's anti-cheat, flags native ARM64 Wine as a suspicious tool in its anti-VM check but
 accepts CrossOver 26 under Rosetta. [mtld3d v0.16.0](https://github.com/athei/mtld3d/releases/tag/v0.16.0)
