@@ -65,9 +65,23 @@ grep -q 'ntdll is out of date' "$T/error" || fail 'Wine source provenance'
 mv "$OG_PATCHES/001-winemac-app-icon.patch" "$T/removed"
 reject verify_prebuilt
 mv "$T/removed" "$OG_PATCHES/001-winemac-app-icon.patch"
-mv "$OG_PREBUILT/winemac/i386-windows/winemac.drv" "$T/driver"
+driver="$OG_PREBUILT/winemac/i386-windows/winemac.drv"
+mv "$driver" "$T/driver"
 reject verify_prebuilt
-mv "$T/driver" "$OG_PREBUILT/winemac/i386-windows/winemac.drv"
+# The packaged app has no patch sources. A valid library for the wrong CPU
+# must still be rejected before it can replace anything in a bottle.
+cp "$OG_PREBUILT/winemac/x86_64-windows/winemac.drv" "$driver"
+OG_PATCHES="$T/no-patches" reject verify_prebuilt
+grep -Fq "i386-windows: $driver" "$T/error"
+mv "$T/driver" "$driver"
+module="$OG_PREBUILT/ntdll/ntdll.so"
+mv "$module" "$T/ntdll.so"
+printf 'int fixture;\n' | xcrun clang -arch arm64 -dynamiclib -x c - -o "$module"
+OG_PATCHES="$T/no-patches" reject verify_prebuilt
+grep -Fq "x86_64-unix: $module" "$T/error"
+mv "$T/ntdll.so" "$module"
+ok 'packaged Wine libraries match their Unix and Windows target architectures'
+
 # A valid DLL of the right architecture must still match the renderer manifest.
 bridge="$OG_PREBUILT/mtld3d/i386-windows/mtld3d.dll"
 mv "$bridge" "$T/bridge"
