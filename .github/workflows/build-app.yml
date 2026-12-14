@@ -17,12 +17,14 @@ on:
       - 'app/**'
       - 'prebuilt/**'
       - 'scripts/**'
+      - 'runtime/arm64/**'
       - '.github/workflows/build-app.yml'
   pull_request:
     paths:
       - 'app/**'
       - 'prebuilt/**'
       - 'scripts/**'
+      - 'runtime/arm64/**'
       - '.github/workflows/build-app.yml'
   workflow_run:
     workflows: [Build patches]

@@ -55,6 +55,10 @@ missing_runtime "$HERE/launch.sh" --arm64
   fail 'unavailable runtime created state'
 ok 'default Intel engine and missing ARM64 runtime before installation'
 
+python3 -B -m unittest discover -s "$ROOT/runtime/arm64" -p 'test_*.py'
+[ ! -e "$OG_SUPPORT" ] && [ ! -e "$OG_CACHE" ] && [ ! -e "$OG_LOGS" ] || fail 'source audit touched app data'
+ok 'pinned source, licenses and helper build checks with local fixtures'
+
 check_version_keys() {
   local plist=$1
   [ "$(plutil -extract CFBundleDevelopmentRegion raw -expect string "$plist")" = en ] || fail "region in $plist"
