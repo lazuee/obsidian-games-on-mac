@@ -149,7 +149,7 @@ PREBUILT_COMPONENTS=("${WINE_COMPONENTS[@]}" mtld3d)
 # Pin the matching Unix and PE files (plus VERSION and LICENSE) as one set.
 # v0.13 fixed frame pacing for covered windows. v0.16 dropped x86_64 Wine.
 MTLD3D_VERSION=v0.15.5
-MTLD3D_MANIFEST_SHA256=d98233d6a64b0799dbb98ddc25488e17ad71c524e5da3f2a3d53615a843b6aa9
+MTLD3D_MANIFEST_SHA256=93e47d024938ca4d35ef96745aee1856270ad8c5ffcc13d79c7734b51bd7302b
 # Inputs of scripts/build-mtld3d.sh, which rebuilds those files from source. The Rust toolchain,
 # xwin and the MSVC CRT and Windows SDK pins are the ones upstream's Makefile and CI use.
 MTLD3D_COMMIT=3cbdd7f7b0ec8401db5d308b37a447b8ca8fe214

@@ -1,0 +1,163 @@
+mtld3d: upload only the changed part of a large managed vertex buffer.
+
+A title that locks a large MANAGED vertex buffer whole and rewrites a small
+part of it each time made every Unlock copy and upload the entire buffer: in
+ROS: Origin one 2.25 MiB buffer was unlocked 60,000 times in a session, about
+0.5 ms each. Such a buffer (64 KiB and up, MANAGED pool) now keeps a copy of
+what the device buffer holds, taken after its first whole-buffer upload. An
+Unlock compares the dirty span with that copy in 4 KiB blocks and uploads
+only from the first changed block to the last, or nothing when the title
+rewrote the same bytes. Any other upload path (ProcessVertices, the draw-time
+upload) discards the copy, so the next Unlock uploads in full again.
+
+Measured in the world: uploads fell from 3.5 to 1.1 MiB per frame and Unlock
+from 0.84 to 0.60 ms per frame.
+
+Applies to athei/mtld3d 3cbdd7f7b0ec8401db5d308b37a447b8ca8fe214.
+
+--- a/windows/d3d9/src/vertex_buffer.rs
++++ b/windows/d3d9/src/vertex_buffer.rs
+@@ -31,7 +31,7 @@
+ use mtld3d_shared::{InPtr, InPtrMut, OutPtr, ValueIn};
+ use mtld3d_types::{
+     D3DFMT_VERTEXDATA, D3DLOCK_DISCARD, D3DLOCK_KNOWN_BITS, D3DLOCK_NOOVERWRITE, D3DLOCK_READONLY,
+-    D3DRTYPE_VERTEXBUFFER, D3DVERTEXBUFFER_DESC, Guid, IDirect3DVertexBuffer9Vtbl,
++    D3DPOOL_MANAGED, D3DRTYPE_VERTEXBUFFER, D3DVERTEXBUFFER_DESC, Guid, IDirect3DVertexBuffer9Vtbl,
+ };
+ 
+ use super::{
+@@ -90,6 +90,14 @@
+     /// Accumulated across `Lock`s and flushed on `Unlock`, or at the next
+     /// draw under `buffer.drawTimeUpload`. Unused for `Direct`.
+     dirty: DirtyRange,
++    /// `MANAGED` `Staged` only: what the device buffer holds, once a whole-buffer upload has
++    /// made it known.
++    ///
++    /// A title that locks a large static buffer whole and rewrites a small part of it on every
++    /// frame would otherwise re-upload all of it at each `Unlock`; the `Unlock` compares the
++    /// backing with this copy and uploads only the span that changed. `None` when the device
++    /// buffer's contents are not known, which every upload path other than that `Unlock` leaves.
++    shadow: Option<Vec<u8>>,
+     /// `Staged` under `buffer.drawTimeUpload`: the draw uploads `dirty`, not `Unlock`.
+     ///
+     /// Latched at creation from the device's configuration, which never
+@@ -192,6 +200,7 @@
+     /// writes are clipped to the backing.
+     pub fn write_processed(&mut self, offset: usize, bytes: &[u8], dev: &mut DeviceInner) {
+         self.restore_backing();
++        self.shadow = None;
+         let dst = self.backing.as_mut_slice();
+         let end = offset.saturating_add(bytes.len()).min(dst.len());
+         if offset >= end {
+@@ -252,6 +261,7 @@
+         let Some((min, max)) = self.dirty.span() else {
+             return;
+         };
++        self.shadow = None;
+         let Some(src) = self.backing.read_ptr_at(min as usize) else {
+             mtld3d_shared::log_once_warn!(target: crate::LOG_TARGET,
+                 "flush_staged_before_draw: no CPU backing behind the dirty range a draw reads");
+@@ -360,6 +370,7 @@
+             private_data: PrivateDataStore::default(),
+             map_mode,
+             dirty,
++            shadow: None,
+             draw_time_upload: staged && info.draw_time_upload,
+             backing,
+             last_submit_seq: 0,
+@@ -916,12 +927,34 @@
+         // SAFETY: `inner.device_inner` was stamped at `Self::new` from
+         // a live `DeviceInner` that outlives its children.
+         let dev = unsafe { &mut *inner.device_inner };
+-        let Some(src) = inner.backing.read_ptr_at(min as usize) else {
++        let Some(mut src) = inner.backing.read_ptr_at(min as usize) else {
+             mtld3d_shared::log_once_warn!(target: crate::LOG_TARGET,
+                 "vb_unlock: dirty range with no CPU backing behind it, dropping the upload");
+             inner.dirty.clear();
+             return D3D_OK;
+         };
++        let (mut min, mut max) = (min, max);
++        // Every upload of such a buffer keeps its shadow current; only a large span is worth
++        // the comparison.
++        let tracked = inner.pool == D3DPOOL_MANAGED && inner.length >= VB_DIFF_MIN_LEN;
++        let diffable = tracked && max - min >= VB_DIFF_MIN_LEN / 2;
++        let whole = min == 0 && max == inner.length;
++        if diffable && let Some(shadow) = inner.shadow.as_deref() && shadow.len() == inner.length as usize {
++            // SAFETY: `src` spans `[min, max)` of the backing.
++            let current = unsafe { core::slice::from_raw_parts(src, (max - min) as usize) };
++            let Some((first, last)) = changed_span(current, &shadow[min as usize..max as usize]) else {
++                // The game rewrote what the device buffer already holds.
++                inner.dirty.clear();
++                return D3D_OK;
++            };
++            max = min + last;
++            min += first;
++            let Some(narrowed) = inner.backing.read_ptr_at(min as usize) else {
++                inner.dirty.clear();
++                return D3D_OK;
++            };
++            src = narrowed;
++        }
+         let size = (max - min) as usize;
+         let mut transient = match dev.alloc_pagebox_capped(size) {
+             Ok(value) => value,
+@@ -939,6 +972,21 @@
+         dev.push_stage_upload(inner.buffer_id, transient, min, max - min);
+         if let Err(hr) = dev.encoder_status() {
+             return hr;
++        }
++        if tracked {
++            // SAFETY: `src` spans `[min, max)` of the backing, which the upload above only read.
++            let uploaded = unsafe { core::slice::from_raw_parts(src, size) };
++            match inner.shadow.as_mut() {
++                Some(shadow) if shadow.len() == inner.length as usize => {
++                    shadow[min as usize..max as usize].copy_from_slice(uploaded);
++                }
++                _ if whole => {
++                    // SAFETY: a whole-buffer span starts at offset 0 of the backing, so `src`
++                    // spans all `length` bytes.
++                    inner.shadow = Some(unsafe { core::slice::from_raw_parts(src, size) }.to_vec());
++                }
++                _ => {}
++            }
+         }
+         // Only once the upload is actually queued: the range is the
+         // only record that these bytes still owe a copy to the device
+@@ -1025,3 +1073,37 @@
+     }
+     D3D_OK
+ }
++
++/// Smallest buffer the `Unlock` compares against its shadow, and with it the smallest span.
++const VB_DIFF_MIN_LEN: u32 = 64 * 1024;
++
++/// Granularity of the comparison: coarse enough that it costs a few `memcmp`s, fine enough that a
++/// handful of rewritten vertices upload a few pages.
++const VB_DIFF_BLOCK: usize = 4096;
++
++/// The first and last differing block of `current` against `old`, as a byte span of `current`.
++/// `None` when they are equal.
++fn changed_span(current: &[u8], old: &[u8]) -> Option<(u32, u32)> {
++    let len = current.len();
++    let mut first = 0;
++    while first < len {
++        let end = (first + VB_DIFF_BLOCK).min(len);
++        if current[first..end] != old[first..end] {
++            break;
++        }
++        first = end;
++    }
++    if first == len {
++        return None;
++    }
++    let mut last = len;
++    while last > first {
++        let start = (last - 1) / VB_DIFF_BLOCK * VB_DIFF_BLOCK;
++        let start = start.max(first);
++        if current[start..last] != old[start..last] {
++            break;
++        }
++        last = start;
++    }
++    Some((u32::try_from(first).ok()?, u32::try_from(last).ok()?))
++}
