@@ -120,7 +120,6 @@ check_setup() {
 
 do_game() {
   phase "$APP_NAME"
-  [ -n "${1:-}" ] || die "Which file? build.sh game <the downloaded zip or ROSOrigin-Full-Setup….exe>"
   wine_running && die "The launcher or a game is running. Quit it, then try again."
   # Readiness compares against prebuilt files, so recover interrupted builds first.
   prepare_prebuilt
@@ -174,6 +173,7 @@ do_game() {
 }
 
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
+  require_path "build.sh game" "$@"
   begin_install game
-  do_game "${1:-}"
+  do_game "$1"
 fi

@@ -2,6 +2,7 @@
 # Install a verified, fully patched engine; then initialize or update the prefix.
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
+require_no_args "$@"
 . "$HERE/lib-download.sh"
 . "$HERE/lib-wine.sh"
 . "$HERE/lib-patches.sh"

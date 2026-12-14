@@ -7,6 +7,9 @@
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
 . "$HERE/lib-patches.sh"
+install=0
+if [ "${1:-}" = --install ]; then install=1; shift; fi
+require_no_args "$@"
 cd "$OG_ROOT"
 # full Xcode when it is there (actool, for the Assets.car icons); else the Command Line Tools, which
 # compile the window but have no actool, so the icons are made as plain .icns (see compile_icon)
@@ -20,8 +23,6 @@ if [ -z "${DEVELOPER_DIR:-}" ]; then
 fi
 
 die() { echo "make-app.sh: $*" >&2; exit 1; }
-install=0; [ "${1:-}" = "--install" ] && install=1
-
 [ -d "$OG_PATCHES" ] || die "No patch source directory at $OG_PATCHES."
 acquire_lock "$OG_APP.lock" || die "Another app build is running."
 prepare_prebuilt

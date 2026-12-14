@@ -2,6 +2,7 @@
 # Read-only. Keep the key=value contract of build.sh status.
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
+require_no_args "$@"
 . "$HERE/lib-wine.sh"
 . "$HERE/lib-patches.sh"
 . "$HERE/configure.sh"

@@ -2,6 +2,7 @@
 # Sync an installed bottle without downloading anything or reinstalling the game.
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
+require_no_args "$@"
 . "$HERE/lib-wine.sh"
 . "$HERE/lib-patches.sh"
 . "$HERE/configure.sh"

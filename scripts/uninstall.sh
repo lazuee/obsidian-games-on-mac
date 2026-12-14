@@ -2,6 +2,7 @@
 # Remove only this installation. Never move account data out of support and back.
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
+require_no_args "$@"
 . "$HERE/lib-wine.sh"
 
 begin_install uninstall

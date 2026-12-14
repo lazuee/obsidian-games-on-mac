@@ -4,6 +4,18 @@
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 . "$HERE/config.sh"
 
+# Check at the command entry point, before locking or logging. Ignoring a
+# selector here could change or remove the default bottle instead.
+require_no_args() {
+  [ "$#" -eq 0 ] || { echo "${0##*/}: unexpected argument: $1" >&2; exit 2; }
+}
+
+require_path() { # <command> [arguments...]
+  local cmd=$1
+  shift
+  [[ $# -eq 1 && -n $1 && $1 != -* ]] || { echo "Usage: $cmd <path>" >&2; exit 2; }
+}
+
 sha256() { shasum -a 256 <"$1" | cut -d' ' -f1; }
 
 # The build and the packaging check use the same VERSION source line.

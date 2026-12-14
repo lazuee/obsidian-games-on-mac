@@ -2,6 +2,7 @@
 # Exec Wine in this process, so the launcher owns the app's window.
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
+require_no_args "$@"
 . "$HERE/lib-wine.sh"
 
 begin_install launch

@@ -146,7 +146,7 @@ PLIST
   cat >"$app/Contents/MacOS/run" <<'RUN'
 #!/bin/bash
 # MacOS -> three levels up is the bottle's Resources, where the scripts are
-exec "$(cd "$(dirname "$0")/../../.." && pwd)/scripts/launch.sh"
+exec "$(cd "$(dirname "$0")/../../.." && pwd)/scripts/launch.sh" "$@"
 RUN
   chmod 755 "$app/Contents/MacOS/run"
   # A checkout has no compiled icons. Keep the existing ones on a plist repair.
@@ -198,6 +198,7 @@ if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
   set -euo pipefail
   . "$(dirname "$0")/lib.sh"
   . "$HERE/lib-wine.sh"
+  require_no_args "$@"
   begin_install configure
   [ -f "$OG_PREFIX/user.reg" ] || die "Install the Wine engine first."
   wine_running && die "Quit the launcher and game before configuring the bottle."

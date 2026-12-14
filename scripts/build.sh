@@ -6,6 +6,7 @@ HERE=$(cd "$(dirname "$0")" && pwd -P)
 cmd=${1:-status}
 [ $# -eq 0 ] || shift
 case "$cmd" in
+  -*) echo "build.sh: unexpected option: $cmd" >&2; exit 2 ;;
   status)    exec /bin/bash "$HERE/status.sh" "$@" ;;
   engine)    exec /bin/bash "$HERE/install-engine.sh" "$@" ;;
   patches)   exec /bin/bash "$HERE/install-patches.sh" "$@" ;;
@@ -14,13 +15,21 @@ case "$cmd" in
   uninstall) exec /bin/bash "$HERE/uninstall.sh" "$@" ;;
   find-download)
     . "$HERE/lib.sh"
+    require_no_args "$@"
     # Globs are intentional; the directory can contain spaces.
     ls -t "$OG_USER_DOWNLOADS"/$SETUP_ZIP "$OG_USER_DOWNLOADS"/$SETUP_PATTERN 2>/dev/null | head -1 || true ;;
-  list-zip) unzip -Z1 "$1" 2>/dev/null || true ;;
-  check-zip) . "$HERE/lib.sh"; zip_problem "$1" ;;
+  list-zip|check-zip)
+    . "$HERE/lib.sh"
+    require_path "build.sh $cmd" "$@"
+    if [ "$cmd" = list-zip ]; then
+      unzip -Z1 "$1" 2>/dev/null || true
+    else
+      zip_problem "$1"
+    fi ;;
   copy-scripts)
     # Swift sends just the changed flat files, one source path per line.
     . "$HERE/lib.sh"
+    require_no_args "$@"
     begin_install copy-scripts
     to="$OG_RESOURCES/scripts"
     recover_dir "$to"

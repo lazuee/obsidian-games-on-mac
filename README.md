@@ -163,6 +163,9 @@ plays silence at 48 kHz.
 | `scripts/test.sh` | Tests installation, recovery, launcher settings and update checks offline in a temporary checkout. |
 | `scripts/test-udp.sh` | Tests 32-bit and 64-bit Winsock over loopback in a temporary bottle, using the archives cached by `scripts/build-ws2_32.sh`. |
 
+The installer and launch commands don’t support `--arm64`. They reject it instead of using
+your existing bottle. For a relative installer path that starts with `-`, use `./` before the name.
+
 #### Build and publish a release
 
 To set the app version and build number locally, run:

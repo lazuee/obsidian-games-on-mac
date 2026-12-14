@@ -1143,6 +1143,12 @@ struct ObsidianGamesApp: App {
     @NSApplicationDelegateAdaptor(AppMenu.self) private var appMenu
 
     init() {
+        // Check before the installed-bottle fast path, which execs without forwarding arguments.
+        if CommandLine.arguments.dropFirst().contains("--arm64") {
+            fputs("Obsidian Games: --arm64 is unavailable. This build uses x86_64 Wine under Rosetta.\n", stderr)
+            exit(2)
+        }
+
         // Set up: this app is the launcher from here on, as long as everything in the bottle is
         // this app's: the patched engine files and settings, and the scripts, prebuilt files and
         // icons the bottle's apps hold (sha256). If not (an older version of the app set it up, a file

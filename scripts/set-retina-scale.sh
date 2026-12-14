@@ -5,6 +5,7 @@
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
 . "$HERE/lib-wine.sh"
+[ "$#" -le 1 ] || { echo 'Usage: set-retina-scale.sh [scale]' >&2; exit 2; }
 S=${1:-$DEFAULT_RETINA_SCALE}
 awk -v s="$S" 'BEGIN {exit !(s ~ /^[0-9]+([.][0-9]+)?$/ && s > 0)}' ||
   die "Expected a positive Retina scale."
