@@ -143,6 +143,10 @@ their IPv6 equivalents, so the settings affect both protocols. In particular,
 `IP_DONTFRAGMENT` also stops oversized IPv6 datagrams from being fragmented.
 Winsock accepts `SIO_UDP_NETRESET` without changing ICMP reporting.
 
+For audio crackle, rebuild `winecoreaudio` (patch 032). It makes CoreAudio pull at most half of
+Wine's 10 ms period at a time, so a game that queues about one period no longer runs short and
+plays silence at 48 kHz.
+
 | Command | What it checks |
 |---|---|
 | `scripts/build.sh status` | Reports the installed bottle's state without changing it. Look for `ready=yes` and `patches=ok`. |
