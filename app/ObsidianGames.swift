@@ -134,6 +134,16 @@ enum Bottle {
         execv(argv[0]!, argv)
     }
 
+    /// `--arm64`: replaces this process with the packaged launch.sh --arm64. The scripts check the
+    /// experimental runtime and start nothing unless it is complete; the Intel bottle is never used.
+    /// Only returns if the exec failed.
+    static func launchARM64() {
+        let argv: [UnsafeMutablePointer<CChar>?] = [strdup("/bin/bash"), strdup(AppPaths.appScript("launch.sh").path), strdup("--arm64"), nil]
+        execv("/bin/bash", argv)
+        fputs("Obsidian Games: could not run the ARM64 runtime check.\n", stderr)
+        exit(1)
+    }
+
     /// What starts the launcher. Through the launcher's app (or, in a bottle without it yet, ROS
     /// Origin.app): the window then wears that app (Dock icon, menu title) instead of coming up as
     /// a bare Wine one. Without either, launch.sh direct.
@@ -1143,11 +1153,9 @@ struct ObsidianGamesApp: App {
     @NSApplicationDelegateAdaptor(AppMenu.self) private var appMenu
 
     init() {
-        // Check before the installed-bottle fast path, which execs without forwarding arguments.
-        if CommandLine.arguments.dropFirst().contains("--arm64") {
-            fputs("Obsidian Games: --arm64 is unavailable. This build has no ARM64 Wine runtime.\n", stderr)
-            exit(2)
-        }
+        // --arm64 is the experimental runtime. It is checked before the Intel fast path below, which
+        // would start the Intel launcher and ignore the flag.
+        if CommandLine.arguments.dropFirst().contains("--arm64") { Bottle.launchARM64() }
 
         // Set up: this app is the launcher from here on, as long as everything in the bottle is
         // this app's: the patched engine files and settings, and the scripts, prebuilt files and

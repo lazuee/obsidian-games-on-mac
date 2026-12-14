@@ -2,8 +2,10 @@
 # Called on launcher startup and directly by Settings (patches/027). Only write the
 # renderer files, never source config.conf or start Wine here.
 set -euo pipefail
+. "$(dirname "$0")/runtime.sh"
+runtime_select mtld3d "$@"
+set -- ${RUNTIME_ARGS[@]+"${RUNTIME_ARGS[@]}"}
 . "$(dirname "$0")/lib.sh"
-check_runtime_request "$@"
 [ "$#" -eq 2 ] || { echo 'usage: mtld3d.sh MAX_FPS GAME_HDR' >&2; exit 1; }
 MAX_FPS=$1 GAME_HDR=$2
 

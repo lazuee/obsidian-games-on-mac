@@ -1,22 +1,28 @@
 #!/bin/bash
 # Stable command and stdout interface used by ObsidianGames.swift. The installer
 # actions can also be run directly. Preserve the caller's cwd for relative paths.
+# --arm64 (anywhere) selects the experimental ARM64 runtime; without it the Intel engine is used.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd -P)
+. "$HERE/runtime.sh"
+cmd=status
+for arg in "$@"; do
+  if [ "$arg" != --arm64 ]; then cmd=$arg; break; fi
+done
+runtime_select "$cmd" "$@"
+set -- ${RUNTIME_ARGS[@]+"${RUNTIME_ARGS[@]}"}
 cmd=${1:-status}
 [ $# -eq 0 ] || shift
 case "$cmd" in
   -*)
-    . "$HERE/lib.sh"
-    check_runtime_request "$cmd" "$@"
     echo "build.sh: unexpected option: $cmd" >&2
     exit 2 ;;
-  status)    exec /bin/bash "$HERE/status.sh" "$@" ;;
-  engine)    exec /bin/bash "$HERE/install-engine.sh" "$@" ;;
+  status)    exec /bin/bash "$HERE/status.sh" $(runtime_flag) "$@" ;;
+  engine)    exec /bin/bash "$HERE/install-engine.sh" $(runtime_flag) "$@" ;;
   patches)   exec /bin/bash "$HERE/install-patches.sh" "$@" ;;
   game)      exec /bin/bash "$HERE/install-game.sh" "$@" ;;
   configure) exec /bin/bash "$HERE/configure.sh" "$@" ;;
-  uninstall) exec /bin/bash "$HERE/uninstall.sh" "$@" ;;
+  uninstall) exec /bin/bash "$HERE/uninstall.sh" $(runtime_flag) "$@" ;;
   find-download)
     . "$HERE/lib.sh"
     require_no_args "$@"

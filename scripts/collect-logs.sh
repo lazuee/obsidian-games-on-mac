@@ -2,6 +2,9 @@
 # Collect Logs: one zip on the Desktop with what is needed to see what went wrong.
 # Nothing in it is secret (no account data); look inside before sending if in doubt.
 set -uo pipefail
+. "$(dirname "$0")/runtime.sh"
+runtime_select collect-logs "$@"
+set -- ${RUNTIME_ARGS[@]+"${RUNTIME_ARGS[@]}"}
 . "$(dirname "$0")/lib.sh"
 require_no_args "$@"
 stamp=$(date +%Y-%m-%d-%H%M%S)

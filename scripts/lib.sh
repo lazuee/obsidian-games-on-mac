@@ -4,21 +4,9 @@
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 . "$HERE/config.sh"
 
-# A runtime request must not become an installer path or a renderer setting.
-# Do not use die here: even logging would touch the default installation.
-check_runtime_request() {
-  local arg
-  for arg in "$@"; do
-    if [ "$arg" = --arm64 ]; then
-      echo "${0##*/}: --arm64 is unavailable. This build has no ARM64 Wine runtime." >&2
-      exit 2
-    fi
-  done
-}
-
+# Entry points take --arm64 through runtime.sh before this point. Anything left is an error.
 require_no_args() {
   [ "$#" -eq 0 ] && return 0
-  check_runtime_request "$@"
   echo "${0##*/}: unexpected argument: $1" >&2
   exit 2
 }
@@ -26,7 +14,6 @@ require_no_args() {
 require_path() { # <command> [arguments...]
   local cmd=$1
   shift
-  check_runtime_request "$@"
   [[ $# -eq 1 && -n $1 && $1 != -* ]] || { echo "Usage: $cmd <path>" >&2; exit 2; }
 }
 

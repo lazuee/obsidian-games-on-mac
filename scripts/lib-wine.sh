@@ -62,13 +62,15 @@ wine_running() {
 
 # engine_wine <args>: the engine's wine against the bottle's prefix (own environment, output to the log)
 engine_wine() {
-  local arch=()
+  local arch=() pref=()
   [ -z "${WINEARCH:-}" ] || arch=(WINEARCH="$WINEARCH")
+  # The Intel engine prefers x86_64. The ARM64 runtime sets no preference until one is verified.
+  if [ "$OG_RUNTIME" = intel ]; then pref=(ARCHPREFERENCE=x86_64); fi
   log "+ wine $*"
   env -u WINELOADER -u WINESERVER -u WINEDLLPATH -u DYLD_FALLBACK_LIBRARY_PATH -u WINEARCH \
-    ${arch[@]+"${arch[@]}"} \
+    ${arch[@]+"${arch[@]}"} ${pref[@]+"${pref[@]}"} \
     WINEPREFIX="$OG_PREFIX" WINEDEBUG="$DEFAULT_WINEDEBUG" WINEMSYNC="$DEFAULT_WINEMSYNC" WINEDLLOVERRIDES="$DLL_OVERRIDES" \
-    WINE_COMPATDB="$COMPATDB" ARCHPREFERENCE=x86_64 WINE_MAC_APP_BUNDLE="$OG_BOTTLE" \
+    WINE_COMPATDB="$COMPATDB" WINE_MAC_APP_BUNDLE="$OG_BOTTLE" \
     "$OG_ENGINE/bin/wine" "$@" 9>&- 8>&- 7>&- </dev/null >>"$OG_LOGFILE" 2>&1
 }
 stop_wineserver() { WINEPREFIX="$OG_PREFIX" "$OG_ENGINE/bin/wineserver" -k 9>&- 8>&- 7>&- >/dev/null 2>&1 || true; }

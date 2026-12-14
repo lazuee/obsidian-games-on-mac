@@ -5,6 +5,9 @@
 #
 #   scripts/make-app.sh [--install]     --install copies it to /Applications
 set -euo pipefail
+. "$(dirname "$0")/runtime.sh"
+runtime_select make-app "$@"
+set -- ${RUNTIME_ARGS[@]+"${RUNTIME_ARGS[@]}"}
 . "$(dirname "$0")/lib.sh"
 . "$HERE/lib-patches.sh"
 install=0

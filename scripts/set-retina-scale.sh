@@ -3,8 +3,10 @@
 #   1 = point-sized screen, 2 = native; the default below is 1.5.
 # Needs the winemac.so built with patches/008.
 set -euo pipefail
+. "$(dirname "$0")/runtime.sh"
+runtime_select set-retina-scale "$@"
+set -- ${RUNTIME_ARGS[@]+"${RUNTIME_ARGS[@]}"}
 . "$(dirname "$0")/lib.sh"
-check_runtime_request "$@"
 . "$HERE/lib-wine.sh"
 . "$HERE/lib-patches.sh"
 [ "$#" -le 1 ] || { echo 'Usage: set-retina-scale.sh [scale]' >&2; exit 2; }

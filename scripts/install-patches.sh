@@ -1,6 +1,9 @@
 #!/bin/bash
 # Sync an installed bottle without downloading anything or reinstalling the game.
 set -euo pipefail
+. "$(dirname "$0")/runtime.sh"
+runtime_select patches "$@"
+set -- ${RUNTIME_ARGS[@]+"${RUNTIME_ARGS[@]}"}
 . "$(dirname "$0")/lib.sh"
 require_no_args "$@"
 . "$HERE/lib-wine.sh"

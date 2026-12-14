@@ -1,6 +1,9 @@
 #!/bin/bash
 # Run the user's installer. Only clean up the scratch directory we created.
 set -euo pipefail
+. "$(dirname "$0")/runtime.sh"
+runtime_select game "$@"
+set -- ${RUNTIME_ARGS[@]+"${RUNTIME_ARGS[@]}"}
 . "$(dirname "$0")/lib.sh"
 . "$HERE/lib-wine.sh"
 . "$HERE/lib-patches.sh"

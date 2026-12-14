@@ -36,20 +36,26 @@ for stub in "$OG_ENGINE/bin/wine" "$OG_RESOURCES/scripts/launch.sh"; do
   chmod 755 "$stub"
 done
 
-reject_runtime() {
-  local rc=0
+# Runs the command with a 10-second limit. Fails unless it exits with the given code and its
+# output contains the given text.
+expect_result() {
+  local want_rc=$1 text=$2 rc=0
+  shift 2
   /usr/bin/perl -e 'alarm 10; exec @ARGV or die $!' "$@" >"$T/out" 2>"$T/err" || rc=$?
-  if [ "$rc" != 2 ] || [ -s "$T/out" ] || ! grep -Fq -- '--arm64 is unavailable' "$T/err"; then
-    printf 'Unexpected result (%s): %s\n' "$rc" "$*" >&2
-    head -n 3 "$T/err" >&2
+  if [ "$rc" != "$want_rc" ] || ! grep -Fq -- "$text" "$T/out" "$T/err"; then
+    printf 'Unexpected result (%s, wanted %s): %s\n' "$rc" "$want_rc" "$*" >&2
+    head -n 3 "$T/out" "$T/err" >&2
     exit 1
   fi
 }
-reject_runtime "$installer" --arm64
-reject_runtime "$scripts/build.sh" --arm64 status
-reject_runtime "$scripts/launch.sh" --arm64
-reject_runtime "$scripts/build.sh" uninstall --arm64
-[ ! -e "$OG_SUPPORT/ran" ] && [ ! -e "$OG_LOCK" ] && [ ! -e "$OG_CACHE" ] && [ ! -e "$OG_LOGS" ] || exit 1
+# The app's --arm64 runs the packaged ARM64 launcher, which refuses without a complete runtime.
+expect_result 1 'The ARM64 runtime is not ready' "$installer" --arm64
+expect_result 1 'The ARM64 runtime is not ready' "$scripts/launch.sh" --arm64
+expect_result 0 'runtime=arm64' "$scripts/build.sh" --arm64 status
+expect_result 0 'launch=blocked' "$scripts/build.sh" --arm64 status
+expect_result 2 'not available for game yet' "$scripts/build.sh" --arm64 game
+[ ! -e "$OG_SUPPORT/ran" ] && [ ! -e "$OG_LOGFILE" ] && [ ! -e "$OG_CACHE" ] || exit 1
+[ -x "$OG_ENGINE/bin/wine" ] || exit 1
 [ -x "$OG_ENGINE/bin/wine" ] && [ -f "$OG_GAME_DIR/Launcher/$LAUNCHER_NAME" ] || exit 1
 [ "$(<"$OG_CONFIG")" = MAX_FPS=42 ] && [ "$(<"$OG_READY")" = fixture ] || exit 1
 echo '  ok   signed app, default engine and no fallback to the installed bottle'

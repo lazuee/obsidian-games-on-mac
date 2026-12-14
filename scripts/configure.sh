@@ -143,10 +143,13 @@ PLIST
   printf 'APPL????' >"$app/Contents/PkgInfo"
   # the bundle's executable hands over to launch.sh with exec (Obsidian Games.app starts the
   # launcher through it), so it stays the process
-  cat >"$app/Contents/MacOS/run" <<'RUN'
+  # An ARM64 bundle's shim keeps its runtime, so launch.sh does not fall back to the Intel one.
+  local runtime_flag=
+  [ "$OG_RUNTIME" = intel ] || runtime_flag=' --arm64'
+  cat >"$app/Contents/MacOS/run" <<RUN
 #!/bin/bash
 # MacOS -> three levels up is the bottle's Resources, where the scripts are
-exec "$(cd "$(dirname "$0")/../../.." && pwd)/scripts/launch.sh" "$@"
+exec "\$(cd "\$(dirname "\$0")/../../.." && pwd)/scripts/launch.sh"$runtime_flag "\$@"
 RUN
   chmod 755 "$app/Contents/MacOS/run"
   # A checkout has no compiled icons. Keep the existing ones on a plist repair.
@@ -196,6 +199,9 @@ CONF
 
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
   set -euo pipefail
+  . "$(dirname "$0")/runtime.sh"
+  runtime_select configure "$@"
+  set -- ${RUNTIME_ARGS[@]+"${RUNTIME_ARGS[@]}"}
   . "$(dirname "$0")/lib.sh"
   require_no_args "$@"
   . "$HERE/lib-wine.sh"

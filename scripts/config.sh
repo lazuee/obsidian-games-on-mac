@@ -44,6 +44,22 @@ GAME_WAIT_SECONDS=1800
 : "${OG_LOGS:=$HOME/Library/Logs/$APP_NAME}"
 : "${OG_CACHE:=$HOME/Library/Caches/$APP_NAME}"
 
+# The ARM64 runtime keeps everything in a folder of its own under each root. It also drops the
+# Intel bottle's paths that the app passes in the environment, so it cannot reach that bottle.
+# runtime.sh sets OG_RUNTIME before this file is read; an unknown value is never guessed.
+# Exported roots reach the child scripts, which read this file again: add the folder only once.
+case "${OG_RUNTIME:-intel}" in
+  intel) OG_RUNTIME=intel ;;
+  arm64)
+    OG_RUNTIME=arm64
+    case "$OG_SUPPORT" in */arm64) ;; *) OG_SUPPORT=$OG_SUPPORT/arm64 ;; esac
+    case "$OG_LOGS" in */arm64) ;; *) OG_LOGS=$OG_LOGS/arm64 ;; esac
+    case "$OG_CACHE" in */arm64) ;; *) OG_CACHE=$OG_CACHE/arm64 ;; esac
+    unset OG_BOTTLE OG_RESOURCES OG_ENGINE OG_PREFIX OG_GAME_APP OG_AGC_APP OG_LAUNCHER_APP \
+      OG_GAME_DIR OG_DOWNLOADS OG_BUILD OG_ENGINE_WORK ;;
+  *) echo "config.sh: unknown runtime $OG_RUNTIME" >&2; exit 2 ;;
+esac
+
 # the bottle
 : "${OG_BOTTLE:=$OG_SUPPORT/bottle.app}"
 : "${OG_RESOURCES:=$OG_BOTTLE/Contents/Resources}"
@@ -162,8 +178,10 @@ MTLD3D_XWIN_SDK_VERSION=10.0.26100
 
 # Flat in the checkout and the bundle: Swift syncs executable permissions too.
 APP_COMMANDS=(build.sh status.sh install-engine.sh install-game.sh install-patches.sh
-  configure.sh uninstall.sh launch.sh mtld3d.sh set-retina-scale.sh collect-logs.sh)
-APP_LIBRARIES=(config.sh lib.sh lib-wine.sh lib-download.sh lib-patches.sh lib-prebuilt.sh)
+  configure.sh uninstall.sh launch.sh mtld3d.sh set-retina-scale.sh collect-logs.sh
+  arm64-status.sh arm64-install-engine.sh arm64-launch.sh)
+APP_LIBRARIES=(config.sh lib.sh runtime.sh lib-wine.sh lib-download.sh lib-patches.sh lib-prebuilt.sh
+  lib-arm64.sh)
 
 # Engine release, unpacked loader and stock file checksums
 ENGINE_ID=cx26

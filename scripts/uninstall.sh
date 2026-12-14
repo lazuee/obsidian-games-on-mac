@@ -1,6 +1,9 @@
 #!/bin/bash
 # Remove only this installation. Never move account data out of support and back.
 set -euo pipefail
+. "$(dirname "$0")/runtime.sh"
+runtime_select uninstall "$@"
+set -- ${RUNTIME_ARGS[@]+"${RUNTIME_ARGS[@]}"}
 . "$(dirname "$0")/lib.sh"
 require_no_args "$@"
 . "$HERE/lib-wine.sh"

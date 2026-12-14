@@ -1,8 +1,12 @@
 #!/bin/bash
 # Exec Wine in this process, so the launcher owns the app's window.
 set -euo pipefail
+. "$(dirname "$0")/runtime.sh"
+runtime_select launch "$@"
+set -- ${RUNTIME_ARGS[@]+"${RUNTIME_ARGS[@]}"}
 . "$(dirname "$0")/lib.sh"
 require_no_args "$@"
+if [ "$OG_RUNTIME" = arm64 ]; then exec /bin/bash "$HERE/arm64-launch.sh"; fi
 . "$HERE/lib-wine.sh"
 . "$HERE/lib-patches.sh"
 

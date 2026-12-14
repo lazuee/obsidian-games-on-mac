@@ -27,10 +27,9 @@ bad_args() {
   "$@" </dev/null >"$T/out" 2>"$T/error" || rc=$?
   [ "$rc" = 2 ] && [ ! -s "$T/out" ] && [ -s "$T/error" ] || fail "expected usage error: $*"
 }
-missing_runtime() {
+unsupported_runtime() {
   bad_args "$@"
-  grep -Fq -- '--arm64 is unavailable. This build has no ARM64 Wine runtime.' "$T/error" ||
-    fail "missing runtime diagnostic: $*"
+  grep -Fq -- '--arm64 is not available for' "$T/error" || fail "missing unsupported-runtime diagnostic: $*"
 }
 
 for f in "$HERE"/*.sh; do /bin/bash -n "$f"; done
@@ -48,15 +47,18 @@ ok 'Bash syntax, flat package inventory, paths with spaces and read-only status'
 
 grep -qxF "engine_name=$ENGINE_NAME" "$T/status"
 [[ $ENGINE_URL == *-macos-x86_64.tar.xz ]] || fail 'wrong default engine'
-missing_runtime build --arm64 status
-missing_runtime build status --arm64
-missing_runtime "$HERE/launch.sh" --arm64
-[ ! -e "$OG_SUPPORT" ] && [ ! -e "$OG_LOCK" ] && [ ! -e "$OG_CACHE" ] && [ ! -e "$OG_LOGS" ] ||
-  fail 'unavailable runtime created state'
-ok 'default Intel engine and missing ARM64 runtime before installation'
+build --arm64 status >"$T/status-arm64"
+grep -qx 'runtime=arm64' "$T/status-arm64" && grep -qx 'launch=blocked' "$T/status-arm64" || fail 'ARM64 status'
+build status --arm64 >"$T/status-arm64"
+grep -qx 'launch=blocked' "$T/status-arm64" || fail 'ARM64 flag position'
+[ ! -e "$OG_SUPPORT" ] && [ ! -e "$OG_CACHE" ] && [ ! -e "$OG_LOGS" ] || fail 'ARM64 status changed state'
+reject "$HERE/launch.sh" --arm64
+grep -q 'nothing was started' "$T/error" || fail 'ARM64 launch gate'
+[ ! -e "$OG_BOTTLE" ] && [ ! -e "$OG_LOCK" ] && [ ! -e "$OG_LOGFILE" ] || fail 'ARM64 request touched the Intel bottle'
+ok 'Intel status unchanged; ARM64 status is read-only and its launch refuses before Wine'
 
 python3 -B -m unittest discover -s "$ROOT/runtime/arm64" -p 'test_*.py'
-[ ! -e "$OG_SUPPORT" ] && [ ! -e "$OG_CACHE" ] && [ ! -e "$OG_LOGS" ] || fail 'source audit touched app data'
+[ ! -e "$OG_BOTTLE" ] && [ ! -e "$OG_CACHE" ] && [ ! -e "$OG_LOGFILE" ] || fail 'source audit touched app data'
 ok 'pinned source, licenses and helper build checks with local fixtures'
 
 check_version_keys() {
@@ -489,7 +491,7 @@ ok 'launcher bundle name and migration'
 printf 'MAX_FPS=42\nGAME_HDR=1\n' >"$OG_CONFIG"
 build configure >"$T/progress"
 grep -qx 'MAX_FPS=42' "$OG_CONFIG"
-printf '%s\n' "$HERE"/{config,lib,lib-wine,lib-patches,mtld3d,launch}.sh | build copy-scripts
+printf '%s\n' "$HERE"/{config,lib,runtime,lib-wine,lib-patches,mtld3d,launch}.sh | build copy-scripts
 [ -x "$OG_RESOURCES/scripts/launch.sh" ] && [ ! -x "$OG_RESOURCES/scripts/lib.sh" ] || fail 'script modes'
 mkdir "$T/changed"
 echo broken >"$T/changed/launch.sh"
@@ -497,33 +499,31 @@ printf '%s\n' "$T/changed/launch.sh" "$T/missing.sh" | reject build copy-scripts
 cmp "$HERE/launch.sh" "$OG_RESOURCES/scripts/launch.sh"
 ok 'drift repair, settings, executable modes and all-or-nothing script sync'
 
-# A selector for an unsupported runtime must never target the installed bottle.
+# Commands without an ARM64 runtime reject --arm64 before they touch the Intel bottle.
 cp "$OG_CONFIG" "$T/before.conf"
 cp "$OG_LOGFILE" "$T/before.log"
-missing_runtime build --arm64 uninstall
-for cmd in status engine patches configure uninstall find-download copy-scripts; do
-  missing_runtime build "$cmd" --arm64
+for cmd in patches configure game find-download list-zip check-zip copy-scripts; do
+  unsupported_runtime build "$cmd" --arm64
 done
-for cmd in game list-zip check-zip; do
-  bad_args build "$cmd"
-  missing_runtime build "$cmd" --arm64
-  missing_runtime build "$cmd" "installer path" --arm64
-done
+unsupported_runtime build game "installer path" --arm64
+bad_args build list-zip
 bad_args "$HERE/uninstall.sh" --typo
 if grep -Fq 'ARM64' "$T/error"; then fail 'unrelated option misreported as a runtime'; fi
-missing_runtime "$HERE/launch.sh" --arm64
-missing_runtime "$OG_LAUNCHER_APP/Contents/MacOS/run" --arm64
-missing_runtime "$HERE/set-retina-scale.sh" --arm64
-missing_runtime "$HERE/set-retina-scale.sh" 1.5 --arm64
-missing_runtime "$HERE/collect-logs.sh" --arm64
-missing_runtime "$HERE/mtld3d.sh" --arm64 1
-missing_runtime "$HERE/mtld3d.sh" 60 --arm64
-missing_runtime env OG_PATCHES="$T/no-patches" "$HERE/make-app.sh" --install --arm64
+unsupported_runtime "$HERE/configure.sh" --arm64
+unsupported_runtime "$HERE/install-game.sh" --arm64
+unsupported_runtime "$HERE/set-retina-scale.sh" --arm64
+unsupported_runtime "$HERE/set-retina-scale.sh" 1.5 --arm64
+unsupported_runtime "$HERE/collect-logs.sh" --arm64
+unsupported_runtime "$HERE/mtld3d.sh" --arm64 1
+unsupported_runtime "$HERE/mtld3d.sh" 60 --arm64
+unsupported_runtime env OG_PATCHES="$T/no-patches" "$HERE/make-app.sh" --install --arm64
+reject build --arm64 --arm64 status
+grep -q 'given more than once' "$T/error" || fail 'repeated runtime flag'
 [ ! -e "$OG_GAME_DIR/RosOrigin/x64/mtld3d.conf" ] || fail 'unsupported runtime changed renderer settings'
 cmp "$OG_CONFIG" "$T/before.conf"
 cmp "$OG_LOGFILE" "$T/before.log"
 [ -f "$launcher" ] && [ ! -e "$OG_WINE_LOG" ] || fail 'invalid arguments changed or launched the bottle'
-ok 'unsupported arguments cannot select, launch or uninstall the default bottle'
+ok 'unsupported and repeated runtime arguments cannot select, launch or change the default bottle'
 
 # An existing uninstaller must not make a missing launcher look ready or run instead.
 mv "$launcher" "$T/missing-launcher"
@@ -625,3 +625,6 @@ build uninstall >"$T/progress"
 [ "$(<"$OG_SUPPORT/dxvk.conf")" = settings ] || fail 'uninstall removed custom settings'
 [ ! -e "$OG_BOTTLE" ] && [ -f "$OG_SUPPORT/unrelated" ] && [ -f "$OG_MAC_DATA/prefix-only" ] || fail uninstall
 ok 'launcher profiles, user-owned renderer config and uninstall data preservation'
+
+"$ROOT/scripts/test-arm64.sh" >"$T/arm64.log" 2>&1 || { cat "$T/arm64.log" >&2; fail 'experimental ARM64 runtime checks'; }
+ok 'experimental ARM64 runtime checks (fixtures, no Windows translation)'

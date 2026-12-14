@@ -1,8 +1,12 @@
 #!/bin/bash
 # Install a verified, fully patched engine; then initialize or update the prefix.
 set -euo pipefail
+. "$(dirname "$0")/runtime.sh"
+runtime_select engine "$@"
+set -- ${RUNTIME_ARGS[@]+"${RUNTIME_ARGS[@]}"}
 . "$(dirname "$0")/lib.sh"
 require_no_args "$@"
+if [ "$OG_RUNTIME" = arm64 ]; then exec /bin/bash "$HERE/arm64-install-engine.sh"; fi
 . "$HERE/lib-download.sh"
 . "$HERE/lib-wine.sh"
 . "$HERE/lib-patches.sh"
