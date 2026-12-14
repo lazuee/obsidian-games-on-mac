@@ -137,6 +137,12 @@ After editing a patch, rebuild its component before packaging the app. For examp
 `scripts/build-ntdll.sh` for `ntdll`. Packaging checks the patch order and SHA-256 hashes
 against each component's `VERSION` file.
 
+`scripts/build-mtld3d.sh` rebuilds `prebuilt/mtld3d/` from the pinned mtld3d source with
+patches named `patches/0NN-mtld3d-*.patch`. It needs [rustup](https://rustup.rs). The first run also
+needs `MTLD3D_ACCEPT_MSVC_LICENSE=1`, which accepts Microsoft's license for the Windows SDK
+and MSVC runtime that `xwin` downloads (about 1 GB). A rebuilt set changes `SHA256SUMS`, so the
+script prints the new `MTLD3D_MANIFEST_SHA256` to put in `scripts/config.sh`.
+
 For the UDP compatibility fixes, rebuild `ntdll` (patch 030) and `ws2_32` (patch 031).
 On dual-stack UDP sockets, macOS rejects some IPv4 options. Wine retries them with
 their IPv6 equivalents, so the settings affect both protocols. In particular,

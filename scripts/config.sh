@@ -150,6 +150,15 @@ PREBUILT_COMPONENTS=("${WINE_COMPONENTS[@]}" mtld3d)
 # v0.13 fixed frame pacing for covered windows. v0.16 dropped x86_64 Wine.
 MTLD3D_VERSION=v0.15.5
 MTLD3D_MANIFEST_SHA256=2b085b9feff82c7084b52030578eefd2fe59e92e9eeab45c0fc1e14fd6f6f824
+# Inputs of scripts/build-mtld3d.sh, which rebuilds those files from source. The Rust toolchain,
+# xwin and the MSVC CRT and Windows SDK pins are the ones upstream's Makefile and CI use.
+MTLD3D_COMMIT=553d7588fdba673db2151dab3574ae1348fe3152
+MTLD3D_SRC_URL=https://codeload.github.com/athei/mtld3d/tar.gz/$MTLD3D_COMMIT
+MTLD3D_SRC_SHA256=9147085d713331ab8636c5a29803c9f4a95daabdb237bb9d3551e184f61175d8
+MTLD3D_RUST=1.100.0
+MTLD3D_XWIN_VERSION=0.10.0
+MTLD3D_XWIN_CRT_VERSION=14.44.17.14
+MTLD3D_XWIN_SDK_VERSION=10.0.26100
 
 # Flat in the checkout and the bundle: Swift syncs executable permissions too.
 APP_COMMANDS=(build.sh status.sh install-engine.sh install-game.sh install-patches.sh
