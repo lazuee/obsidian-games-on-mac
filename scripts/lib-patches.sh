@@ -16,21 +16,28 @@ prepare_prebuilt() {
   verify_prebuilt
 }
 
-has_kind() {
-  local magic
+# Neither the Mach-O magic nor the MZ header identifies the CPU. Check the
+# library against its Wine destination, not the Mac running the installer.
+wine_binary_matches() { # <file> <kind> <Wine directory>
+  local description
   [ -f "$1" ] || return 1
-  magic=$(od -An -tx1 -N4 "$1" | tr -d ' \n') || return 1
-  case "$2:$magic" in
-    macho:cffaedfe|pe:4d5a*) return 0 ;;
+  description=$(LC_ALL=C file -Lb "$1") || return 1
+  case "$2:$3:$description" in
+    macho:x86_64-unix:Mach-O*'shared library x86_64'*) return 0 ;;
+    pe:x86_64-windows:PE32+*'(DLL)'*'x86-64'*) return 0 ;;
+    pe:i386-windows:PE32\ *'(DLL)'*'Intel 80386'*) return 0 ;;
     *) return 1 ;;
   esac
 }
 
 verify_prebuilt() {
-  local root=${1:-$OG_PREBUILT} row src rel kind mode stock component expected actual version
+  local root=${1:-$OG_PREBUILT} row src rel kind mode stock target component expected actual version
   for row in "${PATCH_FILES[@]}"; do
     IFS='|' read -r src rel kind mode stock <<<"$row"
-    has_kind "$root/$src" "$kind" || die "Missing or damaged $kind file: $root/$src."
+    target=${rel%/*}
+    target=${target##*/}
+    wine_binary_matches "$root/$src" "$kind" "$target" ||
+      die "Missing or incompatible library for $target: $root/$src."
   done
   # An otherwise valid PE or Mach-O from a different mtld3d release can
   # disagree with its peers on the renderer protocol. Check packaged apps too.
@@ -54,12 +61,7 @@ verify_prebuilt() {
 # Wine marks both ARM64 and x86_64 prefixes as win64. An Intel wineboot
 # cannot load an ARM64 kernel32.dll, even to update the prefix.
 prefix_is_x86_64() {
-  local dll="$OG_PREFIX/drive_c/windows/system32/kernel32.dll"
-  [ -f "$dll" ] || return 1
-  case "$(LC_ALL=C file -Lb "$dll")" in
-    PE32+*'(DLL)'*'x86-64'*) return 0 ;;
-    *) return 1 ;;
-  esac
+  wine_binary_matches "$OG_PREFIX/drive_c/windows/system32/kernel32.dll" pe x86_64-windows
 }
 
 # Under the bottle lock, before replacing the engine or patching either tree.

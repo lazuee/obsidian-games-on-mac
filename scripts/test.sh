@@ -68,11 +68,10 @@ mv "$T/removed" "$OG_PATCHES/001-winemac-app-icon.patch"
 mv "$OG_PREBUILT/winemac/i386-windows/winemac.drv" "$T/driver"
 reject verify_prebuilt
 mv "$T/driver" "$OG_PREBUILT/winemac/i386-windows/winemac.drv"
-# The 32-bit and 64-bit bridges both have valid PE headers, but cannot
-# substitute for one another, even in an app without the patch sources.
+# A valid DLL of the right architecture must still match the renderer manifest.
 bridge="$OG_PREBUILT/mtld3d/i386-windows/mtld3d.dll"
 mv "$bridge" "$T/bridge"
-cp "$OG_PREBUILT/mtld3d/x86_64-windows/mtld3d.dll" "$bridge"
+cp "$OG_PREBUILT/mtld3d/i386-windows/d3d9.dll" "$bridge"
 OG_PATCHES="$T/no-patches" reject verify_prebuilt
 grep -q 'mismatched mtld3d' "$T/error"
 mv "$T/bridge" "$bridge"

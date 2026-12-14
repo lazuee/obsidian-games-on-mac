@@ -137,7 +137,8 @@ macOS 26.5 SDK from the Command Line Tools. `win32u` also needs Homebrew's `free
 
 After editing a patch, rebuild its component before packaging the app. For example, run
 `scripts/build-ntdll.sh` for `ntdll`. Packaging checks the patch order and SHA-256 hashes
-against each component's `VERSION` file.
+against each component's `VERSION` file. Packaging, installation and Sync also check that each
+library matches the architecture of its destination in Wine.
 
 `scripts/build-mtld3d.sh` rebuilds `prebuilt/mtld3d/` from the pinned mtld3d source with
 patches named `patches/0NN-mtld3d-*.patch`. It needs [rustup](https://rustup.rs). The first run also
