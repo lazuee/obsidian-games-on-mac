@@ -22,6 +22,16 @@ ok() { printf '  ok   %s\n' "$*"; }
 fail() { printf '  FAIL %s\n' "$*" >&2; exit 1; }
 reject() { if ( "$@" ) >"$T/error" 2>&1; then fail "unexpected success: $*"; fi; }
 build() { /bin/bash "$HERE/build.sh" "$@"; }
+bad_args() {
+  local rc=0
+  "$@" </dev/null >"$T/out" 2>"$T/error" || rc=$?
+  [ "$rc" = 2 ] && [ ! -s "$T/out" ] && [ -s "$T/error" ] || fail "expected usage error: $*"
+}
+missing_runtime() {
+  bad_args "$@"
+  grep -Fq -- '--arm64 is unavailable. This build has no ARM64 Wine runtime.' "$T/error" ||
+    fail "missing runtime diagnostic: $*"
+}
 
 for f in "$HERE"/*.sh; do /bin/bash -n "$f"; done
 for f in "${APP_COMMANDS[@]}"; do [ -x "$HERE/$f" ] || fail "missing executable $f"; done
@@ -35,6 +45,15 @@ mkdir -p "$HOME/Downloads"
 touch "$HOME/Downloads/ROSOrigin-Full-Setup 1.exe"
 [ "$(build find-download)" = "$HOME/Downloads/ROSOrigin-Full-Setup 1.exe" ] || fail find-download
 ok 'Bash syntax, flat package inventory, paths with spaces and read-only status'
+
+grep -qxF "engine_name=$ENGINE_NAME" "$T/status"
+[[ $ENGINE_URL == *-macos-x86_64.tar.xz ]] || fail 'wrong default engine'
+missing_runtime build --arm64 status
+missing_runtime build status --arm64
+missing_runtime "$HERE/launch.sh" --arm64
+[ ! -e "$OG_SUPPORT" ] && [ ! -e "$OG_LOCK" ] && [ ! -e "$OG_CACHE" ] && [ ! -e "$OG_LOGS" ] ||
+  fail 'unavailable runtime created state'
+ok 'default Intel engine and missing ARM64 runtime before installation'
 
 check_version_keys() {
   local plist=$1
@@ -412,6 +431,14 @@ grep -qx 'patches=engine' "$T/status"
 grep -qx 'ready=no' "$T/status"
 reject build patches
 grep -q 'x86_64 Wine prefix' "$T/error"
+cp "$OG_PREFIX/user.reg" "$T/before.reg"
+for entry in configure launch set-retina-scale; do
+  reject "$HERE/$entry.sh"
+  grep -q 'x86_64 Wine prefix' "$T/error" || fail "incompatible prefix: $entry"
+done
+cmp "$OG_PREFIX/user.reg" "$T/before.reg"
+[ ! -e "$OG_WINE_LOG" ] || fail 'launched an incompatible prefix'
+ok 'launch and settings reject a non-Intel prefix without running Wine'
 # A recovered prefix must be checked before publishing a replacement engine.
 printf 'old engine\n' >"$OG_ENGINE/.eng-source"
 printf custom >"$sys/d3d9.dll"
@@ -458,7 +485,7 @@ ok 'launcher bundle name and migration'
 printf 'MAX_FPS=42\nGAME_HDR=1\n' >"$OG_CONFIG"
 build configure >"$T/progress"
 grep -qx 'MAX_FPS=42' "$OG_CONFIG"
-printf '%s\n' "$HERE"/{config,lib,lib-wine,mtld3d,launch}.sh | build copy-scripts
+printf '%s\n' "$HERE"/{config,lib,lib-wine,lib-patches,mtld3d,launch}.sh | build copy-scripts
 [ -x "$OG_RESOURCES/scripts/launch.sh" ] && [ ! -x "$OG_RESOURCES/scripts/lib.sh" ] || fail 'script modes'
 mkdir "$T/changed"
 echo broken >"$T/changed/launch.sh"
@@ -467,27 +494,28 @@ cmp "$HERE/launch.sh" "$OG_RESOURCES/scripts/launch.sh"
 ok 'drift repair, settings, executable modes and all-or-nothing script sync'
 
 # A selector for an unsupported runtime must never target the installed bottle.
-bad_args() {
-  local rc=0
-  "$@" </dev/null >"$T/out" 2>"$T/error" || rc=$?
-  [ "$rc" = 2 ] && [ ! -s "$T/out" ] && [ -s "$T/error" ] || fail "expected usage error: $*"
-}
 cp "$OG_CONFIG" "$T/before.conf"
 cp "$OG_LOGFILE" "$T/before.log"
-bad_args build --arm64 uninstall
+missing_runtime build --arm64 uninstall
 for cmd in status engine patches configure uninstall find-download copy-scripts; do
-  bad_args build "$cmd" --arm64
+  missing_runtime build "$cmd" --arm64
 done
 for cmd in game list-zip check-zip; do
   bad_args build "$cmd"
-  bad_args build "$cmd" --arm64
-  bad_args build "$cmd" "installer path" --arm64
+  missing_runtime build "$cmd" --arm64
+  missing_runtime build "$cmd" "installer path" --arm64
 done
 bad_args "$HERE/uninstall.sh" --typo
-bad_args "$HERE/launch.sh" --arm64
-bad_args "$OG_LAUNCHER_APP/Contents/MacOS/run" --arm64
-bad_args "$HERE/set-retina-scale.sh" 1.5 --arm64
-bad_args env OG_PATCHES="$T/no-patches" "$HERE/make-app.sh" --install --arm64
+if grep -Fq 'ARM64' "$T/error"; then fail 'unrelated option misreported as a runtime'; fi
+missing_runtime "$HERE/launch.sh" --arm64
+missing_runtime "$OG_LAUNCHER_APP/Contents/MacOS/run" --arm64
+missing_runtime "$HERE/set-retina-scale.sh" --arm64
+missing_runtime "$HERE/set-retina-scale.sh" 1.5 --arm64
+missing_runtime "$HERE/collect-logs.sh" --arm64
+missing_runtime "$HERE/mtld3d.sh" --arm64 1
+missing_runtime "$HERE/mtld3d.sh" 60 --arm64
+missing_runtime env OG_PATCHES="$T/no-patches" "$HERE/make-app.sh" --install --arm64
+[ ! -e "$OG_GAME_DIR/RosOrigin/x64/mtld3d.conf" ] || fail 'unsupported runtime changed renderer settings'
 cmp "$OG_CONFIG" "$T/before.conf"
 cmp "$OG_LOGFILE" "$T/before.log"
 [ -f "$launcher" ] && [ ! -e "$OG_WINE_LOG" ] || fail 'invalid arguments changed or launched the bottle'
