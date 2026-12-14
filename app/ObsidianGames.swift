@@ -1145,7 +1145,7 @@ struct ObsidianGamesApp: App {
     init() {
         // Check before the installed-bottle fast path, which execs without forwarding arguments.
         if CommandLine.arguments.dropFirst().contains("--arm64") {
-            fputs("Obsidian Games: --arm64 is unavailable. This build uses x86_64 Wine under Rosetta.\n", stderr)
+            fputs("Obsidian Games: --arm64 is unavailable. This build has no ARM64 Wine runtime.\n", stderr)
             exit(2)
         }
 

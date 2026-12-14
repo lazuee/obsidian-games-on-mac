@@ -3,6 +3,7 @@
 # Nothing in it is secret (no account data); look inside before sending if in doubt.
 set -uo pipefail
 . "$(dirname "$0")/lib.sh"
+require_no_args "$@"
 stamp=$(date +%Y-%m-%d-%H%M%S)
 OUT="$HOME/Desktop/$APP_NAME Logs $stamp.zip"
 tmp=$(mktemp -d) || exit 1

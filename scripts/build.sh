@@ -6,7 +6,11 @@ HERE=$(cd "$(dirname "$0")" && pwd -P)
 cmd=${1:-status}
 [ $# -eq 0 ] || shift
 case "$cmd" in
-  -*) echo "build.sh: unexpected option: $cmd" >&2; exit 2 ;;
+  -*)
+    . "$HERE/lib.sh"
+    check_runtime_request "$cmd" "$@"
+    echo "build.sh: unexpected option: $cmd" >&2
+    exit 2 ;;
   status)    exec /bin/bash "$HERE/status.sh" "$@" ;;
   engine)    exec /bin/bash "$HERE/install-engine.sh" "$@" ;;
   patches)   exec /bin/bash "$HERE/install-patches.sh" "$@" ;;

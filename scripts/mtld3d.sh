@@ -3,6 +3,7 @@
 # renderer files, never source config.conf or start Wine here.
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
+check_runtime_request "$@"
 [ "$#" -eq 2 ] || { echo 'usage: mtld3d.sh MAX_FPS GAME_HDR' >&2; exit 1; }
 MAX_FPS=$1 GAME_HDR=$2
 
