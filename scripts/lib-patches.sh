@@ -64,12 +64,16 @@ prefix_is_x86_64() {
   wine_binary_matches "$OG_PREFIX/drive_c/windows/system32/kernel32.dll" pe x86_64-windows
 }
 
+require_x86_64_prefix() {
+  prefix_is_x86_64 || die "This engine needs an x86_64 Wine prefix. Keep the existing bottle and use a separate one."
+}
+
 # Under the bottle lock, before replacing the engine or patching either tree.
 recover_and_check_bottle() {
   recover_dir "$OG_ENGINE"
   recover_dir "$OG_PREFIX"
   if [ -d "$OG_PREFIX/drive_c" ]; then
-    prefix_is_x86_64 || die "This engine needs an x86_64 Wine prefix. Keep the existing bottle and use a separate one."
+    require_x86_64_prefix
   elif [ -d "$OG_PREFIX" ] && [ -n "$(ls -A "$OG_PREFIX")" ]; then
     die "The existing prefix has no drive_c. Back up and move $OG_PREFIX before trying again."
   fi

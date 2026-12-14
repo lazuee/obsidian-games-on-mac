@@ -197,10 +197,12 @@ CONF
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
   set -euo pipefail
   . "$(dirname "$0")/lib.sh"
-  . "$HERE/lib-wine.sh"
   require_no_args "$@"
+  . "$HERE/lib-wine.sh"
+  . "$HERE/lib-patches.sh"
   begin_install configure
   [ -f "$OG_PREFIX/user.reg" ] || die "Install the Wine engine first."
+  require_x86_64_prefix
   wine_running && die "Quit the launcher and game before configuring the bottle."
   write_support_files
   configure_settings

@@ -4,6 +4,7 @@ set -euo pipefail
 . "$(dirname "$0")/lib.sh"
 require_no_args "$@"
 . "$HERE/lib-wine.sh"
+. "$HERE/lib-patches.sh"
 
 begin_install launch
 export WINE_COMPATDB="$COMPATDB"
@@ -12,6 +13,7 @@ MAX_FPS=$DEFAULT_MAX_FPS GAME_HDR=$DEFAULT_GAME_HDR
 # Only this entry point loads the user's settings.
 [ ! -f "$OG_CONFIG" ] || . "$OG_CONFIG"
 launcher=$(launcher_exe) || die "The launcher installation is missing."
+require_x86_64_prefix
 export WINEMSYNC WINEDEBUG
 # The launcher's renderer (Flutter, through ANGLE) compiles the same ~170 HLSL shaders each time
 # it starts, ~31 s of them in Wine's HLSL compiler. d3dcompiler_47 keeps the results in this
