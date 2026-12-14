@@ -23,6 +23,9 @@ Obsidian Games launcher on Apple silicon. Wine is customized with numbered patch
 - A patch change needs its component rebuilt (`scripts/build-<component>.sh`) and the
   result committed under `prebuilt/<component>/` with its `VERSION`.
 - Don't hand-edit anything in `prebuilt/`. Regenerate it with the build scripts.
+- Check each binary against its destination in `PATCH_FILES`, not the Swift app's
+  architecture. A `win64` prefix can have different system DLL architectures;
+  verify `kernel32.dll` before replacing the engine or updating the prefix.
 - Stop Wine (`wineserver -k`) before `scripts/build.sh patches`, which refuses to run
   while any Wine process is alive.
 - Opening `/Applications/Obsidian Games.app` re-patches the engine from the app
@@ -39,17 +42,15 @@ Obsidian Games launcher on Apple silicon. Wine is customized with numbered patch
 - Tests must never touch a real bottle, the real `~/Library/Application Support`
   or `/Applications`. Use temporary directories and `OG_*` overrides.
 - Game and launcher behavior can't be driven by computer use. Ask the user to click
-  Play, and read the logs.
+  Play, and read the logs. Report offline checks separately from a successful
+  game session with AlphaGuard active.
 
 ## Verification
 
-After finishing any implementation, task, or plan,
-ALWAYS run a verification step before declaring it done.
-This is non-negotiable.
-- Mandatory: review every changed line before you commit.
-- If something is wrong → fix it immediately, then re-verify.
-- Never say "done" without having verified the result.
-- Doing it right is better than doing it fast. NEVER skip steps.
+- Verify every task, implementation or plan before declaring it done. Fix failures
+  and re-run the affected checks. Review every changed line before committing.
+- When a draft PR tracks work across sessions, keep its description current:
+  completed changes, checks and results, blockers, and the next unverified step.
 
 ## User experience
 
@@ -83,4 +84,5 @@ This is non-negotiable.
 
 - Don't delete or overwrite a user's bottle, game files, or settings.
 - Never commit secrets or local config.
-- Use `gh --repo lazuee-dev/rosorigin-on-mac` for GitHub operations.
+- Before publishing, confirm that `origin` and the `gh --repo` target both point
+  to `lazuee/obsidian-games-on-mac`. Don't infer the target from the folder name.
