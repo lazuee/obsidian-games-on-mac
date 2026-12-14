@@ -164,9 +164,10 @@ plays silence at 48 kHz.
 | `scripts/test-app.sh <built.app>` | Checks the signed installer and packaged commands against a disposable bottle before release. |
 | `scripts/test-udp.sh` | Tests 32-bit and 64-bit Winsock over loopback in a temporary bottle, using the archives cached by `scripts/build-ws2_32.sh`. |
 
-The Swift app runs on Apple silicon, but the Wine engine is x86_64. A request for
-`--arm64` exits with status 2 before accessing the existing bottle. See the
-[runtime inventory](runtime/arm64/README.md) for the pinned source audit, standalone helper build and licensing notes.
+The Swift app runs on Apple silicon, and the default Wine engine is x86_64 under
+Rosetta. `--arm64` selects a separate experimental runtime with its own folders,
+and it never falls back to the Intel one. It cannot launch yet: `build.sh --arm64
+status` lists what is missing. See the [runtime notes](runtime/arm64/README.md).
 Launch and settings commands also check the prefix architecture before running Wine.
 For a relative installer path that starts with `-`, use `./` before the name.
 

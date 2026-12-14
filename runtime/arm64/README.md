@@ -1,8 +1,65 @@
 # ARM64 source checks and Unix helpers
 
 These are developer tools, not an installable Wine engine. The app still uses
-CrossOver 26 by default. `--arm64` currently exits 2 before touching the default
-bottle, even after a successful helper build.
+CrossOver 26 by default. `--arm64` selects an isolated experimental runtime. It
+is never runnable from the helpers alone, and it never falls back to the Intel
+installation.
+
+## Runtime selection and status
+
+`--arm64` is read once by `scripts/runtime.sh` before any path, setting, lock,
+log or subprocess is resolved. Without it the Intel runtime is used, as before.
+It is accepted only by these commands:
+
+| Command | With `--arm64` |
+| --- | --- |
+| `build.sh status`, `status.sh` | Reports the ARM64 runtime with `runtime=arm64`. Writes nothing. |
+| `build.sh engine`, `install-engine.sh` | Verifies the helpers and the Wine tree, stages the engine and publishes it only when complete. Stops before any write if the prefix is not ARM64. |
+| `build.sh uninstall`, `uninstall.sh` | Removes only the ARM64 folders. |
+| `launch.sh` | Starts Wine only when every check passes. Otherwise it stops and says what is missing. |
+
+Other commands (`patches`, `game`, `configure`, `find-download`, `list-zip`,
+`check-zip`, `copy-scripts`, `set-retina-scale`, `mtld3d`, `collect-logs`,
+`make-app`) reject `--arm64` with status 2. A repeated `--arm64` is also status 2.
+
+ARM64 folders sit under each Intel root: `Obsidian Games/arm64/` for the engine,
+bottle and settings, `Logs/Obsidian Games/arm64/` and `Caches/Obsidian Games/arm64/`.
+Nothing there is shared with, migrated from or deleted with the Intel bottle.
+
+`build.sh --arm64 status` prints one line per prerequisite:
+
+- `artifacts=ok|missing|invalid` with `artifact_problem=` lines for the helpers
+- `engine=missing|incomplete|complete` with `problem=` lines for the Wine tree
+- `bottle=missing|incompatible|ready`
+- `launch=ready|blocked`
+- `unverified=` lines for what no command checks: the loader and its signing
+  authorization, the graphics and audio stack, and protected gameplay
+
+`launch=ready` requires a complete engine, an ARM64 prefix and an installed game.
+Helpers alone give `launch=blocked`.
+
+Install the ARM64 engine from a Wine tree with `bin/` and `lib/wine/`, using
+`OG_ARM64_ENGINE_SOURCE`, and the helpers from `OG_ARM64_HELPERS` (defaults to
+`build/arm64-helpers`). The tree must contain every component listed in
+`scripts/lib-arm64.sh`; this repository builds none.
+
+## Blockers
+
+Each unavailable piece, with what was attempted in this checkout:
+
+| Missing | Expected location | Architecture and role | Source | Attempted | Result | Next prerequisite |
+| --- | --- | --- | --- | --- | --- | --- |
+| Windows ARM64EC translator | `lib/wine/aarch64-windows/xtajit64.dll` | PE, ARM64. Runs x86-64 code for ARM64EC. | Pinned Wine `dlls/xtajit64`, but `cpu.c` reports `x64 emulation not implemented`. | No build. A tree without it is refused (`scripts/test-arm64.sh`). | Not built. | A translator that actually runs x86-64 code. The stub is not a working translator. |
+| WoW64 core and thunks | `lib/wine/aarch64-windows/wow64.dll`, `wow64win.dll` | PE, ARM64. Hosts 32-bit and 64-bit Windows code. | Pinned Wine `dlls/wow64`, `dlls/wow64win`. | No build. | Not built. | Built Wine ARM64 DLLs, paired with the translator. |
+| NTDLL, win32u and macOS driver, Windows side | `lib/wine/aarch64-windows/ntdll.dll`; `lib/wine/aarch64-unix/ntdll.so`, `win32u.so`, `winemac.so` | Mach-O ARM64 Unix side and PE ARM64 Windows side. | Pinned Wine tree. | No build. | Not built. | A complete Wine ARM64 build. |
+| Wine loader and server | `bin/wine`, `bin/wineserver` | Mach-O ARM64 executables. | Pinned Wine tree. | No build. No build script exists here. | Not built. | An ARM64 Wine build of the pinned tree. |
+| Loader signing authorization | The loader's entitlements | Required for cross-architecture loading. | Not established. | Not attempted. | Unverified. | Confirm which authorization applies and produce a signed loader. |
+| Graphics and audio stack | Not defined | Not defined. | Not established. | Not attempted. | Unverified. | Choose and verify a stack on this Mac. |
+| Protected gameplay | Not applicable | Not applicable. | Not applicable. | Not attempted. | Unverified. | A successful, user-clicked session with AlphaGuard active. |
+
+The helpers, `libarm64ecfex.so` and `libwow64fex.so`, go in `lib/wine/aarch64-unix/`.
+They are Unix shared libraries, not translator DLLs. The helper build itself
+passed in an earlier session (exit 0).
 
 ## Verify the sources
 
