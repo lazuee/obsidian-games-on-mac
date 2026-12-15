@@ -24,7 +24,8 @@ ARM64_HELPERS=(
 
 # Components beyond the helpers: destination in the engine | kind | role. None is built here.
 # The Windows translator and WoW64 files follow the pinned tree's dlls/xtajit64, dlls/wow64 and
-# dlls/wow64win. dlls/xtajit64/cpu.c is a stub that reports "x64 emulation not implemented".
+# dlls/wow64win. dlls/xtajit64 is configured for arm64ec, so its object is an ARM64EC module
+# (COFF machine 0xa641). Its cpu.c is a stub that reports "x64 emulation not implemented".
 ARM64_COMPONENTS=(
   "bin/wine|macho-executable|Wine loader"
   "bin/wineserver|macho-executable|Wine server"
@@ -34,8 +35,19 @@ ARM64_COMPONENTS=(
   "lib/wine/aarch64-windows/ntdll.dll|pe-arm64|Windows ntdll"
   "lib/wine/aarch64-windows/wow64.dll|pe-arm64|WoW64 core"
   "lib/wine/aarch64-windows/wow64win.dll|pe-arm64|WoW64 window thunks"
-  "lib/wine/aarch64-windows/xtajit64.dll|pe-arm64|x86-64 translator (ARM64EC)"
+  "lib/wine/aarch64-windows/xtajit64.dll|pe-arm64ec|x86-64 translator (ARM64EC)"
 )
+
+# pe_machine_is <file> <machine as 0x-prefixed lowercase hex>: the COFF machine in a PE header.
+# file(1) does not name ARM64EC reliably, so the header is read directly.
+pe_machine_is() {
+  local machine
+  machine=$(python3 -I -c 'import struct, sys
+d = open(sys.argv[1], "rb").read(4096)
+off = struct.unpack_from("<I", d, 0x3c)[0]
+print(hex(struct.unpack_from("<H", d, off + 4)[0]))' "$1" 2>/dev/null) || return 1
+  [ "$machine" = "$2" ]
+}
 
 # arm64_kind_matches <file> <kind>: the CPU and type file(1) reports. Mach-O and PE headers do not
 # name the CPU alone, so this is the check that matters.
@@ -47,6 +59,7 @@ arm64_kind_matches() {
     macho-library:Mach-O\ 64-bit\ dynamically\ linked\ shared\ library\ arm64) return 0 ;;
     macho-executable:Mach-O\ 64-bit\ executable\ arm64) return 0 ;;
     pe-arm64:*PE32+*'(DLL)'*'Aarch64'*) return 0 ;;
+    pe-arm64ec:*) pe_machine_is "$1" 0xa641; return ;;
     *) return 1 ;;
   esac
 }

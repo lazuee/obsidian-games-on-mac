@@ -52,6 +52,7 @@ fixture_wine_tree() {
       macho-executable) fixture_macho "$dir/$path" arm64 executable ;;
       macho-library) fixture_macho "$dir/$path" arm64 library ;;
       pe-arm64) fixture_pe "$dir/$path" aa64 ;;
+      pe-arm64ec) fixture_pe "$dir/$path" a641 ;;
     esac
   done
 }

@@ -146,6 +146,11 @@ og --arm64 status >"$T/status"
 grep -qx 'engine=incomplete' "$T/status" && grep -qx 'launch=blocked' "$T/status" || fail 'missing translator readiness'
 grep -q 'xtajit64.dll' "$T/status" || fail 'missing translator not named'
 ok 'a missing Windows translator blocks readiness and is named'
+cp "$SOURCE/lib/wine/aarch64-windows/xtajit64.dll" "$T/xtajit64.arm64ec"
+fixture_pe "$SOURCE/lib/wine/aarch64-windows/xtajit64.dll" aa64
+expect_fail 'xtajit64.dll' og --arm64 engine
+cp "$T/xtajit64.arm64ec" "$SOURCE/lib/wine/aarch64-windows/xtajit64.dll"
+ok 'a translator that is an ARM64 DLL rather than ARM64EC is rejected'
 
 # 9. The helpers alone are not a runtime: nothing launches and Wine never starts.
 rm -rf "$ENG"
