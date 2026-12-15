@@ -2,15 +2,21 @@ Add Check for Updates… above Settings… in the launcher's application menu.
 
 Only check when asked. Compare the packaged Mac app version (not Wine or
 the game) with the latest stable release from this project's GitHub repo.
-Show native AppKit dialogs, and open release pages only on request. No
-credentials, automatic downloads or changes to the running app or bottle.
+If a newer one exists, show its release notes in a native window. Install
+Update downloads the release's ZIP; Install and Relaunch replaces the app
+in Applications and opens it again, and the app syncs the bottle on open.
+Nothing is downloaded or installed without those clicks, and no credentials
+are sent.
 
 --- a/dlls/winemac.drv/cocoa_app.m
 +++ b/dlls/winemac.drv/cocoa_app.m
-@@ -193,6 +193,189 @@
- }
- 
- 
+@@ -190,9 +190,568 @@
+ static NSString* WineLocalizedString(unsigned int stringID)
+ {
+     return ((NSDictionary*)localized_strings)[@(stringID)];
++}
++
++
 +/* Use the original multi-resolution icon for the Dock and update dialogs.
 +   NSApp.applicationIconImage can return just a 32-point snapshot. */
 +static NSImage *mac_bundle_icon(void)
@@ -21,72 +27,186 @@ credentials, automatic downloads or changes to the running app or bottle.
 +    return [[NSWorkspace sharedWorkspace] iconForFile:path];
 +}
 +
++static NSString *env_string(const char *name)
++{
++    const char *value = getenv(name);
++    return value && *value ? [NSString stringWithUTF8String:value] : nil;
++}
++
++/* Software Update in one window, like Sparkle: the check, the release notes, then the download,
++   the extraction and Install and Relaunch. Nothing is installed without that last click. */
 +@interface WineLauncherUpdate : NSPanel
 +{
-+    NSImageView *icon;
-+    NSURLSessionDataTask *task;
++    NSTextField *status, *detail;
++    NSProgressIndicator *bar;
++    NSURLSessionTask *task;
++    NSTimer *timer;
++    NSString *version, *target, *work, *newApp;
++    BOOL relaunching;
 +}
 +@end
 +
-+@implementation WineLauncherUpdate
-+
++static WineLauncherUpdate *active;
 +static NSString *const launcher_releases = @"lazuee/obsidian-games-on-mac/releases";
 +
-+- (instancetype)init
++/* $1 launcher pid, $2 new app, $3 installed app, $4 work folder, $5 opener. The new app's own
++   scripts sync the bottle first (build.sh patches, copy-scripts, prebuilt, icons), so the app opens
++   in sync. The old app is kept until the new one is copied, so a failed copy opens the app that
++   was there before. The new app gets --sync-after-update: it syncs the bottle and opens the
++   launcher (UpdateSync.swift). */
++static NSString *const install_script =
++    @"# $1 launcher pid, $2 new app, $3 installed app, $4 work folder, $5 opener.\n"
++    @"while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done\n"
++    @"# The new app's own scripts bring the bottle in line before it opens. If that fails, the app opens\n"
++    @"# anyway and its Out of sync window says what is left.\n"
++    @"res=\"$2/Contents/Resources\"\n"
++    @"bottle=\"${OG_RESOURCES:-$HOME/Library/Application Support/Obsidian Games/bottle.app/Contents/Resources}\"\n"
++    @"copy_if_changed() {\n"
++    @"  [ -f \"$1\" ] && [ -d \"${2%/*}\" ] || return 0\n"
++    @"  cmp -s \"$1\" \"$2\" || cp -p \"$1\" \"$2\"\n"
++    @"}\n"
++    @"if [ -d \"$bottle\" ] && /bin/bash \"$res/scripts/build.sh\" patches; then\n"
++    @"  find \"$res/scripts\" -maxdepth 1 -type f | /bin/bash \"$res/scripts/build.sh\" copy-scripts\n"
++    @"  /usr/bin/rsync -a --delete \"$res/prebuilt/\" \"$bottle/prebuilt/\"\n"
++    @"  copy_if_changed \"$res/Assets.car\" \"$bottle/Assets.car\"\n"
++    @"  copy_if_changed \"$res/obsidian-games.icns\" \"$bottle/obsidian-games.icns\"\n"
++    @"  copy_if_changed \"$res/Assets.car\" \"$bottle/Obsidian Games.app/Contents/Resources/Assets.car\"\n"
++    @"  copy_if_changed \"$res/obsidian-games.icns\" \"$bottle/Obsidian Games.app/Contents/Resources/obsidian-games.icns\"\n"
++    @"  copy_if_changed \"$res/ros/Assets.car\" \"$bottle/ROS Origin.app/Contents/Resources/Assets.car\"\n"
++    @"  copy_if_changed \"$res/ros/ros.icns\" \"$bottle/ROS Origin.app/Contents/Resources/ros.icns\"\n"
++    @"  copy_if_changed \"$res/agc/Assets.car\" \"$bottle/AlphaGuard.app/Contents/Resources/Assets.car\"\n"
++    @"  copy_if_changed \"$res/agc/agc.icns\" \"$bottle/AlphaGuard.app/Contents/Resources/agc.icns\"\n"
++    @"fi\n"
++    @"if mv \"$3\" \"$4/previous.app\"; then\n"
++    @"  if ditto \"$2\" \"$3\"; then rm -rf \"$4\"\n"
++    @"  else rm -rf \"$3\"; mv \"$4/previous.app\" \"$3\"; fi\n"
++    @"fi\n"
++    @"\"$5\" \"$3\" --args --sync-after-update\n";
++
++static NSMutableURLRequest *update_request(NSString *url, NSTimeInterval timeout)
 +{
-+    self = [super initWithContentRect:NSMakeRect(0, 0, 400, 114) styleMask:NSWindowStyleMaskTitled
-+                              backing:NSBackingStoreBuffered defer:NO];
-+    if (!self) return nil;
-+    self.title = @"Software Update";
-+    self.releasedWhenClosed = NO;
-+
-+    icon = [NSImageView imageViewWithImage:mac_bundle_icon() ?: NSApp.applicationIconImage];
-+    icon.imageScaling = NSImageScaleProportionallyUpOrDown;
-+    icon.frame = NSMakeRect(20, 46, 64, 64);
-+    [self.contentView addSubview:icon];
-+
-+    NSTextField *label = [NSTextField labelWithString:@"Checking for updates…"];
-+    label.font = [NSFont boldSystemFontOfSize:NSFont.systemFontSize];
-+    label.frame = NSMakeRect(90, 84, 292, 16);
-+    [self.contentView addSubview:label];
-+
-+    NSProgressIndicator *progress = [[[NSProgressIndicator alloc] initWithFrame:NSMakeRect(92, 56, 288, 20)] autorelease];
-+    progress.style = NSProgressIndicatorStyleBar;
-+    progress.indeterminate = YES;
-+    [progress setAccessibilityLabel:label.stringValue];
-+    [self.contentView addSubview:progress];
-+    [progress startAnimation:nil];
-+
-+    NSButton *cancel = [NSButton buttonWithTitle:@"Cancel" target:self action:@selector(cancelOperation:)];
-+    cancel.keyEquivalent = @"\e";
-+    cancel.controlSize = NSControlSizeLarge;
-+    cancel.frame = NSMakeRect(280, 20, 100, 28);
-+    [self.contentView addSubview:cancel];
-+    return self;
++    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:url]
++        cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:timeout];
++    [request setValue:@"Obsidian-Games-on-Mac" forHTTPHeaderField:@"User-Agent"];
++    request.HTTPShouldHandleCookies = NO;
++    return request;
 +}
 +
-+- (void)cancelOperation:(id)sender
-+{
-+    [task cancel];
-+    [self close];
-+}
-+
-+- (void)close
-+{
-+    [task release];
-+    task = nil;
-+    [super close];
-+}
-+
-+/* release.yml publishes vX.Y.Z. Do not take a URL or arbitrary display text
-+   from the response; both links are always to this project's GitHub releases. */
++/* release.yml publishes vX.Y.Z. The notes are shown as plain text, never as links; every URL
++   the launcher opens or downloads is built here from this project's release names. */
 +static BOOL launcher_version(NSString *version)
 +{
 +    return version.length && version.length <= 32 &&
 +           [version rangeOfString:@"\\A[0-9]+\\.[0-9]+\\.[0-9]+\\z" options:NSRegularExpressionSearch].length > 0;
 +}
 +
-+static NSString *published_version(NSData *data)
++/* Release notes are GitHub markdown. Links, bare https URLs and @usernames become clickable;
++   @user opens that user's GitHub profile. Only https targets are linked. */
++static void append_links(NSMutableAttributedString *out, NSString *text, NSDictionary *attrs)
++{
++    NSRegularExpression *links = [NSRegularExpression regularExpressionWithPattern:
++        @"\\[([^\\]]+)\\]\\(([^)\\s]+)\\)|(https://[^\\s<>)\\]]+)|(?<![\\w@/])@([A-Za-z0-9][A-Za-z0-9-]{0,38})"
++        options:0 error:NULL];
++    NSRegularExpression *reference = [NSRegularExpression regularExpressionWithPattern:
++        @"^https://github\\.com/[^/]+/[^/]+/(pull|issues)/([0-9]+)$" options:0 error:NULL];
++    NSMutableDictionary *plain = [attrs mutableCopy];
++    [plain removeObjectForKey:NSForegroundColorAttributeName];
++    __block NSUInteger last = 0;
++    [links enumerateMatchesInString:text options:0 range:NSMakeRange(0, text.length) usingBlock:^(NSTextCheckingResult *match, NSMatchingFlags flags, BOOL *stop) {
++        [out appendAttributedString:[[[NSAttributedString alloc] initWithString:
++            [text substringWithRange:NSMakeRange(last, match.range.location - last)] attributes:attrs] autorelease]];
++        NSString *label = nil, *target = nil;
++        if ([match rangeAtIndex:2].location != NSNotFound)
++        {
++            label = [text substringWithRange:[match rangeAtIndex:1]];
++            target = [text substringWithRange:[match rangeAtIndex:2]];
++        }
++        else if ([match rangeAtIndex:3].location != NSNotFound)
++        {
++            target = [text substringWithRange:[match rangeAtIndex:3]];
++            label = target;
++            NSTextCheckingResult *ref = [reference firstMatchInString:target options:0 range:NSMakeRange(0, target.length)];
++            if (ref)
++                label = [NSString stringWithFormat:@"%@#%@", [[target substringWithRange:[ref rangeAtIndex:1]] isEqual:@"pull"] ? @"PR" : @"ISSUE",
++                    [target substringWithRange:[ref rangeAtIndex:2]]];
++        }
++        else
++        {
++            label = [text substringWithRange:match.range];
++            target = [@"https://github.com/" stringByAppendingString:[text substringWithRange:[match rangeAtIndex:4]]];
++        }
++        NSURL *url = [NSURL URLWithString:target];
++        NSDictionary *run = attrs;
++        if ([url.scheme isEqual:@"https"])
++        {
++            NSMutableDictionary *link = [plain mutableCopy];
++            link[NSLinkAttributeName] = url;
++            run = [link autorelease];
++        }
++        [out appendAttributedString:[[[NSAttributedString alloc] initWithString:label attributes:run] autorelease]];
++        last = NSMaxRange(match.range);
++    }];
++    [out appendAttributedString:[[[NSAttributedString alloc] initWithString:[text substringFromIndex:last] attributes:attrs] autorelease]];
++}
++
++static void append_inline(NSMutableAttributedString *out, NSString *text, NSDictionary *attrs)
++{
++    NSRegularExpression *bold = [NSRegularExpression regularExpressionWithPattern:@"\\*\\*([^*]+)\\*\\*" options:0 error:NULL];
++    NSDictionary *strong = @{NSFontAttributeName: [NSFont boldSystemFontOfSize:[attrs[NSFontAttributeName] pointSize]],
++                             NSForegroundColorAttributeName: attrs[NSForegroundColorAttributeName]};
++    __block NSUInteger last = 0;
++    [bold enumerateMatchesInString:text options:0 range:NSMakeRange(0, text.length) usingBlock:^(NSTextCheckingResult *match, NSMatchingFlags flags, BOOL *stop) {
++        append_links(out, [text substringWithRange:NSMakeRange(last, match.range.location - last)], attrs);
++        append_links(out, [text substringWithRange:[match rangeAtIndex:1]], strong);
++        last = NSMaxRange(match.range);
++    }];
++    append_links(out, [text substringFromIndex:last], attrs);
++}
++
++static NSAttributedString *notes_text(NSString *body)
++{
++    NSMutableArray *blocks = [NSMutableArray array];
++    NSMutableString *paragraph = nil;
++    for (NSString *raw in [body componentsSeparatedByString:@"\n"])
++    {
++        NSString *line = [raw stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet];
++        BOOL heading = [line hasPrefix:@"#"];
++        BOOL bullet = [line hasPrefix:@"* "] || [line hasPrefix:@"- "] || [line hasPrefix:@"+ "];
++        if (!heading && !bullet && line.length)
++        {
++            if (paragraph) [paragraph appendString:@" "];
++            else paragraph = [NSMutableString string];
++            [paragraph appendString:line];
++            continue;
++        }
++        if (paragraph) [blocks addObject:@[@"p", paragraph]];
++        paragraph = nil;
++        if (heading)
++            [blocks addObject:@[@"h", [line stringByTrimmingCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"# "]]]];
++        else if (bullet)
++            [blocks addObject:@[@"li", [line substringFromIndex:2]]];
++    }
++    if (paragraph) [blocks addObject:@[@"p", paragraph]];
++
++    CGFloat size = NSFont.systemFontSize;
++    NSMutableAttributedString *out = [[[NSMutableAttributedString alloc] init] autorelease];
++    BOOL previousHeading = NO;
++    for (NSArray *block in blocks)
++    {
++        BOOL isHeading = [block[0] isEqual:@"h"];
++        NSDictionary *attrs = @{NSFontAttributeName: isHeading ? [NSFont boldSystemFontOfSize:size + 2] : [NSFont systemFontOfSize:size],
++                                NSForegroundColorAttributeName: NSColor.textColor};
++        if (out.length)
++            [out appendAttributedString:[[[NSAttributedString alloc] initWithString:isHeading || previousHeading ? @"\n\n" : @"\n" attributes:attrs] autorelease]];
++        previousHeading = isHeading;
++        if ([block[0] isEqual:@"li"])
++            [out appendAttributedString:[[[NSAttributedString alloc] initWithString:@"•  " attributes:attrs] autorelease]];
++        append_inline(out, block[1], attrs);
++    }
++    return out;
++}
++
++static NSDictionary *published_release(NSData *data)
 +{
 +    id release = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL] : nil;
 +    if (![release isKindOfClass:[NSDictionary class]] ||
@@ -95,100 +215,362 @@ credentials, automatic downloads or changes to the running app or bottle.
 +    NSString *tag = release[@"tag_name"];
 +    if (![tag isKindOfClass:[NSString class]] || ![tag hasPrefix:@"v"]) return nil;
 +    NSString *version = [tag substringFromIndex:1];
-+    return launcher_version(version) ? version : nil;
++    if (!launcher_version(version)) return nil;
++
++    NSString *body = [release[@"body"] isKindOfClass:[NSString class]] ? release[@"body"] : @"";
++    return @{@"version": version, @"notes": body};
 +}
 +
-+- (void)showResult:(NSString *)latest status:(NSInteger)status
++/* The download is this app at the release's version, not some other bundle. */
++static BOOL is_release_of(NSString *app, NSString *installed, NSString *version)
 +{
-+    const char *version = getenv("WINE_MAC_LAUNCHER_VERSION");
-+    NSString *current = version ? [NSString stringWithUTF8String:version] : nil;
-+    NSURL *history = [NSURL URLWithString:[@"https://github.com/" stringByAppendingString:launcher_releases]];
-+    NSURL *update = nil;
-+    NSComparisonResult order;
-+    NSAlert *alert = [[[NSAlert alloc] init] autorelease];
-+    alert.icon = icon.image;
-+    alert.alertStyle = NSAlertStyleInformational;
++    NSDictionary *new = [NSDictionary dictionaryWithContentsOfFile:[app stringByAppendingPathComponent:@"Contents/Info.plist"]];
++    NSDictionary *old = [NSDictionary dictionaryWithContentsOfFile:[installed stringByAppendingPathComponent:@"Contents/Info.plist"]];
++    return old[@"CFBundleIdentifier"] && [new[@"CFBundleIdentifier"] isEqual:old[@"CFBundleIdentifier"]] &&
++           [new[@"CFBundleShortVersionString"] isEqual:version];
++}
 +
-+    if (!latest || !launcher_version(current))
++@implementation WineLauncherUpdate
++
++- (instancetype)init
++{
++    self = [super initWithContentRect:NSMakeRect(0, 0, 440, 114)
++                            styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable
++                              backing:NSBackingStoreBuffered defer:NO];
++    if (!self) return nil;
++    self.title = @"Software Update";
++    self.releasedWhenClosed = NO;
++    return self;
++}
++
++- (void)dealloc
++{
++    [timer invalidate];
++    [task release];
++    [version release];
++    [target release];
++    [work release];
++    [newApp release];
++    [super dealloc];
++}
++
++- (NSView *)showStage:(NSSize)size
++{
++    NSRect frame = [self frameRectForContentRect:NSMakeRect(0, 0, size.width, size.height)];
++    frame.origin = NSMakePoint(NSMinX(self.frame), NSMaxY(self.frame) - NSHeight(frame));
++    [self setFrame:frame display:YES];
++    NSView *view = [[[NSView alloc] initWithFrame:NSMakeRect(0, 0, size.width, size.height)] autorelease];
++    self.contentView = view;
++    return view;
++}
++
++- (NSImageView *)iconAt:(NSRect)frame
++{
++    NSImageView *view = [NSImageView imageViewWithImage:mac_bundle_icon() ?: NSApp.applicationIconImage];
++    view.imageScaling = NSImageScaleProportionallyUpOrDown;
++    view.frame = frame;
++    return view;
++}
++
++- (NSTextField *)labelAt:(NSRect)frame text:(NSString *)text font:(NSFont *)font
++{
++    NSTextField *label = [NSTextField wrappingLabelWithString:text];
++    label.font = font;
++    label.frame = frame;
++    return label;
++}
++
++- (NSButton *)buttonTitled:(NSString *)title frame:(NSRect)frame action:(SEL)action
++{
++    NSButton *button = [NSButton buttonWithTitle:title target:self action:action];
++    button.controlSize = NSControlSizeLarge;
++    button.frame = frame;
++    return button;
++}
++
++/* One small step of the update: heading, bar, and optionally a button at the right. */
++- (NSButton *)showProgress:(NSString *)heading spinning:(BOOL)spinning button:(NSString *)title
++                     width:(CGFloat)width action:(SEL)action
++{
++    NSView *view = [self showStage:NSMakeSize(440, 114)];
++    [view addSubview:[self iconAt:NSMakeRect(20, 46, 64, 64)]];
++    status = [self labelAt:NSMakeRect(90, 84, 330, 16) text:heading font:[NSFont boldSystemFontOfSize:NSFont.systemFontSize]];
++    [view addSubview:status];
++
++    bar = [[[NSProgressIndicator alloc] initWithFrame:NSMakeRect(92, 56, 328, 20)] autorelease];
++    bar.style = NSProgressIndicatorStyleBar;
++    bar.minValue = 0;
++    bar.maxValue = 100;
++    bar.indeterminate = spinning;
++    [bar setAccessibilityLabel:heading];
++    [view addSubview:bar];
++    if (spinning) [bar startAnimation:nil];
++
++    detail = [NSTextField labelWithString:@""];
++    detail.font = [NSFont systemFontOfSize:NSFont.smallSystemFontSize];
++    detail.frame = NSMakeRect(92, 24, 200, 16);
++    [view addSubview:detail];
++
++    if (!title) return nil;
++    NSButton *button = [self buttonTitled:title frame:NSMakeRect(440 - 20 - width, 18, width, 28) action:action];
++    [view addSubview:button];
++    return button;
+ }
+ 
++- (void)showRelease:(NSDictionary *)latest installed:(NSString *)installed
++{
++    [version release];
++    version = [latest[@"version"] retain];
++    NSView *view = [self showStage:NSMakeSize(480, 360)];
++    bar = nil;
++    detail = nil;
++    status = nil;
+ 
++    [view addSubview:[self iconAt:NSMakeRect(20, 276, 64, 64)]];
++    [view addSubview:[self labelAt:NSMakeRect(100, 306, 360, 20) text:@"A new version of Obsidian Games is available!"
++                              font:[NSFont boldSystemFontOfSize:NSFont.systemFontSize]]];
++    NSString *text = [NSString stringWithFormat:
++        @"Obsidian Games %@ is now available—you have %@. Would you like to download it now?", version, installed];
++    [view addSubview:[self labelAt:NSMakeRect(100, 254, 360, 48) text:text font:[NSFont systemFontOfSize:NSFont.systemFontSize]]];
++
++    NSScrollView *scroll = [NSTextView scrollableTextView];
++    scroll.frame = NSMakeRect(20, 64, 440, 178);
++    scroll.borderType = NSBezelBorder;
++    NSTextView *notes = scroll.documentView;
++    notes.editable = NO;
++    notes.font = [NSFont systemFontOfSize:NSFont.systemFontSize];
++    [notes.textStorage setAttributedString:notes_text(latest[@"notes"])];
++    [view addSubview:scroll];
++
++    [view addSubview:[self buttonTitled:@"Skip This Version" frame:NSMakeRect(20, 20, 160, 28) action:@selector(skipVersion:)]];
++    NSButton *install = [self buttonTitled:@"Install Update" frame:NSMakeRect(300, 20, 160, 28) action:@selector(installUpdate:)];
++    install.keyEquivalent = @"\r";
++    [view addSubview:install];
++}
++
++- (void)startCheck
++{
++    NSString *url = [NSString stringWithFormat:@"https://api.github.com/repos/%@/latest", launcher_releases];
++    [self showProgress:@"Checking for updates…" spinning:YES button:@"Cancel" width:100 action:@selector(cancelOperation:)];
++    /* The completion keeps this panel alive. Close clears its task first, so a late response
++       cannot show anything. */
++    task = [[[NSURLSession sharedSession] dataTaskWithRequest:update_request(url, 15) completionHandler:
++        ^(NSData *data, NSURLResponse *response, NSError *error) {
++            NSInteger code = !error && [response isKindOfClass:[NSHTTPURLResponse class]] ?
++                [(NSHTTPURLResponse *)response statusCode] : 0;
++            NSDictionary *latest = code == 200 ? published_release(data) : nil;
++            dispatch_async(dispatch_get_main_queue(), ^{
++                if (!task) return;
++                [task release];
++                task = nil;
++                [self finishCheck:latest status:code];
++            });
++        }] retain];
++    [task resume];
++}
++
++- (void)finishCheck:(NSDictionary *)latest status:(NSInteger)code
++{
++    NSString *installed = env_string("WINE_MAC_LAUNCHER_VERSION");
++    if (latest && launcher_version(installed) &&
++        [latest[@"version"] compare:installed options:NSNumericSearch] == NSOrderedDescending)
++    {
++        [self showRelease:latest installed:installed];
++        return;
++    }
++
++    [self close];
++    NSURL *history = [NSURL URLWithString:[@"https://github.com/" stringByAppendingString:launcher_releases]];
++    NSAlert *alert = [[[NSAlert alloc] init] autorelease];
++    alert.icon = mac_bundle_icon() ?: NSApp.applicationIconImage;
++    alert.alertStyle = NSAlertStyleInformational;
++    if (!latest || !launcher_version(installed))
 +    {
 +        alert.messageText = @"Couldn’t check for updates";
-+        if (status == 404)
++        if (code == 404)
 +            alert.informativeText = @"No public release was found. If the repository is private, sign in to GitHub and open Version History.";
-+        else if (!status)
++        else if (!code)
 +            alert.informativeText = @"Couldn’t reach GitHub. Check your internet connection and try again.";
-+        else if (status == 403 || status == 429)
++        else if (code == 403 || code == 429)
 +            alert.informativeText = @"GitHub is limiting update checks. Please try again later.";
 +        else if (!latest)
 +            alert.informativeText = @"GitHub didn’t return a valid release. Please try again later.";
 +        else
 +            alert.informativeText = @"The installed version of Obsidian Games couldn’t be determined.";
 +    }
-+    else if ((order = [latest compare:current options:NSNumericSearch]) == NSOrderedDescending)
-+    {
-+        alert.messageText = @"An update is available!";
-+        alert.informativeText = [NSString stringWithFormat:
-+            @"Obsidian Games %@ is available. You’re using %@. You can download the new version from GitHub.", latest, current];
-+        update = [history URLByAppendingPathComponent:[@"tag/v" stringByAppendingString:latest]];
-+        [alert addButtonWithTitle:@"View Update on GitHub"];
-+        [alert addButtonWithTitle:@"Not Now"].keyEquivalent = @"\e";
-+    }
 +    else
 +    {
 +        alert.messageText = @"You’re up to date!";
++        NSComparisonResult order = [latest[@"version"] compare:installed options:NSNumericSearch];
 +        if (order == NSOrderedSame)
 +            alert.informativeText = [NSString stringWithFormat:
-+                @"Obsidian Games %@ is currently the newest version available.", current];
++                @"Obsidian Games %@ is currently the newest version available.", installed];
 +        else
 +            alert.informativeText = [NSString stringWithFormat:
-+                @"Obsidian Games %@ is newer than the latest published version (%@).", current, latest];
++                @"Obsidian Games %@ is newer than the latest published version (%@).", installed, latest[@"version"]];
 +    }
-+    if (!update) [alert addButtonWithTitle:@"OK"];
++    [alert addButtonWithTitle:@"OK"];
 +    [alert addButtonWithTitle:@"Version History"];
-+
-+    NSModalResponse response = [alert runModal];
-+    if (update && response == NSAlertFirstButtonReturn)
-+        [[NSWorkspace sharedWorkspace] openURL:update];
-+    else if (response == (update ? NSAlertThirdButtonReturn : NSAlertSecondButtonReturn))
++    if ([alert runModal] == NSAlertSecondButtonReturn)
 +        [[NSWorkspace sharedWorkspace] openURL:history];
 +}
 +
-+- (void)startCheck
++- (void)installUpdate:(id)sender
 +{
-+    NSString *url = [NSString stringWithFormat:@"https://api.github.com/repos/%@/latest", launcher_releases];
-+    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:url]
-+        cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:15];
-+    [request setValue:@"Obsidian-Games-on-Mac" forHTTPHeaderField:@"User-Agent"];
-+    request.HTTPShouldHandleCookies = NO;
++    NSString *installed = env_string("WINE_MAC_UPDATE_APP");
++    if (!installed || ![[NSFileManager defaultManager] fileExistsAtPath:installed])
++    {
++        [self failWith:@"Obsidian Games isn’t in Applications, so it can’t be updated from here. Open it from Applications and try again."];
++        return;
++    }
++    NSString *folder = [NSTemporaryDirectory() stringByAppendingPathComponent:
++        [@"ObsidianGamesUpdate-" stringByAppendingString:[[NSUUID UUID] UUIDString]]];
++    if (![[NSFileManager defaultManager] createDirectoryAtPath:folder withIntermediateDirectories:YES attributes:nil error:NULL])
++    {
++        [self failWith:@"Couldn’t prepare the update. Try again later."];
++        return;
++    }
++    target = [installed retain];
++    work = [folder retain];
++    NSString *zip = [work stringByAppendingPathComponent:[NSString stringWithFormat:@"Obsidian-Games-%@.zip", version]];
++    NSString *url = [NSString stringWithFormat:@"https://github.com/%@/download/v%@/Obsidian-Games-%@.zip",
++        launcher_releases, version, version];
 +
-+    /* The completion keeps this panel alive. Cancel clears its task immediately,
-+       so a late response cannot show an alert or affect a subsequent check. */
-+    task = [[[NSURLSession sharedSession] dataTaskWithRequest:request completionHandler:
-+        ^(NSData *data, NSURLResponse *response, NSError *error) {
-+            NSInteger status = !error && [response isKindOfClass:[NSHTTPURLResponse class]] ?
++    self.title = @"Updating Obsidian Games";
++    [self showProgress:@"Downloading update..." spinning:NO button:@"Cancel" width:100 action:@selector(cancelOperation:)];
++    task = [[[NSURLSession sharedSession] downloadTaskWithRequest:update_request(url, 60) completionHandler:
++        ^(NSURL *file, NSURLResponse *response, NSError *error) {
++            NSInteger code = !error && [response isKindOfClass:[NSHTTPURLResponse class]] ?
 +                [(NSHTTPURLResponse *)response statusCode] : 0;
-+            NSString *latest = status == 200 ? published_version(data) : nil;
++            BOOL downloaded = code == 200 && file &&
++                [[NSFileManager defaultManager] moveItemAtPath:file.path toPath:zip error:NULL];
 +            dispatch_async(dispatch_get_main_queue(), ^{
 +                if (!task) return;
-+                [self close];
-+                [self showResult:latest status:status];
++                [task release];
++                task = nil;
++                [timer invalidate];
++                timer = nil;
++                if (downloaded) [self extract:zip];
++                else [self failWith:@"Couldn’t download the update. Check your internet connection and try again."];
 +            });
 +        }] retain];
 +    [task resume];
++    timer = [NSTimer scheduledTimerWithTimeInterval:0.1 target:self selector:@selector(updateProgress:) userInfo:nil repeats:YES];
++}
++
++- (void)updateProgress:(NSTimer *)sender
++{
++    if (!task || task.countOfBytesExpectedToReceive <= 0) return;
++    int64_t received = task.countOfBytesReceived, expected = task.countOfBytesExpectedToReceive;
++    bar.doubleValue = 100.0 * received / expected;
++    detail.stringValue = [NSString stringWithFormat:@"%@ of %@",
++        [NSByteCountFormatter stringFromByteCount:received countStyle:NSByteCountFormatterCountStyleFile],
++        [NSByteCountFormatter stringFromByteCount:expected countStyle:NSByteCountFormatterCountStyleFile]];
++}
++
++- (void)extract:(NSString *)zip
++{
++    NSString *folder = [work stringByAppendingPathComponent:@"new"];
++    NSString *app = [folder stringByAppendingPathComponent:@"Obsidian Games.app"];
++    NSString *expected = version, *installed = target;
++    [[NSFileManager defaultManager] createDirectoryAtPath:folder withIntermediateDirectories:YES attributes:nil error:NULL];
++    [self showProgress:@"Extracting..." spinning:YES button:nil width:0 action:NULL];
++
++    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
++        NSTask *ditto = [[[NSTask alloc] init] autorelease];
++        ditto.executableURL = [NSURL fileURLWithPath:@"/usr/bin/ditto"];
++        ditto.arguments = @[@"-x", @"-k", zip, folder];
++        BOOL ok = [ditto launchAndReturnError:NULL];
++        if (ok)
++        {
++            [ditto waitUntilExit];
++            ok = ditto.terminationStatus == 0 && is_release_of(app, installed, expected);
++        }
++        dispatch_async(dispatch_get_main_queue(), ^{
++            if (active != self) return;
++            if (!ok) [self failWith:@"The downloaded update couldn’t be opened. Try again later."];
++            else
++            {
++                [newApp release];
++                newApp = [app retain];
++                [self showReady];
++            }
++        });
++    });
++}
++
++- (void)showReady
++{
++    NSButton *install = [self showProgress:@"Ready to Install" spinning:NO button:@"Install and Relaunch"
++                                     width:170 action:@selector(installAndRelaunch:)];
++    install.keyEquivalent = @"\r";
++    bar.doubleValue = 100;
++}
++
++- (void)installAndRelaunch:(id)sender
++{
++    NSTask *helper = [[[NSTask alloc] init] autorelease];
++    helper.executableURL = [NSURL fileURLWithPath:@"/bin/sh"];
++    helper.arguments = @[@"-c", install_script, @"sh", [NSString stringWithFormat:@"%d", getpid()],
++        newApp, target, work, @"/usr/bin/open"];
++    helper.standardOutput = [NSFileHandle fileHandleWithNullDevice];
++    helper.standardError = [NSFileHandle fileHandleWithNullDevice];
++    if (![helper launchAndReturnError:NULL])
++    {
++        [self failWith:@"Couldn’t install the update. Try again later."];
++        return;
++    }
++    relaunching = YES;
++    [NSApp terminate:nil];
++}
++
++- (void)failWith:(NSString *)text
++{
++    [self close];
++    NSAlert *alert = [[[NSAlert alloc] init] autorelease];
++    alert.icon = mac_bundle_icon() ?: NSApp.applicationIconImage;
++    alert.alertStyle = NSAlertStyleWarning;
++    alert.messageText = @"Couldn’t Install the Update";
++    alert.informativeText = text;
++    [alert runModal];
++}
++
++- (void)skipVersion:(id)sender
++{
++    [self close];
++}
++
++- (void)cancelOperation:(id)sender
++{
++    [self close];
++}
++
++- (void)close
++{
++    BOOL owned = active == self;
++    if (owned) active = nil;
++    [timer invalidate];
++    timer = nil;
++    [task cancel];
++    [task release];
++    task = nil;
++    // The helper needs the work folder after Install and Relaunch; it removes it itself.
++    if (work && !relaunching) [[NSFileManager defaultManager] removeItemAtPath:work error:NULL];
++    [super close];
++    if (owned) [self autorelease];
 +}
 +
 ++ (void)checkForUpdates:(id)sender
 +{
-+    for (WineLauncherUpdate *panel in NSApp.windows)
-+        if ([panel isKindOfClass:self] && panel->task)
-+        {
-+            [panel makeKeyAndOrderFront:nil];
-+            return;
-+        }
-+
-+    WineLauncherUpdate *panel = [[[self alloc] init] autorelease];
-+    [panel center];
-+    [panel makeKeyAndOrderFront:nil];
-+    [panel startCheck];
++    if (active)
++    {
++        [active makeKeyAndOrderFront:nil];
++        return;
++    }
++    active = [[self alloc] init];
++    [active center];
++    [active makeKeyAndOrderFront:nil];
++    [active startCheck];
 +}
 +
 +@end
@@ -197,7 +579,7 @@ credentials, automatic downloads or changes to the running app or bottle.
  /* The launcher owns this window. It has no Windows counterpart. */
  @interface WineLauncherSettings : NSWindow <NSComboBoxDelegate>
  {
-@@ -221,7 +404,8 @@
+@@ -221,7 +780,8 @@
  {
      if (![self configPath]) return NO;
      NSMenu *menu = NSApp.mainMenu.itemArray.firstObject.submenu;
@@ -207,7 +589,7 @@ credentials, automatic downloads or changes to the running app or bottle.
  }
  
  + (void)addToMenu:(NSMenu *)menu
-@@ -230,6 +414,8 @@
+@@ -230,6 +790,8 @@
      NSMenuItem *item;
  
      if (!config) return;
@@ -216,7 +598,7 @@ credentials, automatic downloads or changes to the running app or bottle.
      item = [menu addItemWithTitle:@"Settings…" action:@selector(showSettings:) keyEquivalent:@","];
      item.target = self;
      item.representedObject = [[NSString stringWithUTF8String:config] stringByResolvingSymlinksInPath];
-@@ -849,12 +1035,8 @@
+@@ -857,12 +1419,8 @@
              // CrossOver Hack 10912: Mac Edit menu
              [self changeEditMenuKeyEquivalentsForWindow:[NSApp keyWindow]];
  

@@ -59,6 +59,8 @@ export WINE_MAC_APP_BUNDLE="$ICON_APP"
 # so winemac also checks the program name. Wine's own version isn't the app's.
 export WINE_MAC_LAUNCHER_CONFIG="$OG_CONFIG"
 export WINE_MAC_LAUNCHER_VERSION="$APP_VERSION"
+# Check for Updates… installs over this app and opens it again (patches/028).
+export WINE_MAC_UPDATE_APP="$OG_APP_INSTALL"
 # On launcher exit, stop only this Wine prefix (029). RestoreAfter and
 # QuitWithLauncher are per-executable Mac Driver settings in config.sh.
 export WINE_MAC_QUIT_SERVER="$OG_ENGINE/bin/wineserver"

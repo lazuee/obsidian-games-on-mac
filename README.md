@@ -109,9 +109,10 @@ With the launcher in front, choose **Obsidian Games → Check for Updates…**. 
 the Mac app against the latest public GitHub release, not the Windows launcher or game.
 It only checks when you ask. **Version History** opens the project’s releases in your browser.
 
-If an update is available, choose **View Update on GitHub** to download the ZIP. Quit
-the game and launcher, then [replace the app in Applications](#install-a-release).
-You don’t need to uninstall the game first.
+If an update is available, its release notes appear. Choose **Install Update** to download
+it. When extraction finishes, close the game and choose **Install and Relaunch**: the app in
+Applications is replaced and opened again. It syncs the bottle, then opens the launcher. Your game and settings stay. You
+don’t need to uninstall the game first.
 
 #### Update or repair an installation
 

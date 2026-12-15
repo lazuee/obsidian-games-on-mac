@@ -167,6 +167,7 @@ echo "launch $WINE_MAC_APP_BUNDLE $PWD $1"
 echo "settings $WINE_MAC_LAUNCHER_CONFIG ${WINE_MAC_CUSTOM_MTLD3D:-0} $WINEMSYNC $WINEDEBUG"
 echo "writer $WINE_MAC_MTLD3D_WRITER"
 echo "app version $WINE_MAC_LAUNCHER_VERSION"
+echo "update app $WINE_MAC_UPDATE_APP"
 echo "quit $WINE_MAC_FORCE_QUIT $WINE_MAC_QUIT_SERVER"
 STUB
 chmod 755 "$engine/bin/"* "$engine/lib/wine/x86_64-unix/wine"
@@ -476,6 +477,7 @@ grep -Fxq "writer $WINE_MAC_MTLD3D_WRITER" "$OG_WINE_LOG"
 
 # Only the launcher gets Check for Updates… and Settings…
 grep -Fxq "app version $APP_VERSION" "$OG_WINE_LOG"
+grep -Fxq "update app $OG_APP_INSTALL" "$OG_WINE_LOG"
 xcrun clang -arch x86_64 -framework AppKit -Wl,-rpath,"$OG_PREBUILT/ntdll" -Wl,-rpath,"$OG_PREBUILT/win32u" \
   "$HERE/test-launcher-settings.m" "$HERE/test-launcher-updates.m" -o "$T/$LAUNCHER_NAME"
 cat >"$OG_CONFIG" <<'CONF'
