@@ -1150,8 +1150,13 @@ struct ObsidianGamesApp: App {
         // engine of this app. No answer from the script (patches == nil) must not keep the
         // launcher from starting.
         if Bottle.installed {
-            let status = Bottle.status()
-            let plan = AppSync.plan(status)
+            var status = Bottle.status()
+            var plan = AppSync.plan(status)
+            // A new app from Check for Updates… syncs the bottle first, then opens the launcher.
+            if UpdateSync.requested && status.patches != "engine" && !plan.isEmpty && UpdateSync.run() {
+                status = Bottle.status()
+                plan = AppSync.plan(status)
+            }
             if status.patches == nil || (status.patches == "ok" && plan.isEmpty) { Bottle.launchLauncher() }
         }
     }
