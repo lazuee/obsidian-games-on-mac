@@ -83,4 +83,4 @@ This is non-negotiable.
 
 - Don't delete or overwrite a user's bottle, game files, or settings.
 - Never commit secrets or local config.
-- Use `gh --repo lazuee-dev/rosorigin-on-mac` for GitHub operations.
+- Use `gh --repo lazuee/obsidian-games-on-mac` for GitHub operations.
