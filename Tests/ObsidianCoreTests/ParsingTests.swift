@@ -1,0 +1,77 @@
+import Foundation
+import Testing
+@testable import ObsidianCore
+
+// Parsers only: nothing here reads the real bottle, home or Application Support.
+
+@Test func settingsFollowTheLauncherRules() throws {
+    let values = try Settings.parse("""
+        # comment
+        MAX_FPS=30
+        export GAME_HDR="1"   # trailing comment
+        WINEDEBUG='+seh'
+        UNKNOWN=1
+        MAX_FPS=144
+          RUST_LOG=
+        """)
+    #expect(values == ["MAX_FPS": "144", "GAME_HDR": "1", "WINEDEBUG": "+seh", "RUST_LOG": ""])
+}
+
+@Test func settingsIgnoreMalformedLines() throws {
+    #expect(try Settings.parse("MAX_FPS=60 extra\nWINEMSYNC = 1\n").isEmpty)
+}
+
+@Test func registryReadsSectionsAndReportsMissingSettings() {
+    let reg = Registry(contents: Data(#"""
+        WINE REGISTRY Version 2
+
+        [Software\\Obsidian Games\\Games\\ros-origin] 1734000000
+        "Version"="1.2.3"
+
+        [Software\\Wine\\Mac Driver] 1734000000
+        "AllowSetGamma"="n"
+        """#.utf8))
+    #expect(reg.version == "1.2.3")
+    let missing = reg.missing
+    #expect(!missing.contains { $0.hasPrefix("display gamma:") })
+    #expect(missing.contains { $0.hasPrefix("launcher width:") })
+    // The pointer grab is applied but never reported as missing.
+    #expect(!missing.contains { $0.hasPrefix("pointer grab:") })
+}
+
+@Test func registryWithEverySettingHasNothingMissing() {
+    var text = ""
+    for setting in Registry.settings {
+        let section = setting.section.replacingOccurrences(of: "\\", with: "\\\\")
+        text += "[\(section)] 1\n\"\(setting.name)\"=\"\(setting.value)\"\n\n"
+    }
+    #expect(Registry(contents: Data(text.utf8)).missing.isEmpty)
+}
+
+@Test func redactionHidesTheAccount() {
+    let text = Redaction.apply("""
+        /Users/alex/Library/Logs and C:\\users\\Alex\\AppData and Z:\\\\Users\\\\alex\\\\x
+        Could not write /Users/alex. See C:\\users\\alex.
+        """, home: "/Users/alex", names: ["alex"])
+    #expect(text == """
+        ~/Library/Logs and C:\\users\\<user>\\AppData and Z:\\\\Users\\\\<user>\\\\x
+        Could not write ~. See C:\\users\\<user>.
+        """)
+}
+
+@Test func redactionLeavesOtherFoldersWhole() {
+    let text = "/Users/alexander/x /Users/alex.old/y C:\\users\\alex-2\\z /Users/alex_b"
+    #expect(Redaction.apply(text, home: "/Users/alex", names: ["alex"]) == text)
+}
+
+@Test func logExplainerNamesKnownProblemsOnce() {
+    let findings = LogExplainer.findings(in: """
+        err:module:import_dll Library MSVCP140.dll (which is needed by L"C:\\\\game.exe") not found
+        err:module:import_dll Library MSVCP140.dll (which is needed by L"C:\\\\other.exe") not found
+        err:mscoree:CLRMetaHost_GetVersionFromFile Wine Mono is not installed
+        fixme:powershell:wmain stub
+        wine: Unhandled page fault on read access to 0000000000000000
+        """)
+    #expect(findings == [.missingDLL("msvcp140.dll"), .needsWineMono, .usesPowerShell,
+                         .crashed("Unhandled page fault on read access to 0000000000000000")])
+}

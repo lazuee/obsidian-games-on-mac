@@ -1,0 +1,172 @@
+import Foundation
+import Security
+
+struct AppBundles {
+    static let bottle = AppBundles(path: Paths.bottle, id: "dev.lazuee.ObsidianGames.bottle", name: BundleInfo.appName,
+                                   icon: "obsidian-games", loader: nil)
+    static let game = AppBundles(path: Paths.gameApp, id: "dev.lazuee.ROSOrigin", name: "ROS: Origin",
+                                 icon: "ros", loader: "ros64.exe")
+    static let guardApp = AppBundles(path: Paths.guardApp, id: "dev.lazuee.ObsidianGames.AlphaGuard",
+                                     name: "AlphaGuard", icon: "agc", loader: "agc.exe")
+    static let launcher = AppBundles(path: Paths.launcher, id: "dev.lazuee.ObsidianGames.launcher",
+                                     name: BundleInfo.appName, icon: "obsidian-games", loader: "obs_launcher.exe")
+    static let apps = [game, guardApp, launcher]
+
+    static var ownsLegacyLauncher: Bool {
+        let old = Paths.legacyLauncher
+        return !old.isLink && old.appending(path: "Contents/MacOS/obs_launcher.exe").executable &&
+            NSDictionary(contentsOf: old.appending(path: "Contents/Info.plist"))?["CFBundleIdentifier"] as? String == launcher.id
+    }
+
+    let path: URL
+    let id, name, icon: String
+    let loader: String?
+
+    // Signing embeds a different signature in every copy of run. Compare
+    // the source build ID in the sealed plist and verify the signed bundle.
+    private static let toolHash = try? Files.sha256(Paths.tool)
+
+    private static func signed(_ url: URL) -> Bool {
+        var code: SecStaticCode?
+        let flags = SecCSFlags()
+        guard SecStaticCodeCreateWithPath(url as CFURL, flags, &code) == errSecSuccess, let code else { return false }
+        return SecStaticCodeCheckValidity(code, flags, nil) == errSecSuccess
+    }
+
+    private var metadata: [String: Any] {
+        var result: [String: Any] = [
+            "CFBundleName": name, "CFBundleDisplayName": name, "CFBundleIdentifier": id,
+            "CFBundleExecutable": loader == nil ? "bottle" : "run",
+            "CFBundlePackageType": "APPL", "CFBundleInfoDictionaryVersion": "6.0",
+            "CFBundleShortVersionString": Paths.version, "CFBundleVersion": Paths.buildNumber,
+            "CFBundleDevelopmentRegion": "en", "LSMinimumSystemVersion": BundleInfo.minimumSystem,
+            "CFBundleIconFile": icon, "CFBundleIconName": icon, "LSArchitecturePriority": ["arm64"],
+        ]
+        if loader == nil {
+            result["LSUIElement"] = true
+        } else {
+            result["OGHelperSHA256"] = Self.toolHash
+            result["NSHighResolutionCapable"] = true
+            result["NSHumanReadableCopyright"] = BundleInfo.copyright
+            result["LSApplicationCategoryType"] = "public.app-category.utilities"
+        }
+        if id == Self.game.id {
+            result["LSApplicationCategoryType"] = "public.app-category.action-games"
+            result["LSSupportsGameMode"] = true
+            result["NSMicrophoneUsageDescription"] = BundleInfo.microphoneUsage
+        }
+        return result
+    }
+
+    private var assetFolder: URL {
+        icon == "obsidian-games" ? Paths.source : Paths.source.appending(path: icon)
+    }
+
+    private var resources: URL {
+        loader == nil ? Paths.resources : path.appending(path: "Contents/Resources")
+    }
+
+    private func drift() -> [String] {
+        let plist = path.appending(path: "Contents/Info.plist")
+        let label = plist.relative(to: Paths.support)
+        guard let have = NSDictionary(contentsOf: plist) as? [String: Any] else { return ["Missing: \(label)"] }
+        var wanted = metadata
+        // A checkout build and a release need not have byte-identical Swift
+        // executables. Compare those copies against the bottle's installed helper.
+        let helper = Paths.checkout ? Paths.writer : Paths.tool
+        if Paths.checkout && loader != nil { wanted["OGHelperSHA256"] = try? Files.sha256(helper) }
+        let scoped = ["LSApplicationCategoryType", "LSSupportsGameMode", "NSMicrophoneUsageDescription",
+                      "NSDownloadsFolderUsageDescription", "NSDesktopFolderUsageDescription"]
+        let keys = Set(wanted.keys).union(scoped)
+        let bad = keys.filter { key in
+            guard let expected = wanted[key] as? NSObject else { return have[key] != nil }
+            guard let value = have[key] as? NSObject else { return true }
+            return CFGetTypeID(expected) != CFGetTypeID(value) || !expected.isEqual(value)
+        }.sorted()
+        var issues = bad.isEmpty ? [] : ["App metadata: \(label) \(bad.joined(separator: ", "))"]
+        let macOS = path.appending(path: "Contents/MacOS")
+        let tool = macOS.appending(path: loader == nil ? "bottle" : "run")
+        if loader == nil, !Files.matches(helper, tool, mode: 0o755) {
+            issues.append(tool.relative(to: Paths.support))
+        }
+        if let loader {
+            if !tool.executable || (!Files.matches(helper, tool, mode: 0o755) && !Self.signed(path)) {
+                issues.append(tool.relative(to: Paths.resources))
+            }
+            var have = stat(), want = stat()
+            if stat(macOS.appending(path: loader).path, &have) != 0 || stat(Paths.loader.path, &want) != 0 ||
+                have.st_ino != want.st_ino || have.st_dev != want.st_dev { issues.append("\(name): Wine loader") }
+            for (link, target) in links(at: path) where link.resolvingSymlinksInPath().path != target.resolvingSymlinksInPath().path {
+                issues.append(link.relative(to: Paths.resources))
+            }
+        }
+        for file in ["Assets.car", "\(icon).icns"] {
+            let src = assetFolder.appending(path: file), dest = resources.appending(path: file)
+            if src.exists && !Files.fm.contentsEqual(atPath: src.path, andPath: dest.path) {
+                issues.append(dest.relative(to: Paths.resources))
+            }
+        }
+        return issues
+    }
+
+    static var missing: [String] { ([bottle] + apps).flatMap { $0.drift() } }
+
+    private func links(at app: URL) -> [(URL, URL)] {
+        [(app.appending(path: "Contents/Resources/prefix"), Paths.prefix),
+         (app.appending(path: "Contents/Resources/wine"), Paths.engine),
+         (app.appending(path: "Contents/MacOS/ntdll.so"), Paths.loader.parent.appending(path: "ntdll.so"))]
+    }
+
+    private func write(to dest: URL) throws {
+        let contents = dest.appending(path: "Contents")
+        let assets = loader == nil ? Paths.resources : contents.appending(path: "Resources")
+        try assets.makeDirectory()
+        let tool = contents.appending(path: loader == nil ? "MacOS/bottle" : "MacOS/run")
+        try Files.copy(Paths.tool, to: tool, mode: 0o755)
+        let data = try PropertyListSerialization.data(fromPropertyList: metadata, format: .xml, options: 0)
+        try data.write(to: contents.appending(path: "Info.plist"), options: .atomic)
+        let source = assetFolder.appending(path: "\(icon).icns").exists ? assetFolder : resources
+        for name in ["Assets.car", "\(icon).icns"] {
+            let file = source.appending(path: name)
+            if file.exists && file.path != assets.appending(path: name).path {
+                try Files.copy(file, to: assets.appending(path: name))
+            }
+        }
+    }
+
+    static func writeBottle() throws {
+        try bottle.write(to: Paths.bottle)
+        try Files.fm.setAttributes([.modificationDate: Date()], ofItemAtPath: Paths.bottle.path)
+    }
+
+    // Patch 002 starts each process through a named hard link to this engine's
+    // loader. Rebuild signed apps as units rather than editing their icons in place.
+    static func install() throws {
+        try writeBottle()
+        guard Paths.loader.executable else { throw Failure("The Wine loader is missing.") }
+        for app in apps {
+            guard let loader = app.loader else { continue }
+            try Files.stage(app.path) { stage in
+                try app.checkOwner()
+                try Paths.checkReplacement(of: app.path)
+                try app.write(to: stage)
+                try Files.write("APPL????", to: stage.appending(path: "Contents/PkgInfo"))
+                for (link, target) in app.links(at: stage) {
+                    try Files.fm.createSymbolicLink(at: link, withDestinationURL: target)
+                }
+                let executable = stage.appending(path: "Contents/MacOS/\(loader)")
+                guard link(Paths.loader.path, executable.path) == 0 else { throw Failure("Could not link \(loader).") }
+                // The stock CrossOver loader is unsigned. Signing nested code
+                // would change the hard-linked engine and break its pinned hash.
+                if signed(Paths.loader) {
+                    try ProcessRunner.run("/usr/bin/codesign", ["--force", "--sign", "-", stage.path], log: Paths.log)
+                }
+            }
+        }
+        let old = Paths.legacyLauncher
+        if Paths.launcher.path == Paths.defaultLauncher.path, ownsLegacyLauncher {
+            try Paths.checkReplacement(of: old)
+            try Files.fm.removeItem(at: old)
+        }
+    }
+}

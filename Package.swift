@@ -1,0 +1,26 @@
+// swift-tools-version: 6.2
+import PackageDescription
+
+// This manifest is the whole build. `swift run ogbuild app` compiles the
+// ObsidianGames and ogctl products and assembles them into the app bundle.
+let package = Package(
+    name: "ObsidianGames",
+    platforms: [.macOS(.v26)],
+    products: [
+        // The product names are the executable names inside the bundle.
+        .executable(name: "ObsidianGames", targets: ["ObsidianGames"]),
+        .executable(name: "ogctl", targets: ["OGCtl"]),
+        .executable(name: "ogbuild", targets: ["OGBuild"]),
+    ],
+    targets: [
+        // A release build is the shipped app: it must never look for a checkout.
+        // Run ogctl and ogbuild from the checkout as debug builds (`swift run`).
+        .target(name: "ObsidianCore",
+                swiftSettings: [.define("OG_DISTRIBUTION", .when(configuration: .release))]),
+        // ogbuild compiles the icons with actool; they are not SwiftPM resources.
+        .executableTarget(name: "ObsidianGames", dependencies: ["ObsidianCore"], exclude: ["Resources"]),
+        .executableTarget(name: "OGCtl", dependencies: ["ObsidianCore"]),
+        .executableTarget(name: "OGBuild", dependencies: ["ObsidianCore"]),
+        .testTarget(name: "ObsidianCoreTests", dependencies: ["ObsidianCore"]),
+    ]
+)

@@ -1,0 +1,116 @@
+import Foundation
+
+package enum Setup {
+    private static let stem = "rosorigin-full-setup"
+    private static func isSetup(_ name: String) -> Bool {
+        name.lowercased().hasPrefix(stem) && name.lowercased().hasSuffix(".exe")
+    }
+
+    package static func findDownload() -> URL? {
+        let directory = Paths.path("OG_USER_DOWNLOADS", Paths.home.appending(path: "Downloads"))
+        let urls = try? Files.fm.contentsOfDirectory(at: directory.resolvingSymlinksInPath(),
+                                                    includingPropertiesForKeys: [.contentModificationDateKey])
+        func modified(_ file: URL) -> Date {
+            (try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+        }
+        return urls?.filter {
+            let name = $0.lastPathComponent.lowercased()
+            return (isSetup(name) || (name.hasPrefix("ros_origin_") && name.hasSuffix(".zip"))) &&
+                $0.regularFileTarget != nil
+        }.max { modified($0) < modified($1) }
+    }
+
+    package static func checkSize(_ zip: URL) throws {
+        guard let file = zip.regularFileTarget else { throw Failure("Not the installer: the zip cannot be read.") }
+        guard file.size > 9_000_000_000 else {
+            let gb = String(format: "%.1f", Double(file.size) / 1e9)
+            throw Failure("Not the full installer: this zip is \(gb) GB. Download the one with the full client (over 9 GB).")
+        }
+    }
+
+    package static func listing(_ zip: URL) throws -> String {
+        try ProcessRunner.capture("/usr/bin/unzip", ["-Z1", zip.path])
+    }
+
+    private static func checkParts(_ exe: String, names: [String]) throws {
+        let prefix = String(exe.dropLast(4)) + "-"
+        let numbers = names.compactMap { name -> Int? in
+            guard name.hasPrefix(prefix), name.hasSuffix(".bin") else { return nil }
+            let digits = name.dropFirst(prefix.count).dropLast(4)
+            guard let number = Int(digits), number > 0, String(number) == digits else { return nil }
+            return number
+        }
+        guard !numbers.isEmpty else {
+            throw Failure("Not the installer: its .bin files are missing. Choose the zip or its whole folder.")
+        }
+        for (index, number) in Set(numbers).sorted().enumerated() where index + 1 != number {
+            throw Failure("Not the installer: \(prefix)\(index + 1).bin is missing. Extract the zip again.")
+        }
+    }
+
+    private static func executable(in source: URL, extracted: Bool = false) throws -> URL {
+        // A user can link a local installer. An archive must supply its own
+        // executable and spans, not links to files outside the extraction.
+        func usable(_ file: URL) -> Bool { extracted ? file.regularFile : file.regularFileTarget != nil }
+        let exe: URL
+        if source.isDirectory {
+            guard let items = Files.fm.enumerator(at: source.resolvingSymlinksInPath(),
+                                                 includingPropertiesForKeys: [.isRegularFileKey]) else {
+                throw Failure("Not the installer: the folder cannot be read.")
+            }
+            var found: URL?
+            for case let item as URL in items {
+                if !extracted && items.level >= 3 { items.skipDescendants() }
+                if isSetup(item.lastPathComponent), usable(item) { found = item; break }
+            }
+            guard let found else { throw Failure("No ROSOrigin-Full-Setup….exe in \(source.path). Download the installer zip from https://dl.rosorigin.com/mediafire") }
+            exe = found
+        } else {
+            guard isSetup(source.lastPathComponent), usable(source) else {
+                throw Failure("Choose the downloaded zip or ROSOrigin-Full-Setup….exe.")
+            }
+            exe = source
+        }
+        let siblings = try Files.fm.contentsOfDirectory(at: exe.parent.resolvingSymlinksInPath(),
+                                                       includingPropertiesForKeys: [.isRegularFileKey])
+        try checkParts(exe.lastPathComponent, names: siblings.filter(usable).map(\.lastPathComponent))
+        return exe
+    }
+
+    package static func problem(_ file: URL) -> String {
+        do {
+            if file.pathExtension.lowercased() == "zip" {
+                try checkSize(file)
+                let list = try listing(file).split(whereSeparator: \.isNewline).map(String.init)
+                guard let path = list.first(where: { isSetup(($0 as NSString).lastPathComponent) }) else {
+                    throw Failure("Not the installer: there is no setup .exe in it.")
+                }
+                let folder = (path as NSString).deletingLastPathComponent
+                let siblings = list.filter { ($0 as NSString).deletingLastPathComponent == folder }
+                try checkParts((path as NSString).lastPathComponent, names: siblings.map { ($0 as NSString).lastPathComponent })
+            } else {
+                let setup = try executable(in: file)
+                let bytes = try Data(contentsOf: setup, options: .mappedIfSafe)
+                guard bytes.range(of: Data("OBSIDIAN SOFTWARE DEVELOPMENT".utf8)) != nil else {
+                    throw Failure("Not the installer: it is not made by Obsidian Games.")
+                }
+            }
+            return ""
+        } catch { return error.localizedDescription }
+    }
+
+    static func withInstaller(_ file: URL, report: Reporter, run: (URL) throws -> Void) throws {
+        guard file.exists else { throw Failure("\(file.path) is not there.") }
+        if !file.isDirectory && file.pathExtension.lowercased() == "zip" {
+            try checkSize(file)
+            report.step("Extracting \(file.lastPathComponent)")
+            let scratch = Paths.path("OG_GAME_SETUP", Paths.build.appending(path: "game-setup"))
+            try Files.temporary(beside: scratch) { dir in
+                try ProcessRunner.run("/usr/bin/ditto", ["-x", "-k", file.path, dir.path], log: Paths.log)
+                try run(executable(in: dir, extracted: true))
+            }
+        } else {
+            try run(executable(in: file))
+        }
+    }
+}

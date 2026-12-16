@@ -1,0 +1,156 @@
+import Foundation
+
+struct Downloader {
+    let engine: EngineDescriptor
+    let report: Reporter
+
+    func fetch() throws -> URL {
+        let folder = Paths.downloads
+        let archive = folder.appending(path: engine.url.lastPathComponent)
+        let partial = archive.appendingPathExtension("part")
+        return try Files.locked(folder.appending(path: ".engine.lock"), "Another engine download is running.") {
+            if archive.regularFile, try Files.sha256(archive) == engine.sha256 {
+                report.step("Using the verified Wine download")
+                return archive
+            }
+            report.step("Downloading the Wine engine")
+            var reason = "Check your internet connection and try again."
+            for (url, tries) in [(engine.url, 4), (engine.alternate, 2)] {
+                for attempt in 1...tries {
+                    if partial.isLink || (partial.exists && (!validStart(partial) || partial.size > engine.bytes)) {
+                        try Files.removeFile(partial)
+                    }
+                    if partial.size < engine.bytes {
+                        var request = URLRequest(url: url)
+                        request.setValue("application/octet-stream", forHTTPHeaderField: "Accept")
+                        request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+                        if partial.size > 0 { request.setValue("bytes=\(partial.size)-", forHTTPHeaderField: "Range") }
+                        report.log("\(url) attempt \(attempt), offset \(partial.size)")
+                        do {
+                            try Transfer(partial, total: engine.bytes, engine: engine, report: report).receive(request)
+                        } catch {
+                            reason = error.localizedDescription
+                            report.log("Download failed: \(reason) (\(partial.size) bytes)")
+                            if (error as NSError).code == NSFileWriteOutOfSpaceError {
+                                throw Failure("Not enough disk space for the Wine engine download.")
+                            }
+                        }
+                    }
+                    if partial.size == engine.bytes {
+                        let digest = try Files.sha256(partial)
+                        if digest == engine.sha256 {
+                            guard rename(partial.path, archive.path) == 0 else { throw Failure("Could not save \(archive.path).") }
+                            report.log("Verified \(archive.path): SHA-256 \(digest)")
+                            return archive
+                        }
+                        reason = "The checksum did not match (SHA-256 \(digest))."
+                        report.log(reason)
+                        try Files.removeFile(partial)
+                        break
+                    }
+                    if partial.size > 0 && !validStart(partial) {
+                        reason = "The server returned a different file. Check for a Wi-Fi sign-in page or proxy."
+                        try Files.removeFile(partial)
+                        break
+                    }
+                    if attempt < tries { Thread.sleep(forTimeInterval: 2) }
+                }
+            }
+            throw Failure("Wine download failed. \(reason) Retry to resume, or download \(engine.url) into \(folder.path).")
+        }
+    }
+
+    private func validStart(_ file: URL) -> Bool {
+        guard let input = try? FileHandle(forReadingFrom: file) else { return false }
+        defer { try? input.close() }
+        return (try? input.read(upToCount: 6)) == Data([0xfd, 0x37, 0x7a, 0x58, 0x5a, 0])
+    }
+}
+
+// A serial delegate writes into the existing .part cache, even across a change
+// of GitHub URL. Only the installer worker waits for completion, never the UI.
+private final class Transfer: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+    private let file: URL
+    private let total: Int64
+    private let engine: EngineDescriptor
+    private let report: Reporter
+    private let completed = DispatchSemaphore(value: 0)
+    private var output: FileHandle?
+    private var received: Int64
+    private var failure: Error?
+    private var nextUpdate = Date.distantPast
+
+    init(_ file: URL, total: Int64, engine: EngineDescriptor, report: Reporter) {
+        self.file = file
+        self.total = total
+        self.engine = engine
+        self.report = report
+        received = file.size
+    }
+
+    func receive(_ request: URLRequest) throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForResource = 60 * 60
+        let session = URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
+        defer { session.finishTasksAndInvalidate() }
+        session.dataTask(with: request).resume()
+        completed.wait()
+        if let failure { throw failure }
+        if received != total { throw Failure("The transfer stopped at \(received) of \(total) bytes.") }
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
+                    completionHandler: @escaping @Sendable (URLSession.ResponseDisposition) -> Void) {
+        do {
+            guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+            // Checked on the final URL, after redirects: the checksum only guards the bytes.
+            guard let host = http.url?.host, engine.allowsDownload(from: host) else {
+                throw Failure("The download came from an unexpected server.")
+            }
+            report.log("HTTP \(http.statusCode)")
+            switch http.statusCode {
+            case 200: received = 0
+            case 206:
+                guard http.value(forHTTPHeaderField: "Content-Range")?.hasPrefix("bytes \(received)-") == true else {
+                    throw Failure("Unexpected download range.")
+                }
+            case 416:
+                try Files.removeFile(file)
+                throw Failure("The server could not resume this download.")
+            default: throw Failure("The server returned HTTP \(http.statusCode).")
+            }
+            let fd = open(file.path, O_CREAT | O_WRONLY | O_NOFOLLOW | O_CLOEXEC, 0o600)
+            guard fd >= 0 else { throw Failure("Cannot write \(file.path).") }
+            let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+            output = handle
+            try handle.truncate(atOffset: UInt64(received))
+            try handle.seek(toOffset: UInt64(received))
+            completionHandler(.allow)
+        } catch {
+            failure = error
+            completionHandler(.cancel)
+        }
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        guard failure == nil else { return }
+        do {
+            guard received + Int64(data.count) <= total else { throw Failure("The download is larger than expected.") }
+            try output?.write(contentsOf: data)
+            received += Int64(data.count)
+            if Date() >= nextUpdate || received == total {
+                report.send(.download(received, total))
+                nextUpdate = Date().addingTimeInterval(0.2)
+            }
+        } catch {
+            failure = error
+            dataTask.cancel()
+        }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        do { try output?.close() } catch { failure = error }
+        failure = failure ?? error
+        completed.signal()
+    }
+}

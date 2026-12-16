@@ -1,0 +1,63 @@
+import Foundation
+
+enum ResourceSync {
+    // Patch 028 invokes the new app's build.sh and mirrors these files before
+    // relaunching. Manual Sync should leave the same bottle as the updater.
+    static let folders = ["prebuilt", "scripts"]
+
+    private static func files(in directory: URL) throws -> [String] {
+        guard directory.isDirectory else { return [] }
+        return try Files.fm.subpathsOfDirectory(atPath: directory.path).filter {
+            let file = directory.appending(path: $0)
+            return !file.isDirectory && file.lastPathComponent != ".DS_Store"
+        }.sorted()
+    }
+
+    static func drift() -> [String] {
+        guard !Paths.checkout, Paths.source.path != Paths.resources.path else { return [] }
+        var changed: [String] = []
+        for name in folders {
+            let source = Paths.source.appending(path: name)
+            let target = Paths.resources.appending(path: name)
+            guard let want = try? files(in: source), !want.isEmpty, let have = try? files(in: target) else {
+                changed.append(name)
+                continue
+            }
+            changed += Set(have).subtracting(want).sorted().map { "\(name)/\($0)" }
+            for file in want {
+                let src = source.appending(path: file)
+                if !Files.matches(src, target.appending(path: file), mode: src.permissions ?? 0o644) {
+                    changed.append("\(name)/\(file)")
+                }
+            }
+        }
+        return changed
+    }
+
+    static func apply() throws {
+        guard !Paths.checkout, Paths.source.path != Paths.resources.path else { return }
+        for name in folders {
+            let source = Paths.source.appending(path: name)
+            let target = Paths.resources.appending(path: name)
+            let names = try files(in: source)
+            guard !names.isEmpty else { throw Failure("Missing app resources: \(source.path)") }
+            try Files.stage(target) { stage in
+                try Paths.checkReplacement(of: target)
+                for file in names {
+                    let src = source.appending(path: file)
+                    try Files.copy(src, to: stage.appending(path: file), mode: src.permissions ?? 0o644)
+                }
+            }
+        }
+    }
+
+    static func copyScripts(_ files: [URL]) throws {
+        let dir = Paths.resources.appending(path: "scripts")
+        guard !files.isEmpty else { return }
+        try Files.stage(dir, cloning: dir) { stage in
+            for file in files {
+                try Files.copy(file, to: stage.appending(path: file.lastPathComponent), mode: file.permissions ?? 0o644)
+            }
+        }
+    }
+}

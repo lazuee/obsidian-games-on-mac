@@ -1,0 +1,149 @@
+import Foundation
+import ObsidianCore
+
+/// Compiles the package's executables with SwiftPM and assembles the app
+/// bundle, then checks the result before it replaces the build or the install.
+struct AppBuilder {
+    static let name = BundleInfo.appName
+    static let identifier = "dev.lazuee.ObsidianGamesInstaller"
+    static let app = Paths.build.appending(path: "\(name).app")
+    private static let executables = ["ObsidianGames", "ogctl"]
+
+    private var tools = Tools()
+
+    // actool ships only with Xcode, not with the Command Line Tools.
+    init() { tools.selectXcode() }
+
+    func build(install: Bool) throws {
+        let app = Self.app
+        try Files.locked(URL(filePath: app.path + ".lock"), "Another app build is running.") {
+            try Prebuilt.locked { try Prebuilt.verify() }
+            let bin = try compile()
+            try replace(app) { try assemble($0, from: bin) }
+            if install {
+                let target = Paths.installedApp
+                guard target.standardizedFileURL != app.standardizedFileURL else { throw Failure("Duplicate build and install paths.") }
+                try replace(target, cloning: app) { _ in }
+                print("==> installed to \(target.path)")
+            } else { print("==> done: \(app.path)") }
+        }
+    }
+
+    /// A scratch path of its own keeps the release build apart from the
+    /// debug build that `swift run ogbuild` itself is running from.
+    private func compile() throws -> URL {
+        print("==> building the app with SwiftPM")
+        try Paths.build.makeDirectory()
+        let options = ["build", "--configuration", "release", "--arch", "arm64",
+                       "--package-path", Paths.source.path, "--scratch-path", Paths.build.appending(path: "swiftpm").path]
+        for product in Self.executables {
+            try tools.run("/usr/bin/xcrun", ["swift"] + options + ["--product", product],
+                          log: Paths.build.appending(path: "swift-build.log"))
+        }
+        return URL(filePath: try tools.output("/usr/bin/xcrun", ["swift"] + options + ["--show-bin-path"]))
+    }
+
+    private func assemble(_ app: URL, from bin: URL) throws {
+        print("==> assembling \(app.lastPathComponent)")
+        let contents = app.appending(path: "Contents")
+        let macOS = contents.appending(path: "MacOS"), resources = contents.appending(path: "Resources")
+        for tool in Self.executables {
+            try Files.copy(bin.appending(path: tool), to: macOS.appending(path: tool), mode: 0o755)
+        }
+        try Self.plist().write(to: contents.appending(path: "Info.plist"))
+        try Files.write("APPL????", to: contents.appending(path: "PkgInfo"))
+        // The app's own icon sits in Resources; the generated game and
+        // AlphaGuard apps take theirs from a folder named for the icon.
+        try compileIcon("obsidian-games", into: resources)
+        for icon in ["ros", "agc"] { try compileIcon(icon, into: resources.appending(path: icon)) }
+        try Prebuilt.locked {
+            try Prebuilt.verify()
+            try copyPrebuilt(into: resources.appending(path: "prebuilt"))
+        }
+        // Existing winemac updaters run this path with /bin/bash (patch 028).
+        try Files.copy(Paths.source.appending(path: "scripts/bundle-command.sh"),
+                       to: resources.appending(path: "scripts/build.sh"), mode: 0o755)
+        // Extended attributes such as Finder info make codesign refuse the bundle.
+        try tools.run("/usr/bin/xattr", ["-cr", app.path])
+        try sign(app)
+    }
+
+    private func compileIcon(_ name: String, into folder: URL) throws {
+        try folder.makeDirectory()
+        let source = Paths.source.appending(path: "Sources/ObsidianGames/Resources/\(name).icon")
+        try tools.run("/usr/bin/xcrun", [
+            "actool", source.path, "--compile", folder.path, "--platform", "macosx",
+            "--minimum-deployment-target", BundleInfo.minimumSystem, "--app-icon", name,
+            "--output-partial-info-plist", Paths.build.appending(path: "\(name)-icon.plist").path,
+        ], log: Paths.build.appending(path: "actool.log"))
+        for file in ["Assets.car", "\(name).icns"] where !folder.appending(path: file).regularFile {
+            throw Failure("actool did not produce \(file) for \(name).")
+        }
+    }
+
+    /// Only published components: a staged or backed-up copy, or a folder
+    /// without VERSION, is not part of the engine.
+    private func copyPrebuilt(into target: URL) throws {
+        let root = Paths.prebuilt
+        for name in try Files.fm.contentsOfDirectory(atPath: root.path).sorted() {
+            let folder = root.appending(path: name)
+            guard !name.contains(".stage."), !name.hasSuffix(".og-previous"), folder.isDirectory,
+                  folder.appending(path: "VERSION").regularFile else { continue }
+            try target.makeDirectory()
+            try tools.run("/usr/bin/ditto", [folder.path, target.appending(path: name).path])
+        }
+        try tools.run("/usr/bin/find", [target.path, "-name", ".DS_Store", "-delete"])
+    }
+
+    /// Ad hoc unless OG_SIGN_IDENTITY names a certificate in the keychain.
+    /// Inside out: the bundle's seal covers the already signed helper.
+    private func sign(_ app: URL) throws {
+        let identity = Paths.env["OG_SIGN_IDENTITY"].flatMap { $0.isEmpty ? nil : $0 } ?? "-"
+        for target in [app.appending(path: "Contents/MacOS/ogctl"), app] {
+            try tools.run("/usr/bin/codesign", ["--force", "--sign", identity, "--timestamp=none", target.path])
+        }
+    }
+
+    /// The app's Info.plist. BundleInfo also feeds the bundles the app
+    /// generates, so they cannot disagree.
+    static func plist() throws -> Data {
+        try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+    }
+
+    private static var info: [String: Any] {
+        [
+            "CFBundleExecutable": "ObsidianGames", "CFBundleIdentifier": identifier,
+            "CFBundleName": name, "CFBundleDisplayName": name, "CFBundlePackageType": "APPL",
+            "CFBundleInfoDictionaryVersion": "6.0", "CFBundleDevelopmentRegion": "en",
+            "CFBundleShortVersionString": Paths.version, "CFBundleVersion": Paths.buildNumber,
+            "CFBundleSupportedPlatforms": ["MacOSX"],
+            "CFBundleIconFile": "obsidian-games", "CFBundleIconName": "obsidian-games",
+            "LSArchitecturePriority": ["arm64"], "LSMinimumSystemVersion": BundleInfo.minimumSystem,
+            "LSApplicationCategoryType": "public.app-category.utilities",
+            "NSHighResolutionCapable": true, "NSDownloadsFolderUsageDescription": BundleInfo.downloadsUsage,
+            "NSDesktopFolderUsageDescription": BundleInfo.desktopUsage,
+            "NSMicrophoneUsageDescription": BundleInfo.microphoneUsage,
+            "NSHumanReadableCopyright": BundleInfo.copyright,
+        ]
+    }
+
+    private func replace(_ destination: URL, cloning source: URL? = nil, populate: (URL) throws -> Void) throws {
+        try Files.stage(destination, cloning: source) { stage in
+            if destination.exists {
+                let plist = destination.appending(path: "Contents/Info.plist")
+                guard NSDictionary(contentsOf: plist)?["CFBundleIdentifier"] as? String == Self.identifier else {
+                    throw Failure("Cannot replace an unrecognized app at \(destination.path).")
+                }
+            }
+            try populate(stage)
+            try tools.run("/usr/bin/codesign", ["--verify", "--strict", "--deep", stage.path])
+            let bin = stage.appending(path: "Contents/MacOS")
+            for tool in Self.executables {
+                guard try tools.output("/usr/bin/lipo", ["-archs", bin.appending(path: tool).path]) == "arm64" else {
+                    throw Failure("Unexpected architecture for \(tool).")
+                }
+            }
+            try tools.run(bin.appending(path: "ogctl").path, ["verify-resources"])
+        }
+    }
+}

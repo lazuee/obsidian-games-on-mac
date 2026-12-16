@@ -1,0 +1,103 @@
+import Foundation
+
+struct Registry {
+    struct Setting {
+        let section, name, value, label: String
+        init(_ section: String, _ name: String, _ value: String, _ label: String) {
+            self.section = section
+            self.name = name
+            self.value = value
+            self.label = label
+        }
+    }
+
+    static let settings: [Setting] = {
+        let launcher = #"Software\Wine\AppDefaults\obs_launcher.exe\Mac Driver"#
+        let game = #"Software\Wine\AppDefaults\ros64.exe\Mac Driver"#
+        return [
+            // Let the display profile, not wined3d, control the gamma curve.
+            Setting(#"Software\Wine\Mac Driver"#, "AllowSetGamma", "n", "display gamma"),
+            Setting(launcher, "BorderLess", "y", "launcher title bar"),
+            Setting(launcher, "MaxWidth", "0.76", "launcher width"),
+            Setting(launcher, "MaxHeight", "0.73", "launcher height"),
+            Setting(launcher, "RestoreAfter", "ros64.exe;agc.exe", "restore launcher"),
+            // The game's version.dll loads the SDK responsible for opening its data packs.
+            Setting(#"Software\Wine\AppDefaults\ros64.exe\DllOverrides"#, "version", "native,builtin", "game version.dll"),
+            Setting(game, "QuitWithLauncher", "y", "close game with launcher"),
+            Setting(game, "AllowResize", "y", "window resizing"),
+            Setting(game, "NativeFullscreen", "y", "full screen"),
+            Setting(game, "KeepFirstWindowPosition", "y", "window position"),
+            Setting(game, "PhysicalKeyboard", "y", "keyboard"),
+            Setting(game, "RawMouseGameControllerScale", "1.5", "mouse scale"),
+            Setting(game, "RawMouseWhenCursorHidden", "y", "hidden cursor"),
+            Setting(game, "ThreadCpuStats", "n", "button polling"),
+            Setting(#"Software\Wine\AppDefaults\ros64.exe\X11 Driver"#, "GrabPointer", "n", "pointer grab"),
+        ]
+    }()
+
+    private var sections: [String: [String: String]] = [:]
+    private var icons: [String] = []
+    private let game = #"Software\Obsidian Games\Games\ros-origin"#
+    var version: String? { sections[game]?["Version"] }
+    var gameFolder: URL? { sections[game]?["InstallPath"].flatMap(macPath) }
+
+    init() {
+        self.init(contents: (try? Data(contentsOf: Paths.prefix.appending(path: "user.reg"))) ?? Data())
+    }
+
+    init(contents data: Data) {
+        var section = ""
+        for line in String(decoding: data, as: UTF8.self).split(whereSeparator: \.isNewline) {
+            if line.first == "[", let end = line.lastIndex(of: "]") {
+                section = line[line.index(after: line.startIndex)..<end].replacingOccurrences(of: "\\\\", with: "\\")
+            } else if line.first == "\"", line.last == "\"", let split = line.range(of: "\"=\"") {
+                let key = String(line[..<split.lowerBound].dropFirst())
+                let value = line[split.upperBound...].dropLast()
+                    .replacingOccurrences(of: "\\\"", with: "").replacingOccurrences(of: "\\\\", with: "\\")
+                if key == "DisplayIcon", section.hasPrefix(#"Software\Microsoft\Windows\CurrentVersion\Uninstall\"#) {
+                    icons.append(value)
+                }
+                sections[section, default: [:]][key] = value
+            }
+        }
+    }
+
+    private func macPath(_ path: String) -> URL? {
+        let parts = path.split(separator: ":", maxSplits: 1)
+        guard parts.count == 2, parts[0].count == 1, parts[0].first?.isLetter == true else { return nil }
+        let drive = Paths.prefix.appending(path: "dosdevices/\(parts[0].lowercased()):")
+        guard drive.isDirectory, let root = drive.physicalPath else { return nil }
+        let rest = parts[1].split(separator: "\\").joined(separator: "/")
+        return URL(filePath: root).appending(path: rest)
+    }
+
+    var launcher: URL? {
+        for icon in icons {
+            let name = icon.replacingOccurrences(of: #",\s*-?[0-9]+$"#, with: "", options: .regularExpression)
+            // Keep the registered working directory even for a symlink, but
+            // don't follow a launcher name to an uninstaller.
+            if let file = macPath(name), file.lastPathComponent == "obs_launcher.exe",
+               file.regularFileTarget?.lastPathComponent == "obs_launcher.exe" { return file }
+        }
+        return nil
+    }
+
+    private var pending: [Setting] { Self.settings.filter { sections[$0.section]?[$0.name] != $0.value } }
+    var missing: [String] {
+        pending.filter { $0.name != "GrabPointer" }.map { "\($0.label): \($0.section) \($0.name)" }
+    }
+
+    func configure() throws {
+        guard !pending.isEmpty else { return }
+        defer { Wine.flush() }
+        for setting in pending {
+            try Self.set(setting.section, setting.name, setting.value, label: setting.label)
+        }
+    }
+
+    static func set(_ key: String, _ name: String, _ value: String, type: String = "REG_SZ", label: String) throws {
+        guard try Wine.run(["reg", "add", "HKCU\\\(key)", "/v", name, "/t", type, "/d", value, "/f"]) else {
+            throw Failure("Could not configure \(label). See \(Paths.log.path).")
+        }
+    }
+}

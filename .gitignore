@@ -3,14 +3,17 @@
 # Store real account
 .env
 
-# Obsidian Games files
+# Ignore game installs, not the app's source target.
 ObsidianGames/
+!/Sources/ObsidianGames/
 
-# Build output (see scripts/config.sh: build/ inside OG_CACHE)
+# Build output (build/ inside OG_CACHE)
 /prebuilt.lock
 /prebuilt/*.stage.*/
 /prebuilt/*.og-previous/
 build/
 .build/
+.vscode/launch.json
 .cache/
 .pi/*.sqlite*
+

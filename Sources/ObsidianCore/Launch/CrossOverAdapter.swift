@@ -1,0 +1,62 @@
+import Foundation
+
+/// This launcher has two entry points, not a library of arbitrary programs.
+/// Only the engine adapter knows Wine's environment.
+enum LaunchPlan: Sendable {
+    case setup(executable: URL, log: URL)
+    case launcher(executable: URL)
+}
+
+struct CrossOverAdapter: Sendable {
+    let engine: EngineDescriptor
+    let layout: EngineLayout
+
+    static func environment(prefix: URL) -> [String: String] {
+        var values = Paths.env.filter { !$0.key.hasPrefix("DOTNET_") }
+        values.merge(Paths.environment) { _, new in new }
+        for key in ["WINELOADER", "WINESERVER", "WINEDLLPATH", "DYLD_FALLBACK_LIBRARY_PATH", "WINEARCH",
+                    "OG_ENGINE_MANIFEST", "WINE_MAC_CUSTOM_MTLD3D"] {
+            values.removeValue(forKey: key)
+        }
+        values.merge([
+            "WINEPREFIX": prefix.path, "WINEDEBUG": "-all", "WINEMSYNC": "1", "WINEDLLOVERRIDES": "mscoree,mshtml=",
+            "WINE_COMPATDB": "v=5\nname=obsidian-games;exe=*;dxgi=wined3d",
+            "ARCHPREFERENCE": "x86_64", "WINE_MAC_APP_BUNDLE": Paths.bottle.path,
+        ]) { _, new in new }
+        return values
+    }
+
+    func command(for plan: LaunchPlan) throws -> LaunchCommand {
+        var env = Self.environment(prefix: Paths.prefix)
+        switch plan {
+        case .setup(let exe, let log):
+            let args = [exe.path, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/NOCANCEL", "/SP-",
+                        #"/DIR=C:\ObsidianGames\RosOrigin"#, "/LOG=Z:\(log.path)"]
+            env["WINE_MAC_NO_DOCK"] = "1"
+            env["WINE_MAC_NO_MINIMIZE"] = "1"
+            env["WINE_MAC_ALWAYS_TOP"] = "1"
+            return LaunchCommand(loader: layout.wine, arguments: args, workingDirectory: exe.parent, environment: env)
+        case .launcher(let exe):
+            guard engine.installIssue == nil, Wine.intelPrefix() else {
+                throw Failure("The Wine engine or prefix needs repair. Choose Install Engine.")
+            }
+            // Open Anyway can bypass bundle sync. Don't run a replaced stand-in.
+            let named = Paths.launcher.appending(path: "Contents/MacOS/obs_launcher.exe")
+            let useBundle = engine.validLoader(named)
+            let app = useBundle ? Paths.launcher : Paths.bottle
+            let info = NSDictionary(contentsOf: app.appending(path: "Contents/Info.plist"))
+            try Settings().apply(to: &env, engine: engine.name)
+            env.merge([
+                "PATH": layout.wine.parent.path + ":" + (env["PATH"] ?? "/usr/bin:/bin"),
+                "WINEPRELOADERAPPNAME": info?["CFBundleName"] as? String ?? BundleInfo.appName,
+                "WINE_MAC_APP_BUNDLE": app.path, "WINE_MAC_MTLD3D_WRITER": Paths.writer.path,
+                "WINE_MAC_LAUNCHER_CONFIG": Paths.config.path, "WINE_MAC_LAUNCHER_VERSION": Paths.version,
+                "WINE_MAC_UPDATE_APP": Paths.installedApp.path,
+                "WINE_MAC_QUIT_SERVER": layout.server.path, "WINE_MAC_FORCE_QUIT": "1",
+                "WINE_MSGBOX_AUTO_OK": "Are you sure you want to quit the game?",
+            ]) { _, new in new }
+            return LaunchCommand(loader: useBundle ? named : layout.wine, arguments: [exe.path],
+                                 workingDirectory: exe.parent, environment: env)
+        }
+    }
+}

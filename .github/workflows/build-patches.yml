@@ -1,10 +1,6 @@
-# Rebuilds the patched Wine components with the same scripts as a local build
-# (scripts/build-<component>.sh). A component is built when one of its patches
-# (NNN-<component>-*.patch) or a shared build script changed, or when its
-# prebuilt/<component>/VERSION no longer matches the patches (scripts/stale-prebuilt.sh).
-# Build app bundles mtld3d unmodified, so changes to it don't need a patch build.
-# On main, a rebuild that differs from the committed prebuilt/<component>/ is committed
-# back; on a pull request it is only uploaded as an artifact.
+# ogbuild selects changed or stale Wine components. Pull requests upload
+# artifacts only; main and manual runs publish verified replacements.
+# mtld3d has a separate toolchain and requires explicit license consent.
 name: Build patches
 
 on:
@@ -14,24 +10,26 @@ on:
       - 'patches/**'
       - 'prebuilt/**'
       - '!prebuilt/mtld3d/**'
-      - 'scripts/build-*.sh'
-      - 'scripts/lib.sh'
-      - 'scripts/lib-download.sh'
-      - 'scripts/lib-prebuilt.sh'
-      - 'scripts/stale-prebuilt.sh'
-      - 'scripts/config.sh'
+      - 'Package.swift'
+      - 'Sources/OGBuild/**'
+      - '!Sources/OGBuild/Packaging/**'
+      - 'Sources/ObsidianCore/Engine/**'
+      - 'Sources/ObsidianCore/Environment/Paths.swift'
+      - 'Sources/ObsidianCore/Shortcuts/BundleInfo.swift'
+      - 'Sources/ObsidianCore/Support/**'
       - '.github/workflows/build-patches.yml'
   pull_request:
     paths:
       - 'patches/**'
       - 'prebuilt/**'
       - '!prebuilt/mtld3d/**'
-      - 'scripts/build-*.sh'
-      - 'scripts/lib.sh'
-      - 'scripts/lib-download.sh'
-      - 'scripts/lib-prebuilt.sh'
-      - 'scripts/stale-prebuilt.sh'
-      - 'scripts/config.sh'
+      - 'Package.swift'
+      - 'Sources/OGBuild/**'
+      - '!Sources/OGBuild/Packaging/**'
+      - 'Sources/ObsidianCore/Engine/**'
+      - 'Sources/ObsidianCore/Environment/Paths.swift'
+      - 'Sources/ObsidianCore/Shortcuts/BundleInfo.swift'
+      - 'Sources/ObsidianCore/Support/**'
       - '.github/workflows/build-patches.yml'
   workflow_dispatch:
     inputs:
@@ -48,7 +46,7 @@ concurrency:
 
 jobs:
   stale:
-    runs-on: ubuntu-latest
+    runs-on: macos-26
     outputs:
       components: ${{ steps.pick.outputs.components }}
     steps:
@@ -60,37 +58,7 @@ jobs:
           INPUT: ${{ github.event.inputs.components }}
           BEFORE: ${{ github.event.before }}
           PR_BASE: ${{ github.event.pull_request.base.sha }}
-        run: |
-          all="ntdll win32u winemac winecoreaudio advapi32 user32 d3dcompiler ws2_32"
-          stale=$(scripts/stale-prebuilt.sh)
-          echo "Out of date: ${stale:-none}"
-          changed=""
-          base=${PR_BASE:-$BEFORE}
-          if [ -n "$base" ] && git cat-file -e "$base^{commit}" 2>/dev/null; then
-            while IFS= read -r f; do
-              case "$f" in
-                patches/[0-9]*-*-*.patch)
-                  c=${f#patches/}; c=${c#*-}; c=${c%%-*}
-                  case " $all " in *" $c "*) changed="$changed $c" ;; esac ;;
-                scripts/build-*.sh)
-                  c=${f#scripts/build-}; c=${c%.sh}
-                  case " $all " in *" $c "*) changed="$changed $c" ;; esac ;;
-                scripts/config.sh)
-                  # only the source, engine and toolchain pins matter, not the game settings
-                  if grep -qE '^[-+][^-+].*(WINE_|ENGINE_|MINGW_|MACOS_MIN)' \
-                       <<<"$(git diff "$base" "$GITHUB_SHA" -- scripts/config.sh)"; then changed=$all; fi ;;
-                scripts/lib.sh|scripts/lib-download.sh|scripts/lib-prebuilt.sh) changed=$all ;;
-              esac
-            done < <(git diff --name-only "$base" "$GITHUB_SHA")
-          fi
-          echo "Changed: ${changed:-none}"
-          picked="$stale $changed ${INPUT:-}"
-          case " $picked " in *" all "*) picked=$all ;; esac
-          # shellcheck disable=SC2086 # split the space-separated list
-          json=$(printf '%s\n' $picked | sort -u | grep -x -E 'ntdll|win32u|winemac|winecoreaudio|advapi32|user32|d3dcompiler|ws2_32' |
-            jq -R . | jq -sc .)
-          echo "components=$json" >>"$GITHUB_OUTPUT"
-          echo "To build: $json"
+        run: swift run --quiet ogbuild ci matrix
 
   build:
     needs: stale
@@ -111,56 +79,25 @@ jobs:
       - name: Install build tools
         run: brew install bison freetype
 
-      - name: Check the pinned macOS SDK
-        if: matrix.component == 'ntdll' || matrix.component == 'win32u'
-        run: |
-          sdk=$(bash -c '. scripts/config.sh >/dev/null 2>&1; printf %s "$WINE_SDK"')
-          if [ ! -d "$sdk" ]; then
-            echo "::error::$sdk is not on this runner; ${{ matrix.component }} is built against it. SDKs here:"
-            ls /Library/Developer/CommandLineTools/SDKs
-            exit 1
-          fi
-
-      # The Wine source, llvm-mingw and engine archives; fetch_archive checks each one's
-      # sha256 and only downloads what the cache does not hold. The key is those checksums,
-      # so a game setting in config.sh does not start a new cache.
-      - name: Pick the download cache key
+      - name: Check the SDK and resolve pinned archives
         id: archives
-        run: |
-          bash -c '. scripts/config.sh >/dev/null 2>&1
-            printf "sums=%s %s %s\n" "$WINE_SRC_SHA256" "$MINGW_SHA256" "$ENGINE_SHA256"' >>"$GITHUB_OUTPUT"
-          bash -c '. scripts/config.sh >/dev/null 2>&1
-            printf "%s\n%s\n%s\n" "$WINE_SRC_SHA256" "$MINGW_SHA256" "$ENGINE_SHA256"' | shasum -a 256 |
-            awk '{ print "key=og-downloads-" $1 }' >>"$GITHUB_OUTPUT"
+        run: swift run --quiet ogbuild ci inputs "${{ matrix.component }}"
 
+      # Cache only the pinned directories. No pruning of a shared cache.
       - name: Restore downloaded sources
         uses: actions/cache@v6
         with:
-          path: ${{ env.OG_DOWNLOADS }}
+          path: |
+            ${{ steps.archives.outputs.wine }}
+            ${{ steps.archives.outputs.mingw }}
+            ${{ steps.archives.outputs.engine }}
           key: ${{ steps.archives.outputs.key }}
-          restore-keys: og-downloads-
 
       - name: Build ${{ matrix.component }}
-        run: scripts/build-${{ matrix.component }}.sh
+        run: swift run --quiet ogbuild component "${{ matrix.component }}"
 
-      # A cache restored from an older key may hold archives of earlier pins: keep only
-      # the current ones (fetch_archive stores each in a folder named for its sha256).
-      - name: Drop archives of earlier pins
-        env:
-          KEEP: ${{ steps.archives.outputs.sums }}
-        run: |
-          for dir in "$OG_DOWNLOADS"/*/; do
-            dir=${dir%/}
-            case " $KEEP " in *" ${dir##*/} "*) ;; *) echo "removing ${dir##*/}"; rm -rf "$dir" ;; esac
-          done
-          du -sh "$OG_DOWNLOADS"
-
-      # The artifact holds a <component>/ folder, so the commit job can merge them all
-      # without relying on how download-artifact names its folders.
       - name: Stage ${{ matrix.component }}
-        run: |
-          mkdir -p "$RUNNER_TEMP/out"
-          cp -R "prebuilt/${{ matrix.component }}" "$RUNNER_TEMP/out/"
+        run: swift run --quiet ogbuild ci stage "${{ matrix.component }}"
 
       - name: Upload ${{ matrix.component }}
         uses: actions/upload-artifact@v7
@@ -183,7 +120,7 @@ jobs:
     needs: [stale, build]
     # Only main and manual runs write back; a pull request just gets the artifacts.
     if: github.event_name != 'pull_request' && needs.stale.outputs.components != '[]'
-    runs-on: ubuntu-latest
+    runs-on: macos-26
     permissions:
       contents: write
     steps:
@@ -193,31 +130,21 @@ jobs:
           pattern: prebuilt-*
           merge-multiple: true
           path: ${{ runner.temp }}/prebuilt
-      - name: Commit the rebuilt prebuilt files
+      - name: Validate and merge rebuilt components
+        id: merge
         env:
-          ARTIFACTS: ${{ runner.temp }}/prebuilt
+          COMPONENTS: ${{ needs.stale.outputs.components }}
+        run: swift run --quiet ogbuild ci merge
+
+      - name: Publish changed components
+        if: steps.merge.outputs.changed != ''
+        env:
+          PATHSPEC: ${{ steps.merge.outputs.pathspec }}
         run: |
-          built=""
-          for dir in "$ARTIFACTS"/*/; do
-            dir=${dir%/} c=${dir##*/}
-            case " ntdll win32u winemac winecoreaudio advapi32 user32 d3dcompiler ws2_32 " in *" $c "*) ;; *) echo "::error::Unexpected artifact folder $c"; exit 1 ;; esac
-            rm -rf "prebuilt/$c"
-            cp -R "$dir" "prebuilt/$c"
-            # download-artifact drops the execute bit
-            find "prebuilt/$c" -name '*.so' -exec chmod 755 {} +
-            git add -- "prebuilt/$c"
-            if ! git diff --cached --quiet -- "prebuilt/$c"; then built="$built $c"; fi
-          done
-          if [ -z "$built" ]; then
-            echo "The rebuilt files are identical to the committed ones."
-            exit 0
-          fi
-          echo "Updating prebuilt for:$built"
+          git add --pathspec-from-file="$PATHSPEC"
           git diff --cached --stat
-          left=$(scripts/stale-prebuilt.sh)
-          [ -z "$left" ] || { echo "::error::Still out of date after the rebuild: $left"; exit 1; }
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git commit -q -m "build: rebuild prebuilt${built}" -m "Rebuilt by the Build patches workflow from ${GITHUB_SHA::12}."
+          git commit -q -m "build(wine): refresh prebuilt components" -m "Rebuilt by Build patches from $GITHUB_SHA."
           git pull -q --rebase origin "$GITHUB_REF_NAME"
           git push origin "HEAD:$GITHUB_REF_NAME"
