@@ -50,6 +50,12 @@ struct AppBuilder {
         for tool in Self.executables {
             try Files.copy(bin.appending(path: tool), to: macOS.appending(path: tool), mode: 0o755)
         }
+        // ditto keeps the framework's symlinks and Sparkle's own signatures,
+        // which the bundle's seal then covers.
+        let frameworks = contents.appending(path: "Frameworks")
+        try frameworks.makeDirectory()
+        try tools.run("/usr/bin/ditto", [bin.appending(path: "Sparkle.framework").path,
+                                         frameworks.appending(path: "Sparkle.framework").path])
         try Self.plist().write(to: contents.appending(path: "Info.plist"))
         try Files.write("APPL????", to: contents.appending(path: "PkgInfo"))
         // The app's own icon sits in Resources; the generated game and
@@ -124,6 +130,9 @@ struct AppBuilder {
             "NSDesktopFolderUsageDescription": BundleInfo.desktopUsage,
             "NSMicrophoneUsageDescription": BundleInfo.microphoneUsage,
             "NSHumanReadableCopyright": BundleInfo.copyright,
+            // Only the launcher's Check for Updates… (patch 028) starts Sparkle.
+            "SUFeedURL": BundleInfo.feedURL, "SUPublicEDKey": BundleInfo.updateKey,
+            "SUEnableAutomaticChecks": false, "SUVerifyUpdateBeforeExtraction": true,
         ]
     }
 

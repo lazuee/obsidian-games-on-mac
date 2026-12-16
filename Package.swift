@@ -12,13 +12,20 @@ let package = Package(
         .executable(name: "ogctl", targets: ["OGCtl"]),
         .executable(name: "ogbuild", targets: ["OGBuild"]),
     ],
+    dependencies: [
+        .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.11.0"),
+    ],
     targets: [
         // A release build is the shipped app: it must never look for a checkout.
         // Run ogctl and ogbuild from the checkout as debug builds (`swift run`).
         .target(name: "ObsidianCore",
                 swiftSettings: [.define("OG_DISTRIBUTION", .when(configuration: .release))]),
         // ogbuild compiles the icons with actool; they are not SwiftPM resources.
-        .executableTarget(name: "ObsidianGames", dependencies: ["ObsidianCore"], exclude: ["Resources"]),
+        // ogbuild embeds Sparkle.framework in Contents/Frameworks.
+        .executableTarget(name: "ObsidianGames",
+                          dependencies: ["ObsidianCore", .product(name: "Sparkle", package: "Sparkle")],
+                          exclude: ["Resources"],
+                          linkerSettings: [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])]),
         .executableTarget(name: "OGCtl", dependencies: ["ObsidianCore"]),
         .executableTarget(name: "OGBuild", dependencies: ["ObsidianCore"]),
         .testTarget(name: "ObsidianCoreTests", dependencies: ["ObsidianCore"]),
