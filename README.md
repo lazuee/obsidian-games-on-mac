@@ -6,9 +6,9 @@ This project is unofficial. Obsidian Games does not endorse or support it.
 
 ### Installation
 
-The app requires macOS 26 or later and Rosetta 2. Game setup uses `python3` to index files
-for the launcher. You need 3 GiB free for the engine, plus room to download, extract and
-install the game.
+The app requires macOS 26 or later and Rosetta 2. You need 3 GiB free for the engine,
+plus room to download, extract and install the game. The app indexes game files itself;
+Python is not required.
 
 If setup reports `Rosetta is not installed.`, this Terminal command installs Rosetta and
 accepts Apple's license:
@@ -19,11 +19,12 @@ softwareupdate --install-rosetta --agree-to-license
 
 #### Build from source
 
-Use Xcode 26 or later, or the matching Command Line Tools. Check that [`patches/`](patches/)
+Use Xcode 27 or later: the Command Line Tools alone can't build the app, and Xcode 26's
+`actool` can't compile its icons. Check that [`patches/`](patches/)
 and [`prebuilt/`](prebuilt/) are both present, then run this from the repository root:
 
 ```bash
-scripts/make-app.sh --install
+swift run ogbuild app --install
 ```
 
 A successful build prints `==> installed to /Applications/Obsidian Games.app`.
@@ -37,7 +38,36 @@ open "/Applications/Obsidian Games.app"
 |---|---|
 | Run again with `--install` | Replaces the app in `/Applications` without reinstalling the game. |
 | Omit `--install` | Builds `~/Library/Caches/Obsidian Games/build/Obsidian Games.app` only. |
-| Use the Command Line Tools without Xcode | Creates `.icns` icons without an `Assets.car` file. |
+| Set `OG_SIGN_IDENTITY` | Signs with that keychain identity instead of ad hoc, for example `OG_SIGN_IDENTITY="Apple Development: Your Name (CERTID)"`. |
+
+#### How the app is built
+
+[Package.swift](Package.swift) is the only build definition. Each target is in
+[Sources/](Sources/):
+
+- [ObsidianCore](Sources/ObsidianCore/) owns the engine, prefix, settings, shortcuts and launch commands.
+  [CrossOver.swift](Sources/ObsidianCore/Engine/CrossOver.swift) defines the pinned engine and its
+  original files. Run `swift run ogbuild describe` to inspect those values as JSON.
+- [ObsidianGames](Sources/ObsidianGames/) is the SwiftUI app. Its [icons](Sources/ObsidianGames/Resources/)
+  are compiled by `ogbuild`, not by SwiftPM.
+- [ogctl](Sources/OGCtl/) runs the same installation, repair and launch commands without the UI.
+  The app carries a copy in `Contents/MacOS`.
+- [ogbuild](Sources/OGBuild/) builds and archives the app, verifies the prebuilt files and
+  rebuilds Wine components. It isn't included in the installed app.
+
+`swift run ogbuild app` builds release copies of the app and `ogctl` with SwiftPM, setting
+the version from `VERSION` and `BUILD_NUMBER`. It then assembles the bundle: an Info.plist
+written from [BundleInfo.swift](Sources/ObsidianCore/Shortcuts/BundleInfo.swift), which the
+generated game apps use too, the icons compiled with `actool`, the prebuilt Wine files and the
+updater's script. It signs the bundle, ad hoc by default, and checks the signature, the architecture and the
+prebuilt files.
+
+`swift test` runs the unit tests. Like the app build, it needs Xcode: point `DEVELOPER_DIR` at
+it if `xcode-select` selects the Command Line Tools.
+
+The installed app needs neither SwiftPM nor the checkout. Wine patch 028 runs its embedded
+updater with `/bin/sh` and calls `Contents/Resources/scripts/build.sh` with Bash, which is
+the [forwarder](scripts/bundle-command.sh).
 
 #### Install a release
 
@@ -92,6 +122,9 @@ click **Save**.
 
 You can also edit `~/Library/Application Support/Obsidian Games/config.conf` manually.
 The launcher reads manual edits on startup, so restart it after editing the file.
+Use literal `KEY=value` settings, not shell commands. Quoted values, `export`, and trailing
+comments are supported. The last assignment wins. The app also accepts `RUST_LOG` and
+`WINE_D3DCOMPILER_CACHE` overrides.
 
 | Default in `config.conf` | Effect |
 |---|---|
@@ -118,13 +151,16 @@ don’t need to uninstall the game first.
 
 | What you see | What to do |
 |---|---|
-| **Install Engine** after an update | Quit the game and launcher, then click **Install Engine** once. Older installs didn't back up Wine's Metal bridge. The app restores it from a verified archive and keeps your game and settings. It downloads the archive again only if needed. |
+| **Install Engine** after an update | Quit the game and launcher, then click **Install Engine** once. The engine or its original files are missing or damaged. The app restores them from a verified archive and keeps your game and settings. It downloads the archive again only if needed. |
+| **Cannot update** or **Cannot remove an unrecognized app** | Check the reported path. If a different app occupies it, move that app somewhere safe before retrying. |
+| A launcher profile conflict or a previous Wine prefix is reported | Back up the reported folders. Move any extra profile or prefix outside the bottle before uninstalling. The app won't merge accounts for you. |
 | **Out of sync** | Quit the game, click **Sync**, then **Relaunch**. Sync closes Wine and updates the bottle without downloading or reinstalling the game. |
-| Setup or launch fails | Check `install.log` and `wine.log` in `~/Library/Logs/Obsidian Games/`. Click **Collect Logs** to save a ZIP to your Desktop. Review it before sharing, as it can include settings and crash reports. |
+| Setup or launch fails | Check `install.log` and `wine.log` in `~/Library/Logs/Obsidian Games/`. Click **Collect Logs** to save a ZIP to your Desktop. It replaces your home folder with `~` and your account name in paths with `<user>`. Review it before sharing, as it can include settings and crash reports. |
+| Wrong or missing graphics after a game or engine update | Quit the game and launcher, then run `"/Applications/Obsidian Games.app/Contents/MacOS/ogctl" clear-shaders` in Terminal. It deletes the compiled shader caches of mtld3d, d3dcompiler and Metal, which the game rebuilds, so the first frames are slower. The Metal cache is shared with CrossOver.app's bottles, if you have it. |
 
 #### Rebuild Wine components
 
-[`scripts/config.sh`](scripts/config.sh) pins [athei/wine at `d23b397`](https://github.com/athei/wine/tree/d23b39774528237cafe49f9a073286f854b779c0)
+[Prebuilt.swift](Sources/ObsidianCore/Engine/Prebuilt.swift) pins [athei/wine at `d23b397`](https://github.com/athei/wine/tree/d23b39774528237cafe49f9a073286f854b779c0)
 and [mtld3d at `3cbdd7f`](https://github.com/athei/mtld3d/tree/3cbdd7f7b0ec8401db5d308b37a447b8ca8fe214)
 (v0.15.5 plus nine commits, the last before it dropped Intel Wine, and
 [patch 033](patches/033-mtld3d-vb-diff-upload.patch)), which translates
@@ -137,14 +173,14 @@ Rebuilding Wine components requires Homebrew's `bison`. Both `ntdll` and `win32u
 macOS 26.5 SDK from the Command Line Tools. `win32u` also needs Homebrew's `freetype`.
 
 After editing a patch, rebuild its component before packaging the app. For example, run
-`scripts/build-ntdll.sh` for `ntdll`. Packaging checks the patch order and SHA-256 hashes
+`swift run ogbuild component ntdll`. Packaging checks the patch order and SHA-256 hashes
 against each component's `VERSION` file.
 
-`scripts/build-mtld3d.sh` rebuilds `prebuilt/mtld3d/` from the pinned mtld3d source with
+`swift run ogbuild component mtld3d` rebuilds `prebuilt/mtld3d/` from the pinned mtld3d source with
 patches named `patches/0NN-mtld3d-*.patch`. It needs [rustup](https://rustup.rs). The first run also
 needs `MTLD3D_ACCEPT_MSVC_LICENSE=1`, which accepts Microsoft's license for the Windows SDK
 and MSVC runtime that `xwin` downloads (about 1 GB). A rebuilt set changes `SHA256SUMS`, so the
-script prints the new `MTLD3D_MANIFEST_SHA256` to put in `scripts/config.sh`.
+builder prints the new `rendererHash` to put in `CrossOver.swift`.
 
 For the UDP compatibility fixes, rebuild `ntdll` (patch 030) and `ws2_32` (patch 031).
 On dual-stack UDP sockets, macOS rejects some IPv4 options. Wine retries them with
@@ -156,28 +192,39 @@ For audio crackle, rebuild `winecoreaudio` (patch 032). It makes CoreAudio pull 
 Wine's 10 ms period at a time, so a game that queues about one period no longer runs short and
 plays silence at 48 kHz.
 
-| Command | What it checks |
+| Command | Purpose |
 |---|---|
-| `scripts/build.sh status` | Reports the installed bottle's state without changing it. Look for `ready=yes` and `patches=ok`. |
-| `scripts/stale-prebuilt.sh` | Lists components that no longer match the patches, engine or Wine source. |
-| `scripts/test.sh` | Tests installation, recovery, launcher settings and update checks offline in a temporary checkout. |
-| `scripts/test-udp.sh` | Tests 32-bit and 64-bit Winsock over loopback in a temporary bottle, using the archives cached by `scripts/build-ws2_32.sh`. |
+| `swift run ogctl status` | Reports the installed bottle's state without changing it. Look for `ready=yes` and `patches=ok`. `wineserver=running` means this bottle's Wine is still up. |
+| `swift run ogbuild stale` | Lists Wine components that no longer match the patches, engine or Wine source. |
+| `swift run ogbuild verify` | Checks the prebuilt files and patch manifests, including mtld3d. |
+| `swift run ogbuild extract [--mingw] <new-directory> [--offline]` | Extracts a verified, patched engine or the pinned MinGW toolchain. Use `--offline` for cached archives only. |
 
 #### Build and publish a release
 
-To set the app version and build number locally, run:
+To build and package a version locally, choose a new output directory:
 
 ```bash
-VERSION=1.2.3 BUILD_NUMBER=42 scripts/make-app.sh
+VERSION=1.2.3 BUILD_NUMBER=42 swift run ogbuild app
+swift run ogbuild archive build/release-1.2.3
 ```
 
 `BUILD_NUMBER` defaults to `VERSION`. The installer and the bundles it creates use the same
-values. **Sync** updates existing bundles.
+values. **Sync** updates existing bundles. `archive` verifies the signature and reads the
+version from the built app. It writes `Obsidian-Games-1.2.3.zip` and `SHA256SUMS` together
+and refuses to overwrite an existing directory.
+
+To install a build outside `/Applications`, set `OG_APP_INSTALL` to a temporary `.app` path
+before running `swift run ogbuild app --install`. The updater uses the same override if you
+also set it when launching. This changes only the app destination, not the bottle location.
+
+The [Swift workflow commands](Sources/OGBuild/CI/) select Wine components, check the SDK,
+stage and verify build artifacts, validate release tags and package the app. GitHub Actions
+handles scheduling, caching, uploads and publishing.
 
 | Trigger | GitHub Actions |
 |---|---|
-| A patch or shared build script changes, or a component's `VERSION` is stale | [Build patches](.github/workflows/build-patches.yml) rebuilds affected components. On `main`, it commits changed files in `prebuilt/`. |
-| `app/`, `scripts/` or `prebuilt/` changes, or Build patches succeeds on `main` | [Build app](.github/workflows/build-app.yml) runs `scripts/test.sh` and `scripts/make-app.sh`, then uploads the ZIP. |
+| A patch or shared Swift builder changes, or a component's `VERSION` is stale | [Build patches](.github/workflows/build-patches.yml) rebuilds affected components. On `main`, it commits changed files in `prebuilt/`. |
+| `Package.swift`, `Sources/`, `Tests/`, `scripts/` or `prebuilt/` changes, or Build patches succeeds on `main` | [Build app](.github/workflows/build-app.yml) runs `swift test` and `swift run ogbuild app`, then uploads the ZIP. |
 | You push a `vX.Y.Z` tag | [Release](.github/workflows/release.yml) sets the app version to `X.Y.Z` and publishes the ZIP and `SHA256SUMS`. |
 
 The app workflow uses Xcode 27.2 because Xcode 26's `actool` crashes when compiling the icons
@@ -196,10 +243,12 @@ Quit the game and launcher. In the installer, click **Uninstall…**, then **Uni
 If the app opens the launcher instead, run this in Terminal:
 
 ```bash
-"/Applications/Obsidian Games.app/Contents/Resources/scripts/build.sh" uninstall
+"/Applications/Obsidian Games.app/Contents/MacOS/ogctl" uninstall
 ```
 
-From the repository root, `scripts/build.sh uninstall` does the same thing.
+From the repository root, `swift run ogctl uninstall` does the same thing. The older
+`Contents/Resources/scripts/build.sh` command still forwards to `ogctl` for compatibility
+with existing launchers.
 
 Uninstall removes the engine, Wine prefix, game files and `config.conf`. Your downloads stay
 where they are. The launcher profile stays in `~/Library/Application Support/Obsidian Games/obs_launcher/`.

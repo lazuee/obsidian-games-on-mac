@@ -4,10 +4,23 @@ Guidance for AI coding agents working in this repository.
 
 ## Project
 
-Obsidian Games on Mac: a macOS app (Swift, in `app/`) plus shell scripts (`scripts/`)
-that set up CrossOver 26 Wine (x86_64, under Rosetta) so ROS: Origin runs through the
-Obsidian Games launcher on Apple silicon. Wine is customized with numbered patches in
-`patches/`, and the built binaries ship in `prebuilt/`.
+Obsidian Games on Mac sets up CrossOver 26 Wine (x86_64 under Rosetta) to run
+ROS: Origin through the Obsidian Games launcher on Apple silicon.
+
+`Package.swift` is the only build definition. It builds `Sources/<target>/`:
+`ObsidianCore` (shared runtime), `ObsidianGames` (the SwiftUI app, with its
+icons in `Resources/`), `OGCtl` (the `ogctl` runtime CLI) and `OGBuild` (the
+`ogbuild` build CLI). `swift run ogbuild app` compiles the app and `ogctl`
+with SwiftPM and assembles the bundle: Info.plist from `BundleInfo.swift`,
+icons via `actool`, the Wine components in `prebuilt/` (built from numbered
+patches in `patches/`) and `scripts/bundle-command.sh`, the only script.
+
+- Don't add an Xcode project or other build definitions; change `Package.swift`
+  and `ogbuild` instead.
+- Every target is in the package: keep `ObsidianCore` declarations `package` or
+  internal, never `public`.
+- Run `ogctl` and `ogbuild` from the checkout as debug builds (`swift run`).
+  Release builds define `OG_DISTRIBUTION` and no longer find the checkout.
 
 ## Code style
 
@@ -20,24 +33,23 @@ Obsidian Games launcher on Apple silicon. Wine is customized with numbered patch
 
 - Patches in `patches/` are numbered and apply in order. Add new ones at the end
   and never renumber existing ones.
-- A patch change needs its component rebuilt (`scripts/build-<component>.sh`) and the
+- A patch change needs its component rebuilt (`swift run ogbuild component <name>`) and the
   result committed under `prebuilt/<component>/` with its `VERSION`.
 - Don't hand-edit anything in `prebuilt/`. Regenerate it with the build scripts.
-- Stop Wine (`wineserver -k`) before `scripts/build.sh patches`, which refuses to run
+- Stop Wine (`wineserver -k`) before `swift run ogctl patches`, which refuses to run
   while any Wine process is alive.
 - Opening `/Applications/Obsidian Games.app` re-patches the engine from the app
   bundle's own `prebuilt/`. To test a rebuilt component, run
-  `scripts/make-app.sh --install`, then open the app.
+  `swift run ogbuild app --install`, then open the app.
 - Stay on CrossOver 26 x86_64 Wine under Rosetta. Do not propose native ARM64 Wine or
   mtld3d 0.16.0 and later (AlphaGuard flags them).
 
 ## Testing
 
-- `scripts/test.sh` runs the offline integration checks, including the launcher
-  settings and update tests (`test-launcher-*.m`), and must pass before any
-  commit. Also run `scripts/test-udp.sh` when you touch the UDP patches (030, 031).
-- Tests must never touch a real bottle, the real `~/Library/Application Support`
-  or `/Applications`. Use temporary directories and `OG_*` overrides.
+- `swift test` runs `Tests/ObsidianCoreTests` and must pass before any commit.
+  It needs Xcode (set `DEVELOPER_DIR`); the Command Line Tools lack the
+  Testing module. Tests must never touch a real bottle, the real
+  `~/Library/Application Support` or `/Applications`: use temporary directories.
 - Game and launcher behavior can't be driven by computer use. Ask the user to click
   Play, and read the logs.
 
