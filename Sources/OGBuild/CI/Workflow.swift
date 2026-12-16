@@ -20,6 +20,13 @@ enum Workflow {
             // Release jobs also need the checksum file. A snapshot artifact
             // still contains only the ZIP.
             values = ["name": zip.lastPathComponent, "upload": release ? dir.path : zip.path]
+        case "appcast":
+            let notes = try String(contentsOf: URL(filePath: required("NOTES_FILE")), encoding: .utf8)
+            let dir = try temporaryPath("appcast")
+            try dir.makeDirectory()
+            let feed = try Appcast.create(zip: URL(filePath: required("ZIP")), version: required("VERSION"),
+                                          notes: notes, key: required("SPARKLE_ED_PRIVATE_KEY"), in: dir)
+            values = ["appcast": feed.path]
         case "matrix":
             let names = try WineBuild.selection().map(\.rawValue).sorted()
             let json = String(decoding: try JSONEncoder().encode(names), as: UTF8.self)

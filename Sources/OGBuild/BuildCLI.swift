@@ -11,7 +11,7 @@ enum BuildCLI {
         swift run ogbuild info <app|version|sdk|archives|cache-key|plist|wine-url|mingw-url>
         swift run ogbuild extract [--mingw] <new-directory> [--offline]
         swift run ogbuild cache <https-url> <sha256> [local-archive]
-        swift run ogbuild ci <ready|archive|matrix|inputs|stage|merge> [component]
+        swift run ogbuild ci <ready|archive|appcast|matrix|inputs|stage|merge> [component]
         """
 
     static func main() async {

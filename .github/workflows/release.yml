@@ -3,6 +3,7 @@
 #   git tag v0.1.8 && git push origin v0.1.8
 #
 # Build app validates the tag and packages the signed app with SHA256SUMS.
+# The release adds appcast.xml, the Sparkle feed the app's updater reads.
 name: Release
 
 on:
@@ -24,23 +25,44 @@ jobs:
 
   release:
     needs: app
-    runs-on: ubuntu-latest
+    # sign_update and ogbuild run on macOS only.
+    runs-on: xcode-27
+    timeout-minutes: 20
     permissions:
       contents: write
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      VERSION: ${{ needs.app.outputs.version }}
+      ARTIFACT: ${{ needs.app.outputs.artifact }}
     steps:
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           name: ${{ needs.app.outputs.artifact }}
           path: ${{ runner.temp }}/app
+      - name: Write the release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" -f tag_name="$GITHUB_REF_NAME" \
+            --jq .body >"$RUNNER_TEMP/notes.md"
+      # Sparkle installs only a ZIP signed with the key whose public half is in the app.
+      - name: Sign the update and write the appcast
+        id: appcast
+        env:
+          SPARKLE_ED_PRIVATE_KEY: ${{ secrets.SPARKLE_ED_PRIVATE_KEY }}
+          ZIP: ${{ runner.temp }}/app/${{ needs.app.outputs.artifact }}
+          NOTES_FILE: ${{ runner.temp }}/notes.md
+        run: swift run --quiet ogbuild ci appcast
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.app.outputs.version }}
-          ZIP: ${{ runner.temp }}/app/${{ needs.app.outputs.artifact }}
-          NOTES: |
+          APPCAST: ${{ steps.appcast.outputs.appcast }}
+          NOTICE: |
             The app is only ad-hoc signed: on first open, macOS says it can't check it for malware.
             Open it with right-click > Open, or allow it in System Settings > Privacy & Security.
         run: |
+          { printf '%s\n' "$NOTICE"; cat "$RUNNER_TEMP/notes.md"; } >"$RUNNER_TEMP/body.md"
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "Obsidian Games $VERSION" --generate-notes --notes "$NOTES" \
-            "$ZIP" "$RUNNER_TEMP/app/SHA256SUMS"
+            --title "Obsidian Games $VERSION" --notes-file "$RUNNER_TEMP/body.md" \
+            "$RUNNER_TEMP/app/$ARTIFACT" "$RUNNER_TEMP/app/SHA256SUMS" "$APPCAST"

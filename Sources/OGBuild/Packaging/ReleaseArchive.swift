@@ -6,8 +6,8 @@ enum ReleaseArchive {
         version.wholeMatch(of: /[0-9]+\.[0-9]+\.[0-9]+/) != nil
     }
 
-    // Patch 028 requests this exact ZIP name from the version tag. Only
-    // snapshots get a revision suffix.
+    // The appcast and the old patch 028 updater (v1.0.0, v1.0.1) request
+    // this exact ZIP name from the version tag. Only snapshots get a revision suffix.
     static func create(in output: URL, expectedVersion: String? = nil, revision: String? = nil) throws -> URL {
         let app = AppBuilder.app
         return try Files.locked(URL(filePath: app.path + ".lock"), "Another app build is running.") {
