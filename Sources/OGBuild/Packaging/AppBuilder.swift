@@ -66,7 +66,7 @@ struct AppBuilder {
             try Prebuilt.verify()
             try copyPrebuilt(into: resources.appending(path: "prebuilt"))
         }
-        // Existing winemac updaters run this path with /bin/bash (patch 028).
+        // The winemac updater in v1.0.0 and v1.0.1 (the old patch 028) runs this path with /bin/bash.
         try Files.copy(Paths.source.appending(path: "scripts/bundle-command.sh"),
                        to: resources.appending(path: "scripts/build.sh"), mode: 0o755)
         // Extended attributes such as Finder info make codesign refuse the bundle.
