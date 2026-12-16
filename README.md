@@ -58,16 +58,16 @@ open "/Applications/Obsidian Games.app"
 `swift run ogbuild app` builds release copies of the app and `ogctl` with SwiftPM, setting
 the version from `VERSION` and `BUILD_NUMBER`. It then assembles the bundle: an Info.plist
 written from [BundleInfo.swift](Sources/ObsidianCore/Shortcuts/BundleInfo.swift), which the
-generated game apps use too, the icons compiled with `actool`, the prebuilt Wine files and the
-updater's script. It signs the bundle, ad hoc by default, and checks the signature, the architecture and the
+generated game apps use too, the icons compiled with `actool`, the prebuilt Wine files,
+[Sparkle](https://sparkle-project.org) and the old updater's script. It signs the bundle, ad hoc by default, and checks the signature, the architecture and the
 prebuilt files.
 
 `swift test` runs the unit tests. Like the app build, it needs Xcode: point `DEVELOPER_DIR` at
 it if `xcode-select` selects the Command Line Tools.
 
-The installed app needs neither SwiftPM nor the checkout. Wine patch 028 runs its embedded
-updater with `/bin/sh` and calls `Contents/Resources/scripts/build.sh` with Bash, which is
-the [forwarder](scripts/bundle-command.sh).
+The installed app needs neither SwiftPM nor the checkout. The updater in v1.0.0 and v1.0.1
+calls `Contents/Resources/scripts/build.sh` of the new app with Bash, so every release keeps
+that [forwarder](scripts/bundle-command.sh).
 
 #### Install a release
 
@@ -140,12 +140,12 @@ the frame limit and HDR controls. Set those options in `mtld3d.conf` instead.
 
 With the launcher in front, choose **Obsidian Games → Check for Updates…**. This checks
 the Mac app against the latest public GitHub release, not the Windows launcher or game.
-It only checks when you ask. **Version History** opens the project’s releases in your browser.
+It only checks when you ask.
 
 If an update is available, its release notes appear. Choose **Install Update** to download
-it. When extraction finishes, close the game and choose **Install and Relaunch**: the app in
-Applications is replaced and opened again. It syncs the bottle, then opens the launcher. Your game and settings stay. You
-don’t need to uninstall the game first.
+it, then close the game and choose **Install and Relaunch**: the launcher quits, the app in
+Applications is replaced and opened again. It syncs the bottle, then opens the launcher.
+Your game and settings stay. You don’t need to uninstall the game first.
 
 #### Update or repair an installation
 
@@ -214,8 +214,8 @@ version from the built app. It writes `Obsidian-Games-1.2.3.zip` and `SHA256SUMS
 and refuses to overwrite an existing directory.
 
 To install a build outside `/Applications`, set `OG_APP_INSTALL` to a temporary `.app` path
-before running `swift run ogbuild app --install`. The updater uses the same override if you
-also set it when launching. This changes only the app destination, not the bottle location.
+before running `swift run ogbuild app --install`. Check for Updates… updates the app at
+that path if you also set it when launching. This changes only the app destination, not the bottle location.
 
 The [Swift workflow commands](Sources/OGBuild/CI/) select Wine components, check the SDK,
 stage and verify build artifacts, validate release tags and package the app. GitHub Actions
@@ -225,7 +225,11 @@ handles scheduling, caching, uploads and publishing.
 |---|---|
 | A patch or shared Swift builder changes, or a component's `VERSION` is stale | [Build patches](.github/workflows/build-patches.yml) rebuilds affected components. On `main`, it commits changed files in `prebuilt/`. |
 | `Package.swift`, `Sources/`, `Tests/`, `scripts/` or `prebuilt/` changes, or Build patches succeeds on `main` | [Build app](.github/workflows/build-app.yml) runs `swift test` and `swift run ogbuild app`, then uploads the ZIP. |
-| You push a `vX.Y.Z` tag | [Release](.github/workflows/release.yml) sets the app version to `X.Y.Z` and publishes the ZIP and `SHA256SUMS`. |
+| You push a `vX.Y.Z` tag | [Release](.github/workflows/release.yml) sets the app version to `X.Y.Z`, signs the ZIP for Sparkle and publishes it with `SHA256SUMS` and `appcast.xml`. |
+
+Release needs the `SPARKLE_ED_PRIVATE_KEY` secret: the private half of the key in
+`BundleInfo.updateKey`, as `generate_keys -x` exports it. Sparkle installs only ZIPs signed
+with it, so keep it backed up; a new key means users must install the next release by hand.
 
 The app workflow uses Xcode 27.2 because Xcode 26's `actool` crashes when compiling the icons
 on GitHub's runners.
