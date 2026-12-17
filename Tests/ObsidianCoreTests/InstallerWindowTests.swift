@@ -83,3 +83,83 @@ private func opened(_ status: EngineStatus, updated: Bool = false, lastLaunchFai
     #expect(window.progress.phase == "Failed" && window.progress.problem == "Could not launch.")
     #expect(window.launchFailure.isEmpty)
 }
+
+@Test func aSyncAnUpdateStartedLaunchesOnlyIfItSucceeds() {
+    var (window, _) = opened(windowStatus(.update), updated: true)
+    #expect(window.handle(.finished(.sync, fresh: windowStatus(.ok))) == [.remember(launchFailure: nil), .handOff])
+    #expect(window.phase == .launching && window.synced)
+    #expect(window.progress.step == "Opening Obsidian Games…")
+    #expect(window.handle(.handedOff) == [.terminate])
+    #expect(window.phase == .launched && window.working)
+
+    (window, _) = opened(windowStatus(.update), updated: true)
+    _ = window.handle(.failed("Could not sync."))
+    #expect(window.handle(.finished(.sync, fresh: windowStatus(.update))).isEmpty)
+    #expect(window.phase == .idle && !window.synced)
+    // Only the update's own sync launches: a retry waits for Relaunch.
+    _ = window.handle(.start(.sync))
+    #expect(window.handle(.finished(.sync, fresh: windowStatus(.ok))).isEmpty)
+    #expect(window.synced && window.progress.step == "Relaunch to open Obsidian Games again.")
+}
+
+@Test func aSyncTheUserStartedAsksForARelaunch() {
+    var window = InstallerWindow()
+    _ = window.handle(.opened(windowStatus(.update), updated: false, wineRunning: true))
+    #expect(window.handle(.start(.sync)) == [.perform(.sync)])
+    #expect(window.handle(.finished(.sync, fresh: windowStatus(.ok))).isEmpty)
+    #expect(window.synced && !window.wineRunning && window.phase == .idle)
+    #expect(window.progress.phase == "Sync finished")
+    // The window stays on the Out of sync screen until the app reopens.
+    #expect(window.status?.needsSync == true)
+    #expect(window.handle(.relaunch) == [.relaunch])
+}
+
+@Test func anActionRefreshesStatusButCollectingLogsDoesNot() {
+    var (window, _) = opened(windowStatus(game: false, .engine), lastLaunchFailure: "Old")
+    _ = window.handle(.start(.engine))
+    #expect(window.installing && !window.showResult)
+    _ = window.handle(.finished(.engine, fresh: windowStatus(.ok)))
+    #expect(window.status?.ready == true && window.launchFailure.isEmpty && !window.installing)
+
+    #expect(window.handle(.start(.collectLogs)) == [.perform(.collectLogs)])
+    #expect(window.busy && !window.installing && window.showResult)
+    _ = window.handle(.event(.done("/Users/test/Desktop/logs.zip")))
+    let effects = window.handle(.finished(.collectLogs, fresh: windowStatus(game: false, .engine)))
+    #expect(effects == [.reveal(URL(filePath: "/Users/test/Desktop/logs.zip"))])
+    #expect(window.status?.ready == true && window.showResult)
+}
+
+@Test func onlyOneThingRunsAtATime() {
+    var (window, _) = opened(windowStatus(game: false, .ok))
+    _ = window.handle(.start(.uninstall))
+    #expect(window.handle(.start(.collectLogs)).isEmpty)
+    #expect(window.handle(.launch).isEmpty)
+    #expect(window.handle(.found(URL(filePath: "/Downloads/ROSOrigin-Full-Setup.exe"))).isEmpty)
+    #expect(window.setupFile == nil)
+
+    _ = window.handle(.finished(.uninstall, fresh: windowStatus(game: false, .engine)))
+    _ = window.handle(.launch)
+    #expect(window.handle(.start(.engine)).isEmpty)
+}
+
+@Test func aMissingGameLooksForTheDownloadOnce() {
+    var (window, _) = opened(windowStatus(game: false, .ok))
+    #expect(window.handle(.appeared) == [.findDownload])
+    let setup = URL(filePath: "/Downloads/ROSOrigin-Full-Setup.exe")
+    #expect(window.handle(.found(setup)) == [.checkSetup(setup)])
+    #expect(window.checkingSetup && window.setupFile == setup)
+    #expect(window.handle(.appeared).isEmpty)
+
+    // A file chosen while the first was checked wins.
+    let chosen = URL(filePath: "/Other/ROSOrigin-Full-Setup.exe")
+    _ = window.handle(.picked(chosen))
+    _ = window.handle(.setupChecked(setup, problem: "Not the installer."))
+    #expect(window.checkingSetup && window.setupProblem.isEmpty)
+    _ = window.handle(.setupChecked(chosen, problem: ""))
+    #expect(!window.checkingSetup && window.setupFile == chosen)
+
+    (window, _) = opened(windowStatus(.ok))
+    #expect(window.handle(.appeared).isEmpty)
+    _ = window.handle(.start(.uninstall))
+    #expect(window.handle(.finished(.uninstall, fresh: windowStatus(game: false, .engine))) == [.findDownload])
+}
