@@ -3,14 +3,15 @@ import Foundation
 package enum Paths {
     package static let env = ProcessInfo.processInfo.environment
     static let home = path("HOME", FileManager.default.homeDirectoryForCurrentUser)
-    static let support = path("OG_SUPPORT", home.appending(path: "Library/Application Support/Obsidian Games"))
-    static let logs = path("OG_LOGS", home.appending(path: "Library/Logs/Obsidian Games"))
-    package static let cache = path("OG_CACHE", home.appending(path: "Library/Caches/Obsidian Games"))
+    private static let name = BundleInfo.appName
+    static let support = path("OG_SUPPORT", home.appending(path: "Library/Application Support/\(name)"))
+    static let logs = path("OG_LOGS", home.appending(path: "Library/Logs/\(name)"))
+    package static let cache = path("OG_CACHE", home.appending(path: "Library/Caches/\(name)"))
     package static let downloads = path("OG_DOWNLOADS", cache.appending(path: "downloads"))
     package static let build = path("OG_BUILD", cache.appending(path: "build"))
     static let log = path("OG_LOGFILE", logs.appending(path: "install.log"))
     static let wineLog = logs.appending(path: "wine.log")
-    package static let installedApp = path("OG_APP_INSTALL", URL(filePath: "/Applications/Obsidian Games.app"))
+    package static let installedApp = path("OG_APP_INSTALL", URL(filePath: "/Applications/\(name).app"))
     static let config = support.appending(path: "config.conf")
     static let ready = support.appending(path: "ready")
     static let bottle = path("OG_BOTTLE", support.appending(path: "bottle.app"))
@@ -22,9 +23,9 @@ package enum Paths {
     static let roaming = users.appending(path: "crossover/AppData/Roaming")
     static let gameApp = path("OG_GAME_APP", resources.appending(path: "ROS Origin.app"))
     static let guardApp = path("OG_AGC_APP", resources.appending(path: "AlphaGuard.app"))
-    static let defaultLauncher = resources.appending(path: "Obsidian Games.app")
+    static let defaultLauncher = resources.appending(path: "\(name).app")
     static let launcher = path("OG_LAUNCHER_APP", defaultLauncher)
-    static let legacyLauncher = resources.appending(path: "Obsidian Games Launcher.app")
+    static let legacyLauncher = resources.appending(path: "\(name) Launcher.app")
     static let layout = EngineLayout(root: engine)
     static let wine = layout.wine
     static let server = layout.server

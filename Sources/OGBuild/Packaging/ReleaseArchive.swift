@@ -11,15 +11,13 @@ enum ReleaseArchive {
     static func create(in output: URL, expectedVersion: String? = nil, revision: String? = nil) throws -> URL {
         let app = AppBuilder.app
         return try Files.locked(URL(filePath: app.path + ".lock"), "Another app build is running.") {
-            let plist = app.appending(path: "Contents/Info.plist")
-            guard !app.isLink, let info = NSDictionary(contentsOf: plist),
-                  info["CFBundleIdentifier"] as? String == AppBuilder.identifier,
+            guard !app.isLink, let info = AppBuilder.info(of: app),
                   let version = info["CFBundleShortVersionString"] as? String,
                   validVersion(version),
                   expectedVersion == nil || expectedVersion == version else {
                 throw Failure("Missing or incompatible app at \(app.path). Run swift run ogbuild app first.")
             }
-            var name = "Obsidian-Games-\(version)"
+            var name = BundleInfo.releaseZip(version: version)
             if let revision {
                 guard revision.wholeMatch(of: /[a-fA-F0-9]{7,64}/) != nil else { throw Failure("Invalid snapshot revision.") }
                 name += "-\(revision.prefix(7))"

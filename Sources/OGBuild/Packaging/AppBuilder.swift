@@ -5,7 +5,6 @@ import ObsidianCore
 /// bundle, then checks the result before it replaces the build or the install.
 struct AppBuilder {
     static let name = BundleInfo.appName
-    static let identifier = "dev.lazuee.ObsidianGamesInstaller"
     static let app = Paths.build.appending(path: "\(name).app")
     private static let executables = ["ObsidianGames", "ogctl"]
 
@@ -118,7 +117,7 @@ struct AppBuilder {
 
     private static var info: [String: Any] {
         [
-            "CFBundleExecutable": "ObsidianGames", "CFBundleIdentifier": identifier,
+            "CFBundleExecutable": "ObsidianGames", "CFBundleIdentifier": BundleInfo.installerID,
             "CFBundleName": name, "CFBundleDisplayName": name, "CFBundlePackageType": "APPL",
             "CFBundleInfoDictionaryVersion": "6.0", "CFBundleDevelopmentRegion": "en",
             "CFBundleShortVersionString": Paths.version, "CFBundleVersion": Paths.buildNumber,
@@ -136,13 +135,16 @@ struct AppBuilder {
         ]
     }
 
+    /// The Info.plist of an app this tool built, nil for any other app.
+    static func info(of app: URL) -> NSDictionary? {
+        let info = NSDictionary(contentsOf: app.appending(path: "Contents/Info.plist"))
+        return info?["CFBundleIdentifier"] as? String == BundleInfo.installerID ? info : nil
+    }
+
     private func replace(_ destination: URL, cloning source: URL? = nil, populate: (URL) throws -> Void) throws {
         try Files.stage(destination, cloning: source) { stage in
-            if destination.exists {
-                let plist = destination.appending(path: "Contents/Info.plist")
-                guard NSDictionary(contentsOf: plist)?["CFBundleIdentifier"] as? String == Self.identifier else {
-                    throw Failure("Cannot replace an unrecognized app at \(destination.path).")
-                }
+            if destination.exists, Self.info(of: destination) == nil {
+                throw Failure("Cannot replace an unrecognized app at \(destination.path).")
             }
             try populate(stage)
             try tools.run("/usr/bin/codesign", ["--verify", "--strict", "--deep", stage.path])

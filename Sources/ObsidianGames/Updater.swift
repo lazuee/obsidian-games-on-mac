@@ -1,4 +1,5 @@
 import AppKit
+import ObsidianCore
 import Sparkle
 
 /// Patch 028 opens a new copy of the app with `--check-for-updates <launcher pid>`. It skips the
@@ -6,8 +7,6 @@ import Sparkle
 @MainActor
 final class Updater: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     static let flag = "--check-for-updates"
-    /// Read once by the next launch (Runner): the updated app syncs the bottle, then opens the launcher.
-    static let syncAfterUpdate = "syncAfterUpdate"
     private static var shared: Updater?
 
     private var controller: SPUStandardUpdaterController?
@@ -57,7 +56,7 @@ final class Updater: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     func updater(_ updater: SPUUpdater, shouldPostponeRelaunchForUpdate item: SUAppcastItem,
                  untilInvokingBlock installHandler: @escaping () -> Void) -> Bool {
         installing = true
-        UserDefaults.standard.set(true, forKey: Self.syncAfterUpdate)
+        UserDefaults.standard.set(true, forKey: BundleInfo.Defaults.syncAfterUpdate)
         guard let launcher, let app = NSRunningApplication(processIdentifier: launcher) else { return false }
         app.terminate()
         Task {

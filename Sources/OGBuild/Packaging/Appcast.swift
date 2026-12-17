@@ -9,13 +9,14 @@ enum Appcast {
     private static let signer = Paths.source.appending(path: ".build/artifacts/sparkle/Sparkle/bin/sign_update")
 
     static func create(zip: URL, version: String, notes: String, key: String, in output: URL) throws -> URL {
-        guard ReleaseArchive.validVersion(version), zip.lastPathComponent == "Obsidian-Games-\(version).zip" else {
+        guard ReleaseArchive.validVersion(version),
+              zip.lastPathComponent == BundleInfo.releaseZip(version: version) + ".zip" else {
             throw Failure("Expected the release ZIP of version \(version).")
         }
         guard signer.executable else { throw Failure("Missing \(signer.path). Run swift package resolve.") }
         let signature = try sign(zip, key: key)
         let length = try Files.fm.attributesOfItem(atPath: zip.path)[.size] as? Int ?? 0
-        let release = "https://github.com/\(BundleInfo.repository)/releases"
+        let release = BundleInfo.releasesURL
         let date = DateFormatter()
         date.locale = Locale(identifier: "en_US_POSIX")
         date.dateFormat = "EEE, dd MMM yyyy HH:mm:ss Z"

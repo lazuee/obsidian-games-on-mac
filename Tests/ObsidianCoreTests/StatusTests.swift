@@ -37,3 +37,7 @@ private func status(engine: Bool, game: Bool, patches: EngineStatus.Patches, unp
         #expect(!action.needsPrebuilt)
     }
 }
+
+@Test func releaseZipKeepsTheUpdaterName() {
+    #expect(BundleInfo.releaseZip(version: "1.2.3") == "Obsidian-Games-1.2.3")
+}

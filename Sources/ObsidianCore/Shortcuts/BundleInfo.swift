@@ -4,15 +4,33 @@ import Foundation
 /// Info.plist from them, and the app writes the game and helper bundles.
 package enum BundleInfo {
     package static let appName = "Obsidian Games"
+    package static let gameName = "ROS: Origin"
+    package static let installerID = "dev.lazuee.ObsidianGamesInstaller"
+    package static let bottleID = "dev.lazuee.ObsidianGames.bottle"
+    package static let gameID = "dev.lazuee.ROSOrigin"
+    package static let guardID = "dev.lazuee.ObsidianGames.AlphaGuard"
+    package static let launcherID = "dev.lazuee.ObsidianGames.launcher"
     package static let minimumSystem = "26.0"
     package static let copyright = "Unofficial. Not made, endorsed or supported by Obsidian Games."
     package static let downloadsUsage = "Obsidian Games looks in Downloads for the ROS: Origin installer."
     package static let desktopUsage = "Obsidian Games saves a diagnostic ZIP to your Desktop when you choose Collect Logs."
     package static let microphoneUsage = "Voice chat in ROS: Origin (CCMini) uses the microphone."
     package static let repository = "lazuee/obsidian-games-on-mac"
+    package static let releasesURL = "https://github.com/\(repository)/releases"
     /// Release workflow uploads the appcast to every release; `latest` skips drafts and prereleases.
-    package static let feedURL = "https://github.com/\(repository)/releases/latest/download/appcast.xml"
+    package static let feedURL = "\(releasesURL)/latest/download/appcast.xml"
     /// Sparkle accepts only archives signed with the matching private key (the
     /// SPARKLE_ED_PRIVATE_KEY secret of the release workflow).
     package static let updateKey = "tYyunrcCEYGyU1MYgRLWkMzR3+W+xOO5TmdgYuQNAw0="
+
+    /// The old patch 028 updater (v1.0.0, v1.0.1) requests this exact name
+    /// from the version tag, without the `.zip` extension.
+    package static func releaseZip(version: String) -> String { "Obsidian-Games-\(version)" }
+
+    /// The app's UserDefaults keys.
+    package enum Defaults {
+        package static let lastLaunchFailure = "lastLaunchFailure"
+        /// Read once by the next launch: the updated app syncs the bottle, then opens the launcher.
+        package static let syncAfterUpdate = "syncAfterUpdate"
+    }
 }

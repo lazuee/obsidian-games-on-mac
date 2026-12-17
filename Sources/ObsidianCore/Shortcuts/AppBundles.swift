@@ -2,13 +2,17 @@ import Foundation
 import Security
 
 struct AppBundles {
-    static let bottle = AppBundles(path: Paths.bottle, id: "dev.lazuee.ObsidianGames.bottle", name: BundleInfo.appName,
+    static let bottle = AppBundles(path: Paths.bottle, id: BundleInfo.bottleID, name: BundleInfo.appName,
                                    icon: "obsidian-games", loader: nil)
-    static let game = AppBundles(path: Paths.gameApp, id: "dev.lazuee.ROSOrigin", name: "ROS: Origin",
-                                 icon: "ros", loader: "ros64.exe")
-    static let guardApp = AppBundles(path: Paths.guardApp, id: "dev.lazuee.ObsidianGames.AlphaGuard",
+    static let game = AppBundles(path: Paths.gameApp, id: BundleInfo.gameID, name: BundleInfo.gameName,
+                                 icon: "ros", loader: "ros64.exe", extra: [
+                                     "LSApplicationCategoryType": "public.app-category.action-games",
+                                     "LSSupportsGameMode": true,
+                                     "NSMicrophoneUsageDescription": BundleInfo.microphoneUsage,
+                                 ])
+    static let guardApp = AppBundles(path: Paths.guardApp, id: BundleInfo.guardID,
                                      name: "AlphaGuard", icon: "agc", loader: "agc.exe")
-    static let launcher = AppBundles(path: Paths.launcher, id: "dev.lazuee.ObsidianGames.launcher",
+    static let launcher = AppBundles(path: Paths.launcher, id: BundleInfo.launcherID,
                                      name: BundleInfo.appName, icon: "obsidian-games", loader: "obs_launcher.exe")
     static let apps = [game, guardApp, launcher]
 
@@ -21,6 +25,8 @@ struct AppBundles {
     let path: URL
     let id, name, icon: String
     let loader: String?
+    /// Info.plist keys of this bundle alone, over the shared ones.
+    var extra: [String: any Sendable] = [:]
 
     // Signing embeds a different signature in every copy of run. Compare
     // the source build ID in the sealed plist and verify the signed bundle.
@@ -36,7 +42,7 @@ struct AppBundles {
     private var metadata: [String: Any] {
         var result: [String: Any] = [
             "CFBundleName": name, "CFBundleDisplayName": name, "CFBundleIdentifier": id,
-            "CFBundleExecutable": loader == nil ? "bottle" : "run",
+            "CFBundleExecutable": toolName,
             "CFBundlePackageType": "APPL", "CFBundleInfoDictionaryVersion": "6.0",
             "CFBundleShortVersionString": Paths.version, "CFBundleVersion": Paths.buildNumber,
             "CFBundleDevelopmentRegion": "en", "LSMinimumSystemVersion": BundleInfo.minimumSystem,
@@ -50,20 +56,19 @@ struct AppBundles {
             result["NSHumanReadableCopyright"] = BundleInfo.copyright
             result["LSApplicationCategoryType"] = "public.app-category.utilities"
         }
-        if id == Self.game.id {
-            result["LSApplicationCategoryType"] = "public.app-category.action-games"
-            result["LSSupportsGameMode"] = true
-            result["NSMicrophoneUsageDescription"] = BundleInfo.microphoneUsage
-        }
+        for (key, value) in extra { result[key] = value }
         return result
     }
+
+    /// The bottle runs its helper as `bottle`; the Wine apps run theirs as `run`.
+    private var toolName: String { loader == nil ? "bottle" : "run" }
 
     private var assetFolder: URL {
         icon == "obsidian-games" ? Paths.source : Paths.source.appending(path: icon)
     }
 
-    private var resources: URL {
-        loader == nil ? Paths.resources : path.appending(path: "Contents/Resources")
+    private func resources(in app: URL) -> URL {
+        loader == nil ? Paths.resources : app.appending(path: "Contents/Resources")
     }
 
     private func drift() -> [String] {
@@ -85,7 +90,7 @@ struct AppBundles {
         }.sorted()
         var issues = bad.isEmpty ? [] : ["App metadata: \(label) \(bad.joined(separator: ", "))"]
         let macOS = path.appending(path: "Contents/MacOS")
-        let tool = macOS.appending(path: loader == nil ? "bottle" : "run")
+        let tool = macOS.appending(path: toolName)
         if loader == nil, !Files.matches(helper, tool, mode: 0o755) {
             issues.append(tool.relative(to: Paths.support))
         }
@@ -101,7 +106,7 @@ struct AppBundles {
             }
         }
         for file in ["Assets.car", "\(icon).icns"] {
-            let src = assetFolder.appending(path: file), dest = resources.appending(path: file)
+            let src = assetFolder.appending(path: file), dest = resources(in: path).appending(path: file)
             if src.exists && !Files.fm.contentsEqual(atPath: src.path, andPath: dest.path) {
                 issues.append(dest.relative(to: Paths.resources))
             }
@@ -119,13 +124,13 @@ struct AppBundles {
 
     private func write(to dest: URL) throws {
         let contents = dest.appending(path: "Contents")
-        let assets = loader == nil ? Paths.resources : contents.appending(path: "Resources")
+        let assets = resources(in: dest)
         try assets.makeDirectory()
-        let tool = contents.appending(path: loader == nil ? "MacOS/bottle" : "MacOS/run")
+        let tool = contents.appending(path: "MacOS/\(toolName)")
         try Files.copy(Paths.tool, to: tool, mode: 0o755)
         let data = try PropertyListSerialization.data(fromPropertyList: metadata, format: .xml, options: 0)
         try data.write(to: contents.appending(path: "Info.plist"), options: .atomic)
-        let source = assetFolder.appending(path: "\(icon).icns").exists ? assetFolder : resources
+        let source = assetFolder.appending(path: "\(icon).icns").exists ? assetFolder : resources(in: path)
         for name in ["Assets.car", "\(icon).icns"] {
             let file = source.appending(path: name)
             if file.exists && file.path != assets.appending(path: name).path {

@@ -9,7 +9,7 @@ final class Runner {
     private(set) var setupFile: URL?
     private(set) var setupProblem = ""
     private(set) var checkingSetup = false
-    private(set) var launchFailure = UserDefaults.standard.string(forKey: "lastLaunchFailure") ?? ""
+    private(set) var launchFailure = UserDefaults.standard.string(forKey: BundleInfo.Defaults.lastLaunchFailure) ?? ""
     private(set) var launching = false
     private(set) var launched = false
     private(set) var busy = false
@@ -32,8 +32,8 @@ final class Runner {
             // Cleared before launch(), which never returns. --sync-after-update
             // comes from the old patch 028 updater (v1.0.0, v1.0.1).
             let updated = CommandLine.arguments.contains("--sync-after-update")
-                || UserDefaults.standard.bool(forKey: Updater.syncAfterUpdate)
-            UserDefaults.standard.removeObject(forKey: Updater.syncAfterUpdate)
+                || UserDefaults.standard.bool(forKey: BundleInfo.Defaults.syncAfterUpdate)
+            UserDefaults.standard.removeObject(forKey: BundleInfo.Defaults.syncAfterUpdate)
             let installer = try Installer()
             let state = installer.status()
             status = state
@@ -168,7 +168,7 @@ final class Runner {
         guard !working else { return }
         launching = true
         launchFailure = ""
-        UserDefaults.standard.removeObject(forKey: "lastLaunchFailure")
+        UserDefaults.standard.removeObject(forKey: BundleInfo.Defaults.lastLaunchFailure)
         Task {
             let process = Process()
             let pipe = Pipe()
@@ -192,7 +192,7 @@ final class Runner {
             } catch { launchFailure = error.localizedDescription }
             launching = false
             launched = false
-            UserDefaults.standard.set(launchFailure, forKey: "lastLaunchFailure")
+            UserDefaults.standard.set(launchFailure, forKey: BundleInfo.Defaults.lastLaunchFailure)
             if status?.needsSync == true { fail(launchFailure) }
         }
     }
