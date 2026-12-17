@@ -1,0 +1,62 @@
+import Foundation
+
+/// Where one user's install lives. Everything derives from a home folder and
+/// a few root overrides, so a test can put all of it under a temporary home.
+package struct Locations: Sendable, Equatable {
+    package let home: URL
+    package let support: URL
+    package let logs: URL
+    package let cache: URL
+    package let downloads: URL
+    /// The game's folder in the prefix. Patch 027 reads it from OG_GAME_DIR.
+    package let game: URL
+
+    package init(environment: [String: String], home: URL) {
+        func path(_ key: String, _ fallback: URL) -> URL {
+            guard let value = environment[key], !value.isEmpty else { return fallback }
+            return URL(filePath: value)
+        }
+        let name = BundleInfo.appName
+        self.home = home
+        support = path("OG_SUPPORT", home.appending(path: "Library/Application Support/\(name)"))
+        logs = path("OG_LOGS", home.appending(path: "Library/Logs/\(name)"))
+        cache = path("OG_CACHE", home.appending(path: "Library/Caches/\(name)"))
+        downloads = path("OG_DOWNLOADS", cache.appending(path: "downloads"))
+        game = path("OG_GAME_DIR", Self.prefix(in: support).appending(path: "drive_c/ObsidianGames"))
+    }
+
+    /// The overrides that rebuild these locations in a child process, such
+    /// as the generated app helpers that Wine starts.
+    package var exported: [String: String] {
+        ["OG_SUPPORT": support.path, "OG_LOGS": logs.path, "OG_CACHE": cache.path,
+         "OG_DOWNLOADS": downloads.path, "OG_GAME_DIR": game.path]
+    }
+
+    var config: URL { support.appending(path: "config.conf") }
+    var ready: URL { support.appending(path: "ready") }
+    var log: URL { logs.appending(path: "install.log") }
+    var wineLog: URL { logs.appending(path: "wine.log") }
+    var build: URL { cache.appending(path: "build") }
+
+    private static func prefix(in support: URL) -> URL {
+        support.appending(path: "bottle.app/Contents/Resources/prefix")
+    }
+
+    var bottle: URL { support.appending(path: "bottle.app") }
+    var resources: URL { bottle.appending(path: "Contents/Resources") }
+    var writer: URL { bottle.appending(path: "Contents/MacOS/bottle") }
+    var engine: EngineLayout { EngineLayout(root: resources.appending(path: "wine")) }
+    var prefix: URL { Self.prefix(in: support) }
+    var users: URL { prefix.appending(path: "drive_c/users") }
+    var roaming: URL { users.appending(path: "crossover/AppData/Roaming") }
+    var gameApp: URL { resources.appending(path: "ROS Origin.app") }
+    var guardApp: URL { resources.appending(path: "AlphaGuard.app") }
+    var launcher: URL { resources.appending(path: "\(BundleInfo.appName).app") }
+    var legacyLauncher: URL { resources.appending(path: "\(BundleInfo.appName) Launcher.app") }
+
+    func roamingProfiles() throws -> [URL] {
+        guard users.isDirectory else { return [] }
+        return try FileManager.default.contentsOfDirectory(atPath: users.path)
+            .map { users.appending(path: "\($0)/AppData/Roaming") }.filter(\.isDirectory)
+    }
+}

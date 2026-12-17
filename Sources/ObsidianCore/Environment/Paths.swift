@@ -2,35 +2,36 @@ import Foundation
 
 package enum Paths {
     package static let env = ProcessInfo.processInfo.environment
-    static let home = path("HOME", FileManager.default.homeDirectoryForCurrentUser)
-    private static let name = BundleInfo.appName
-    static let support = path("OG_SUPPORT", home.appending(path: "Library/Application Support/\(name)"))
-    static let logs = path("OG_LOGS", home.appending(path: "Library/Logs/\(name)"))
-    package static let cache = path("OG_CACHE", home.appending(path: "Library/Caches/\(name)"))
-    package static let downloads = path("OG_DOWNLOADS", cache.appending(path: "downloads"))
-    package static let build = path("OG_BUILD", cache.appending(path: "build"))
-    static let log = path("OG_LOGFILE", logs.appending(path: "install.log"))
-    static let wineLog = logs.appending(path: "wine.log")
-    package static let installedApp = path("OG_APP_INSTALL", URL(filePath: "/Applications/\(name).app"))
-    static let config = support.appending(path: "config.conf")
-    static let ready = support.appending(path: "ready")
-    static let bottle = path("OG_BOTTLE", support.appending(path: "bottle.app"))
-    static let resources = path("OG_RESOURCES", bottle.appending(path: "Contents/Resources"))
-    static let engine = path("OG_ENGINE", resources.appending(path: "wine"))
-    static let prefix = path("OG_PREFIX", resources.appending(path: "prefix"))
-    static let game = path("OG_GAME_DIR", prefix.appending(path: "drive_c/ObsidianGames"))
-    static let users = prefix.appending(path: "drive_c/users")
-    static let roaming = users.appending(path: "crossover/AppData/Roaming")
-    static let gameApp = path("OG_GAME_APP", resources.appending(path: "ROS Origin.app"))
-    static let guardApp = path("OG_AGC_APP", resources.appending(path: "AlphaGuard.app"))
-    static let defaultLauncher = resources.appending(path: "\(name).app")
-    static let launcher = path("OG_LAUNCHER_APP", defaultLauncher)
-    static let legacyLauncher = resources.appending(path: "\(name) Launcher.app")
-    static let layout = EngineLayout(root: engine)
+    /// The process's own locations, until every module takes them as a value.
+    static let locations = Locations(environment: env, home: path("HOME", FileManager.default.homeDirectoryForCurrentUser))
+    static let home = locations.home
+    static let support = locations.support
+    static let logs = locations.logs
+    package static let cache = locations.cache
+    package static let downloads = locations.downloads
+    package static let build = locations.build
+    static let log = locations.log
+    static let wineLog = locations.wineLog
+    package static let installedApp = path("OG_APP_INSTALL", URL(filePath: "/Applications/\(BundleInfo.appName).app"))
+    static let config = locations.config
+    static let ready = locations.ready
+    static let bottle = locations.bottle
+    static let resources = locations.resources
+    static let engine = locations.engine.root
+    static let prefix = locations.prefix
+    static let game = locations.game
+    static let users = locations.users
+    static let roaming = locations.roaming
+    static let gameApp = locations.gameApp
+    static let guardApp = locations.guardApp
+    static let defaultLauncher = locations.launcher
+    static let launcher = locations.launcher
+    static let legacyLauncher = locations.legacyLauncher
+    static let layout = locations.engine
     static let wine = layout.wine
     static let server = layout.server
     static let loader = layout.loader
-    static let writer = bottle.appending(path: "Contents/MacOS/bottle")
+    static let writer = locations.writer
     static let executable = Bundle.main.executableURL ?? URL(filePath: CommandLine.arguments[0])
     /// The ogctl beside the app's (or a checkout's) executable.
     package static let ogctl = executable.parent.appending(path: "ogctl")
@@ -59,21 +60,9 @@ package enum Paths {
     package static let buildNumber = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
         ?? value("BUILD_NUMBER") ?? version
 
-    static let environment: [String: String] = {
-        let locations = [
-            ("OG_SUPPORT", support), ("OG_LOGS", logs), ("OG_CACHE", cache), ("OG_BOTTLE", bottle),
-            ("OG_RESOURCES", resources), ("OG_ENGINE", engine), ("OG_PREFIX", prefix),
-            ("OG_GAME_APP", gameApp), ("OG_AGC_APP", guardApp), ("OG_LAUNCHER_APP", launcher),
-            ("OG_GAME_DIR", game), ("OG_DOWNLOADS", downloads), ("OG_BUILD", build),
-        ]
-        return Dictionary(uniqueKeysWithValues: locations.map { ($0, $1.path) })
-    }()
+    static let environment = locations.exported
 
-    static func roamingProfiles() throws -> [URL] {
-        guard users.isDirectory else { return [] }
-        return try FileManager.default.contentsOfDirectory(atPath: users.path)
-            .map { users.appending(path: "\($0)/AppData/Roaming") }.filter(\.isDirectory)
-    }
+    static func roamingProfiles() throws -> [URL] { try locations.roamingProfiles() }
 
     // A directory swap discards the old tree. Overrides and symlinks can
     // put normally separate data inside a managed directory.
