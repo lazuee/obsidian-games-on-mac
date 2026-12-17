@@ -55,38 +55,11 @@ package struct Settings {
             env["WINE_D3DCOMPILER_CACHE"] = "Z:" + cache.path.replacingOccurrences(of: "/", with: "\\")
         }
 
-        let result = try Self.render(fps: value("MAX_FPS"), hdr: value("GAME_HDR"), in: locations)
+        let result = try RendererConfig.write(fps: value("MAX_FPS"), hdr: value("GAME_HDR"), in: locations)
         if result == .custom { env["WINE_MAC_CUSTOM_MTLD3D"] = "1" }
     }
 
     private func value(_ key: String) -> String {
         values[key] ?? Self.defaults.first { $0.key == key }?.value ?? ""
-    }
-
-    // These exit codes are the Settings menu's ABI, not generic failures.
-    package enum RendererResult: Int32 { case written = 0, custom = 3, missing = 4 }
-
-    package static func render(fps: String, hdr: String, in locations: Locations) throws -> RendererResult {
-        let marker = "# written by Obsidian Games on Mac (launch.sh, MAX_FPS and GAME_HDR in config.conf)"
-        let previous = "# written by Obsidian Games on Mac (launch.sh, MAX_FPS in config.conf)"
-        let enable = ["1", "y", "yes", "true", "on"].contains(hdr)
-        var text = "\(marker)\ncolor.hdr.enable = \(enable)\n"
-        if let limit = UInt(fps), limit > 0 { text += "present.maxFps = \(limit)\n" }
-        let root = locations.game.appending(path: "RosOrigin")
-        guard root.isDirectory else { return .missing }
-        let children = try Files.fm.contentsOfDirectory(atPath: root.path)
-            .filter { !$0.hasPrefix(".") }.map { root.appending(path: $0) }
-        var result = RendererResult.missing
-        for folder in [root] + children where folder.appending(path: "ros64.exe").regularFileTarget != nil {
-            let conf = folder.appending(path: "mtld3d.conf")
-            if conf.isLink { result = .custom; continue }
-            if conf.exists {
-                let first = (try? String(contentsOf: conf, encoding: .utf8))?.components(separatedBy: .newlines).first
-                guard first == marker || first == previous else { result = .custom; continue }
-            }
-            try Files.write(text, to: conf)
-            if result != .custom { result = .written }
-        }
-        return result
     }
 }

@@ -54,7 +54,7 @@ private let game = HelperInvocation.perform(.game(URL(filePath: "a b.exe").stand
     try Files.temporary(beside: temp) { home in
         let game = home.appending(path: "Game Files")
         let locations = Locations(environment: ["OG_GAME_DIR": game.path], home: home, userCache: nil)
-        func save() throws -> Int32 { try Settings.render(fps: "60", hdr: "1", in: locations).rawValue }
+        func save() throws -> Int32 { try RendererConfig.write(fps: "60", hdr: "1", in: locations).rawValue }
 
         #expect(try save() == 4)
         try Files.write("game", to: game.appending(path: "RosOrigin/x64/ros64.exe"))
