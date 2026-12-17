@@ -2,8 +2,6 @@ import Foundation
 
 package enum Paths {
     package static let env = ProcessInfo.processInfo.environment
-    /// The process's own locations, until every module takes them as a value.
-    package static let locations = Locations(environment: env, home: userHome, userCache: userCache)
     package static let userHome = path("HOME", FileManager.default.homeDirectoryForCurrentUser)
 
     /// The folder `getconf DARWIN_USER_CACHE_DIR` prints. macOS may empty it at any time.
@@ -12,33 +10,8 @@ package enum Paths {
         guard confstr(_CS_DARWIN_USER_CACHE_DIR, &buffer, buffer.count) > 0 else { return nil }
         return URL(filePath: String(decoding: buffer.prefix { $0 != 0 }.map(UInt8.init), as: UTF8.self))
     }
-    static let home = locations.home
-    static let support = locations.support
-    static let logs = locations.logs
-    package static let cache = locations.cache
-    package static let downloads = locations.downloads
-    package static let build = locations.build
-    static let log = locations.log
-    static let wineLog = locations.wineLog
+
     package static let installedApp = path("OG_APP_INSTALL", URL(filePath: "/Applications/\(BundleInfo.appName).app"))
-    static let config = locations.config
-    static let ready = locations.ready
-    static let bottle = locations.bottle
-    static let resources = locations.resources
-    static let engine = locations.engine.root
-    static let prefix = locations.prefix
-    static let game = locations.game
-    static let users = locations.users
-    static let roaming = locations.roaming
-    static let gameApp = locations.gameApp
-    static let guardApp = locations.guardApp
-    static let launcher = locations.launcher
-    static let legacyLauncher = locations.legacyLauncher
-    static let layout = locations.engine
-    static let wine = layout.wine
-    static let server = layout.server
-    static let loader = layout.loader
-    static let writer = locations.writer
     static let executable = Bundle.main.executableURL ?? URL(filePath: CommandLine.arguments[0])
     /// The ogctl beside the app's (or a checkout's) executable.
     package static let ogctl = executable.parent.appending(path: "ogctl")
@@ -49,7 +22,10 @@ package enum Paths {
     static let checkout = executable.parent.lastPathComponent != "MacOS" ||
         executable.parent.parent.lastPathComponent != "Contents"
     package static let source: URL = {
-        if executable.lastPathComponent == "run" { return resources }
+        // A generated app's helper reads its bottle's copy of the app resources.
+        if executable.lastPathComponent == "run" {
+            return Locations(environment: env, home: userHome, userCache: nil).resources
+        }
         #if !OG_DISTRIBUTION
         if checkout {
             let root = URL(filePath: #filePath).parent.parent.parent.parent
@@ -66,8 +42,6 @@ package enum Paths {
         ?? value("VERSION") ?? "0.0.1"
     package static let buildNumber = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
         ?? value("BUILD_NUMBER") ?? version
-
-    static func roamingProfiles() throws -> [URL] { try locations.roamingProfiles() }
 
     /// An environment variable, or nil when it is unset or empty.
     package static func value(_ key: String) -> String? {
