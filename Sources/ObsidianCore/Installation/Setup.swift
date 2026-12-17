@@ -30,8 +30,21 @@ package enum Setup {
         }
     }
 
-    private static func listing(_ zip: URL) throws -> String {
-        try ProcessRunner.capture("/usr/bin/unzip", ["-Z1", zip.path])
+    private static func isZip(_ file: URL) -> Bool {
+        !file.isDirectory && file.pathExtension.lowercased() == "zip"
+    }
+
+    /// A zip passes on its size and listing, before anything extracts it.
+    private static func checkZip(_ zip: URL, minimum: Int64) throws {
+        try checkSize(zip, minimum: minimum)
+        let list = try ProcessRunner.capture("/usr/bin/unzip", ["-Z1", zip.path])
+            .split(whereSeparator: \.isNewline).map(String.init)
+        guard let path = list.first(where: { isSetup(($0 as NSString).lastPathComponent) }) else {
+            throw Failure("Not the installer: there is no setup .exe in it.")
+        }
+        let folder = (path as NSString).deletingLastPathComponent
+        let siblings = list.filter { ($0 as NSString).deletingLastPathComponent == folder }
+        try checkParts((path as NSString).lastPathComponent, names: siblings.map { ($0 as NSString).lastPathComponent })
     }
 
     private static func checkParts(_ exe: String, names: [String]) throws {
@@ -76,37 +89,29 @@ package enum Setup {
         let siblings = try Files.fm.contentsOfDirectory(at: exe.parent.resolvingSymlinksInPath(),
                                                        includingPropertiesForKeys: [.isRegularFileKey])
         try checkParts(exe.lastPathComponent, names: siblings.filter(usable).map(\.lastPathComponent))
+        let bytes = try Data(contentsOf: exe, options: .mappedIfSafe)
+        guard bytes.range(of: Data("OBSIDIAN SOFTWARE DEVELOPMENT".utf8)) != nil else {
+            throw Failure("Not the installer: it is not made by Obsidian Games.")
+        }
         return exe
     }
 
     /// Why `file` is not the game's installer, or nil when it is.
     package static func problem(_ file: URL, minimumZip: Int64 = fullZipBytes) -> String? {
         do {
-            if file.pathExtension.lowercased() == "zip" {
-                try checkSize(file, minimum: minimumZip)
-                let list = try listing(file).split(whereSeparator: \.isNewline).map(String.init)
-                guard let path = list.first(where: { isSetup(($0 as NSString).lastPathComponent) }) else {
-                    throw Failure("Not the installer: there is no setup .exe in it.")
-                }
-                let folder = (path as NSString).deletingLastPathComponent
-                let siblings = list.filter { ($0 as NSString).deletingLastPathComponent == folder }
-                try checkParts((path as NSString).lastPathComponent, names: siblings.map { ($0 as NSString).lastPathComponent })
-            } else {
-                let setup = try executable(in: file)
-                let bytes = try Data(contentsOf: setup, options: .mappedIfSafe)
-                guard bytes.range(of: Data("OBSIDIAN SOFTWARE DEVELOPMENT".utf8)) != nil else {
-                    throw Failure("Not the installer: it is not made by Obsidian Games.")
-                }
-            }
+            if isZip(file) { try checkZip(file, minimum: minimumZip) } else { _ = try executable(in: file) }
             return nil
         } catch { return error.localizedDescription }
     }
 
+    /// Runs `run` with the setup in `file`, after the checks `problem(_:)`
+    /// makes. An extracted zip's setup is checked again: its listing can't
+    /// show who made it.
     static func withInstaller(_ file: URL, in locations: Locations, report: Reporter, minimumZip: Int64 = fullZipBytes,
                               run: (URL) throws -> Void) throws {
         guard file.exists else { throw Failure("\(file.path) is not there.") }
-        if !file.isDirectory && file.pathExtension.lowercased() == "zip" {
-            try checkSize(file, minimum: minimumZip)
+        if isZip(file) {
+            try checkZip(file, minimum: minimumZip)
             report.step("Extracting \(file.lastPathComponent)")
             let scratch = locations.build.appending(path: "game-setup")
             try Files.temporary(beside: scratch) { dir in
