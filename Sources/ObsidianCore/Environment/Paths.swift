@@ -12,30 +12,24 @@ package enum Paths {
     }
 
     package static let installedApp = path("OG_APP_INSTALL", URL(filePath: "/Applications/\(BundleInfo.appName).app"))
-    static let executable = Bundle.main.executableURL ?? URL(filePath: CommandLine.arguments[0])
-    /// The ogctl beside the app's (or a checkout's) executable.
-    package static let ogctl = executable.parent.appending(path: "ogctl")
-    static let tool = executable.lastPathComponent == "bottle" ? executable : ogctl
 
-    // The app, bottle and generated helpers must work after relocation,
-    // without the checkout, SwiftPM resources or an inherited OG_ROOT.
-    static let checkout = executable.parent.lastPathComponent != "MacOS" ||
-        executable.parent.parent.lastPathComponent != "Contents"
-    package static let source: URL = {
-        // A generated app's helper reads its bottle's copy of the app resources.
-        if executable.lastPathComponent == "run" {
-            return Locations(environment: env, home: userHome, userCache: nil).resources
-        }
-        #if !OG_DISTRIBUTION
-        if checkout {
-            let root = URL(filePath: #filePath).parent.parent.parent.parent
-            return path("OG_ROOT", root)
-        }
+    private static var checkoutRoot: URL? {
+        #if OG_DISTRIBUTION
+        return nil
+        #else
+        return path("OG_ROOT", URL(filePath: #filePath).parent.parent.parent.parent)
         #endif
-        return executable.parent.parent.appending(path: "Resources")
-    }()
-    package static let prebuilt = checkout ? path("OG_PREBUILT", source.appending(path: "prebuilt"))
-                                           : source.appending(path: "prebuilt")
+    }
+
+    // Dispatch follows argv[0], but resources must follow the executable after relocation.
+    private static let layout = ExecutableLayout(
+        executable: Bundle.main.executableURL ?? URL(filePath: CommandLine.arguments[0]),
+        checkoutRoot: checkoutRoot,
+        bottleResources: Locations(environment: env, home: userHome, userCache: nil).resources)
+    package static let ogctl = layout.ogctl
+    package static let source = layout.source
+    package static let prebuilt = layout.checkout ? path("OG_PREBUILT", source.appending(path: "prebuilt"))
+                                                  : source.appending(path: "prebuilt")
     package static let patches = path("OG_PATCHES", source.appending(path: "patches"))
 
     package static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
@@ -43,8 +37,8 @@ package enum Paths {
     package static let buildNumber = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
         ?? value("BUILD_NUMBER") ?? version
 
-    package static let build = Build(checkout: checkout, source: source, prebuilt: prebuilt, patches: patches,
-                                     tool: tool, engine: .current, version: version, buildNumber: buildNumber,
+    package static let build = Build(checkout: layout.checkout, source: source, prebuilt: prebuilt, patches: patches,
+                                     tool: layout.tool, engine: .current, version: version, buildNumber: buildNumber,
                                      installedApp: installedApp, environment: env)
 
     /// An environment variable, or nil when it is unset or empty.
@@ -55,6 +49,24 @@ package enum Paths {
 
     package static func path(_ key: String, _ fallback: URL) -> URL {
         value(key).map { URL(filePath: $0) } ?? fallback
+    }
+}
+
+struct ExecutableLayout {
+    let checkout: Bool
+    let ogctl, tool, source: URL
+
+    init(executable: URL, checkoutRoot: @autoclosure () -> URL?, bottleResources: @autoclosure () -> URL) {
+        let role = HelperRole(executable: executable)
+        let bin = executable.parent
+        checkout = bin.lastPathComponent != "MacOS" || bin.parent.lastPathComponent != "Contents"
+        ogctl = bin.appending(path: HelperRole.cli.rawValue)
+        tool = role == .bottle ? executable : ogctl
+
+        // The generated apps have their own icons but use the bottle's shared resources.
+        if role == .shortcut { source = bottleResources() }
+        else if checkout, let root = checkoutRoot() { source = root }
+        else { source = bin.parent.appending(path: "Resources") }
     }
 }
 
