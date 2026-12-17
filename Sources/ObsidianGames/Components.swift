@@ -11,6 +11,7 @@ struct StepRow: View {
             Image(systemName: done ? "checkmark.circle.fill" : current ? "circle.circle" : "circle")
                 .foregroundStyle(done ? Color.green : current ? Color.accentColor : Color.secondary)
                 .font(.title3)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.headline)
                 Text(detail).font(.callout).foregroundStyle(.secondary)
@@ -18,6 +19,9 @@ struct StepRow: View {
             }
             Spacer(minLength: 0)
         }
+        // VoiceOver hears the state the icon shows only by shape and color
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(done ? "Done" : current ? "Next step" : "Not started")
     }
 }
 
@@ -46,11 +50,15 @@ extension ContentView {
             GroupBox {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 6) {
-                        if runner.failed {
-                            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red)
-                        } else if runner.done {
-                            Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                        // the phase beside it already says Done or Failed
+                        Group {
+                            if runner.failed {
+                                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red)
+                            } else if runner.done {
+                                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                            }
                         }
+                        .accessibilityHidden(true)
                         Text(runner.phase).font(.headline)
                         Spacer()
                     }
@@ -80,6 +88,7 @@ extension ContentView {
                 .foregroundStyle(.white)
                 .frame(width: 38, height: 38)
                 .background(RoundedRectangle(cornerRadius: 9).fill(.tint))
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 Text(title).font(.title2.bold())
                     .fixedSize(horizontal: false, vertical: true)
