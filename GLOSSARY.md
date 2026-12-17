@@ -1,0 +1,26 @@
+# Obsidian Games on Mac
+
+Sets up a patched CrossOver Wine on Apple silicon to run ROS: Origin through
+the Obsidian Games launcher.
+
+## Language
+
+**Locations**:
+Where one user's install lives: their home folder, the support folder (holding
+the bottle, settings and the ready marker), the logs and the cache.
+_Avoid_: Paths, bottle (for the whole set)
+
+**Bottle**:
+The app bundle in the support folder that holds the engine, the prefix and the
+game's Wine apps.
+_Avoid_: Install, Wine folder
+
+**Engine**:
+The CrossOver Wine build in the bottle, with the project's patched components
+installed over it.
+_Avoid_: Wine (alone), runtime
+
+**Prefix**:
+The Windows environment inside the bottle where the game and launcher are
+installed.
+_Avoid_: Wine prefix (when unambiguous), drive
