@@ -20,7 +20,7 @@ package struct Installer: Sendable {
 
     package init(send: @escaping @Sendable (InstallEvent) -> Void = { _ in }) throws {
         engine = Engine()
-        report = Reporter(send: send)
+        report = Reporter(send: send, file: Paths.log)
     }
 
     package func verifyResources() throws {

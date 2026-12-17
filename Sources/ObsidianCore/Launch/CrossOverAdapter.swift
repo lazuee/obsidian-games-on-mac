@@ -36,7 +36,8 @@ struct CrossOverAdapter: Sendable {
             env["WINE_MAC_NO_DOCK"] = "1"
             env["WINE_MAC_NO_MINIMIZE"] = "1"
             env["WINE_MAC_ALWAYS_TOP"] = "1"
-            return LaunchCommand(loader: layout.wine, arguments: args, workingDirectory: exe.parent, environment: env)
+            return LaunchCommand(loader: layout.wine, arguments: args, workingDirectory: exe.parent, environment: env,
+                                 log: Paths.log)
         case .launcher(let exe):
             guard engine.issue == nil, Wine.intelPrefix() else {
                 throw Failure("The Wine engine or prefix needs repair. Choose Install Engine.")
@@ -57,7 +58,7 @@ struct CrossOverAdapter: Sendable {
                 "WINE_MSGBOX_AUTO_OK": "Are you sure you want to quit the game?",
             ]) { _, new in new }
             return LaunchCommand(loader: useBundle ? named : layout.wine, arguments: [exe.path],
-                                 workingDirectory: exe.parent, environment: env)
+                                 workingDirectory: exe.parent, environment: env, log: Paths.wineLog)
         }
     }
 }

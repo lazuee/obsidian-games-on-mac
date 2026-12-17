@@ -76,9 +76,10 @@ package enum InstallEvent: Sendable {
 
 struct Reporter: Sendable {
     let send: @Sendable (InstallEvent) -> Void
+    let file: URL
 
     func log(_ message: String) {
-        guard let handle = try? ProcessRunner.appendHandle(Paths.log) else { return }
+        guard let handle = try? ProcessRunner.appendHandle(file) else { return }
         defer { try? handle.close() }
         try? handle.write(contentsOf: Data("\(Date().ISO8601Format()) \(message)\n".utf8))
     }
