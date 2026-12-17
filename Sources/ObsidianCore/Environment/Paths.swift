@@ -32,7 +32,6 @@ package enum Paths {
     static let roaming = locations.roaming
     static let gameApp = locations.gameApp
     static let guardApp = locations.guardApp
-    static let defaultLauncher = locations.launcher
     static let launcher = locations.launcher
     static let legacyLauncher = locations.legacyLauncher
     static let layout = locations.engine

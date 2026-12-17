@@ -30,7 +30,7 @@ struct Wine: Sendable {
         // Wine may start wineserver using the physical path, even when the
         // launcher was invoked through an alias such as /tmp -> /private/tmp.
         var roots = [locations.engine.root, locations.gameApp, locations.guardApp, locations.launcher]
-        if AppBundles.ownsLegacyLauncher { roots.append(locations.legacyLauncher) }
+        if AppBundles.ownsLegacyLauncher(in: locations) { roots.append(locations.legacyLauncher) }
         // stop() may signal matches. Never expand a replaced bundle to
         // another application's directory.
         let physical = roots.filter { !$0.isLink }.compactMap(\.physicalPath)

@@ -43,7 +43,7 @@ package struct Installer: Sendable {
             engineIssue: engine.issue?.relative(to: Paths.resources),
             intelPrefix: Wine.intelPrefix(Paths.prefix),
             unpatched: engine.unpatched().map { $0.relative(to: Paths.resources) },
-            missing: AppBundles.missing + reg.missing,
+            missing: AppBundles.missing(in: Paths.locations) + reg.missing,
             // Drift doesn't count without the game, so don't compare every resource.
             drift: game ? ResourceSync.drift() : [],
             server: wine.serverRunning())
@@ -90,7 +90,7 @@ package struct Installer: Sendable {
     private func run(_ action: Action) throws {
         try locked {
             report.log("Obsidian Games \(Paths.version): \(action)")
-            try AppBundles.checkDestinations(for: action)
+            try AppBundles.checkDestinations(for: action, in: Paths.locations)
             switch action {
             case .engine: try installEngine()
             case .game(let file): try installGame(from: file)
@@ -141,7 +141,7 @@ package struct Installer: Sendable {
 
     func configure() throws {
         report.step("Making the game's apps")
-        try AppBundles.install()
+        try AppBundles.install(in: Paths.locations)
         try ResourceSync.apply()
         report.step("Configuring the bottle")
         try Registry(Paths.locations).configure()
