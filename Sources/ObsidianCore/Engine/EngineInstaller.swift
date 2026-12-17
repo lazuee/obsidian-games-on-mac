@@ -4,8 +4,8 @@ extension Installer {
     func installEngine() throws {
         report.send(.phase("Engine"))
         report.step("Checking this Mac")
-        try Wine.checkHost(mebibytes: 3072)
-        try Wine.recoverBottle()
+        try wine.checkHost(mebibytes: 3072)
+        try wine.recoverBottle()
         try engine.verifyPrebuilt()
         if engine.issue == nil {
             try updateFiles()
@@ -62,8 +62,8 @@ extension Installer {
     }
 
     private func boot(_ prefix: URL, existing: Bool) throws {
-        defer { Wine.flush(prefix) }
-        guard try Wine.run(["wineboot", existing ? "-u" : "--init"], prefix: prefix,
+        defer { wine.flush(prefix) }
+        guard try wine.run(["wineboot", existing ? "-u" : "--init"], prefix: prefix,
                            extra: existing ? [:] : ["WINEARCH": "win64"]) else {
             throw Failure("Could not prepare the Wine prefix. See \(Paths.log.path).")
         }
@@ -78,7 +78,7 @@ extension Installer {
     }
 
     func verifyEngine() throws {
-        guard engine.issue == nil, Wine.intelPrefix(), engine.unpatched().isEmpty else {
+        guard engine.issue == nil, Wine.intelPrefix(Paths.prefix), engine.unpatched().isEmpty else {
             throw Failure("Wine or its prefix did not pass verification. See \(Paths.log.path).")
         }
     }

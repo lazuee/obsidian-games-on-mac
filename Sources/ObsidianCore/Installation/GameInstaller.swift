@@ -3,7 +3,7 @@ import Foundation
 extension Installer {
     func installGame(from file: URL) throws {
         report.send(.phase(BundleInfo.appName))
-        try Wine.requireStopped()
+        try wine.requireStopped()
         try engine.verifyPrebuilt()
         try verifyEngine()
         try Setup.withInstaller(file, in: Paths.locations, report: report) { setup in
@@ -16,7 +16,7 @@ extension Installer {
                 report.warn("The setup reported an error; checking what it installed.")
             }
             if let data = try? Data(contentsOf: log) { report.log(String(decoding: data, as: UTF8.self)) }
-            Wine.server("-w")
+            wine.server("-w")
         }
 
         // The setup can return success even after rolling back its files.

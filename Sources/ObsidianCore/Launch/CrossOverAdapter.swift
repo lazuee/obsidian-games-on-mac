@@ -39,7 +39,7 @@ struct CrossOverAdapter: Sendable {
             return LaunchCommand(loader: layout.wine, arguments: args, workingDirectory: exe.parent, environment: env,
                                  log: Paths.log)
         case .launcher(let exe):
-            guard engine.issue == nil, Wine.intelPrefix() else {
+            guard engine.issue == nil, Wine.intelPrefix(Paths.prefix) else {
                 throw Failure("The Wine engine or prefix needs repair. Choose Install Engine.")
             }
             // Open Anyway can bypass bundle sync. Don't run a replaced stand-in.

@@ -33,7 +33,7 @@ package struct Installer: Sendable {
         return exe
     }
 
-    package var wineRunning: Bool { (try? Wine.processes().isEmpty) == false }
+    package var wineRunning: Bool { (try? wine.processes().isEmpty) == false }
 
     package func status() -> EngineStatus {
         let reg = Registry(Paths.locations)
@@ -41,12 +41,12 @@ package struct Installer: Sendable {
         let facts = StatusFacts(
             game: game,
             engineIssue: engine.issue?.relative(to: Paths.resources),
-            intelPrefix: Wine.intelPrefix(),
+            intelPrefix: Wine.intelPrefix(Paths.prefix),
             unpatched: engine.unpatched().map { $0.relative(to: Paths.resources) },
             missing: AppBundles.missing + reg.missing,
             // Drift doesn't count without the game, so don't compare every resource.
             drift: game ? ResourceSync.drift() : [],
-            server: Wine.serverRunning())
+            server: wine.serverRunning())
         return EngineStatus(title: engine.descriptor.title, name: engine.descriptor.name, facts: facts)
     }
 
@@ -63,6 +63,7 @@ package struct Installer: Sendable {
     }
 
     var adapter: CrossOverAdapter { CrossOverAdapter(engine: engine) }
+    var wine: Wine { Wine(locations: Paths.locations) }
 
     package func launch() throws -> Never {
         try locked {
@@ -96,7 +97,7 @@ package struct Installer: Sendable {
             case .patches: try patch()
             case .sync:
                 report.send(.phase("Closing Wine"))
-                try Wine.stop()
+                try wine.stop()
                 try patch()
                 let verified = status()
                 guard verified.ready else {
@@ -104,7 +105,7 @@ package struct Installer: Sendable {
                     throw Failure("Still out of sync: \(names). See \(Paths.log.path).")
                 }
             case .configure:
-                try Wine.requireStopped()
+                try wine.requireStopped()
                 guard Paths.prefix.appending(path: "user.reg").exists else { throw Failure("Install the Wine engine first.") }
                 try Settings.writeDefaults(Paths.locations)
                 try configure()
@@ -122,11 +123,11 @@ package struct Installer: Sendable {
     private func patch() throws {
         report.send(.phase("Updating the engine"))
         report.step("Checking this Mac")
-        try Wine.checkHost(mebibytes: 256)
-        try Wine.recoverBottle()
+        try wine.checkHost(mebibytes: 256)
+        try wine.recoverBottle()
         report.step("Checking the app's prebuilt files")
         try engine.verifyPrebuilt()
-        guard engine.issue == nil, Wine.intelPrefix() else {
+        guard engine.issue == nil, Wine.intelPrefix(Paths.prefix) else {
             throw Failure("The engine is missing or its original files do not match. Choose Install Engine.")
         }
         report.step("Patching the Wine engine")
@@ -153,7 +154,7 @@ package struct Installer: Sendable {
         let bottle = Paths.bottle
         // A missing bottle still leaves settings behind to remove.
         if bottle.exists {
-            try Wine.requireStopped()
+            try wine.requireStopped()
             try LauncherData.preserveBeforeRemoval()
             report.step("Removing the engine, prefix and game files")
             try Files.fm.removeItem(at: bottle)

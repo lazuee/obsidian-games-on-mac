@@ -79,13 +79,13 @@ extension Installer {
         == shader caches
         \(ShaderCache.summary(in: Paths.locations))
         == wineserver
-        \(Wine.serverRunning() ? "running" : "stopped")
+        \(wine.serverRunning() ? "running" : "stopped")
         == findings in wine.log
         \(logFindings())
         == executables
         \(executableFacts())
         == Wine processes
-        \((try? Wine.processes()) ?? [])
+        \((try? wine.processes()) ?? [])
         """
     }
 
