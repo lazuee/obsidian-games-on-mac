@@ -9,6 +9,7 @@ final class FakeWine: Wine, @unchecked Sendable {
 
     let locations: Locations
     var hasRosetta = true
+    var freeBytes: Int64? = nil
     /// The COFF machine of the kernel32.dll a fresh boot leaves behind.
     var bootMachine: UInt16 = 0x8664
     var registryWorks = true

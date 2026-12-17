@@ -8,8 +8,7 @@ extension Wine {
         try requireStopped()
         try locations.support.makeDirectory()
         try locations.cache.makeDirectory()
-        let attributes = try FileManager.default.attributesOfFileSystem(forPath: locations.support.path)
-        if let available = attributes[.systemFreeSize] as? NSNumber, available.int64Value < mebibytes * 1_048_576 {
+        if let available = freeBytes, available < Int64(mebibytes) * 1_048_576 {
             throw Failure("Not enough free disk space (needs about \(mebibytes) MB).")
         }
     }

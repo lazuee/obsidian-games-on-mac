@@ -16,6 +16,8 @@ enum LaunchPlan: Sendable {
 protocol Wine: Sendable {
     var locations: Locations { get }
     var hasRosetta: Bool { get }
+    /// Free space on the support folder's volume, once it exists; nil when unknown.
+    var freeBytes: Int64? { get }
     /// Waits for the plan's process and tells whether it succeeded.
     func run(_ plan: LaunchPlan) throws -> Bool
     /// Replaces this process with the plan's.

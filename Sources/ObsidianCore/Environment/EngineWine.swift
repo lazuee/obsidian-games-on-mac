@@ -75,4 +75,9 @@ struct EngineWine: Wine {
     }
 
     var hasRosetta: Bool { (try? ProcessRunner.run("/usr/bin/arch", ["-x86_64", "/usr/bin/true"])) == 0 }
+
+    var freeBytes: Int64? {
+        let attributes = try? FileManager.default.attributesOfFileSystem(forPath: locations.support.path)
+        return (attributes?[.systemFreeSize] as? NSNumber)?.int64Value
+    }
 }
