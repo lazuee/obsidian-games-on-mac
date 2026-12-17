@@ -6,18 +6,19 @@ package struct EngineStatus: Sendable, CustomStringConvertible {
     package let engine, game, server: Bool
     package let patches: Patches
     package let unpatched: [String]
+    /// The engine and the game are installed, though a sync may be due.
+    package var installed: Bool { engine && game }
     package var needsSync: Bool { game && patches == .update }
-    package var ready: Bool { engine && game && patches == .ok }
+    /// Installed with nothing to sync: the app can launch straight away.
+    package var ready: Bool { installed && patches == .ok }
 
     /// The key=value lines of the shell releases' `build.sh status`, kept as
-    /// they were: `ready=yes` means the engine and game are installed, even
-    /// when `patches=update` says a sync is due. The `ready` property also
-    /// requires that sync.
+    /// they were for older callers: `ready=yes` means installed.
     package var description: String {
         var lines = ["engine_title=\(title)", "engine_name=\(name)", "engine=\(engine ? "ok" : "missing")",
                      "patched=\(engine ? "ok" : "missing")", "patches=\(patches.rawValue)"]
         lines += unpatched.map { "unpatched_file=\($0)" }
-        lines += ["game=\(game ? "ok" : "missing")", "ready=\(engine && game ? "yes" : "no")",
+        lines += ["game=\(game ? "ok" : "missing")", "ready=\(installed ? "yes" : "no")",
                   "wineserver=\(server ? "running" : "stopped")"]
         return lines.joined(separator: "\n")
     }
