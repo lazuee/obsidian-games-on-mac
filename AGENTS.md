@@ -46,7 +46,8 @@ patches in `patches/`) and `scripts/bundle-command.sh`, the only script.
 
 ## Testing
 
-- `swift test` runs `Tests/ObsidianCoreTests` and must pass before any commit.
+- `swift test` runs `Tests/ObsidianCoreTests` and `Tests/OGBuildTests` and must pass
+  before any commit.
   It needs Xcode (set `DEVELOPER_DIR`); the Command Line Tools lack the
   Testing module. Tests must never touch a real bottle, the real
   `~/Library/Application Support` or `/Applications`: use temporary directories.
