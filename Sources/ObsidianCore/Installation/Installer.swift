@@ -148,8 +148,7 @@ package struct Installer: Sendable {
         try AppBundles.install(in: locations, build: build)
         try ResourceSync.apply(in: locations, from: build)
         report.step("Configuring the bottle")
-        try Registry(locations).configure(with: wine)
-        let missing = Registry(locations).missing
+        let missing = try Registry(locations).apply(via: wine)
         guard missing.isEmpty else { throw Failure("Settings did not take: \(missing.joined(separator: ", ")).") }
     }
 
