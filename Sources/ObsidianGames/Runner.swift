@@ -13,6 +13,8 @@ final class Runner {
     private(set) var launching = false
     private(set) var launched = false
     private(set) var busy = false
+    /// Busy with the engine or the game, not with logs or an uninstall.
+    private(set) var installing = false
     private(set) var phase = ""
     private(set) var step = ""
     private(set) var fraction: Double?
@@ -72,6 +74,10 @@ final class Runner {
     func start(_ action: Action) {
         guard !working else { return }
         busy = true
+        switch action {
+        case .engine, .game: installing = true
+        default: installing = false
+        }
         reset()
         if case .collectLogs = action { showResult = true }
 
@@ -111,6 +117,7 @@ final class Runner {
                 if !failed { launchFailure = "" }
             }
             busy = false
+            installing = false
             if case .sync = action, launchAfterSync {
                 launchAfterSync = false
                 if !failed { launch() }

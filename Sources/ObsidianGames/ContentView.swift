@@ -112,7 +112,7 @@ struct ContentView: View {
     }
 
     private var installerTitle: String {
-        if runner.busy { return "Installing…" }
+        if runner.installing { return "Installing…" }
         if engineOK && runner.checkingSetup { return "Checking…" }
         return engineOK ? "Run Installer" : "Install Engine"
     }
