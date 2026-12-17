@@ -2,9 +2,11 @@ import Foundation
 
 /// Hides who the user is in files meant to be shared: the home folder becomes
 /// `~` and the account name in a Mac or Windows path becomes `<user>`.
-enum Redaction {
-    static func apply(_ text: String, home: String = Paths.home.path,
-                      names: Set<String> = [Paths.home.lastPathComponent, NSUserName()]) -> String {
+struct Redaction {
+    let home: String
+    let names: Set<String>
+
+    func apply(_ text: String) -> String {
         // Only the whole name: /Users/alexander and /Users/alex.old are other
         // folders, but a sentence may end right after /Users/alex.
         let end = #"(?![\w-]|\.[\w-])"#
@@ -18,12 +20,16 @@ enum Redaction {
         return result
     }
 
-    private static func replace(_ pattern: String, in text: String, with template: String) -> String {
+    private func replace(_ pattern: String, in text: String, with template: String) -> String {
         guard let regex = try? NSRegularExpression(pattern: pattern) else { return text }
         return regex.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: template)
     }
 
-    static func write(_ data: Data, to destination: URL) throws {
+    func write(_ data: Data, to destination: URL) throws {
         try Files.write(apply(String(decoding: data, as: UTF8.self)), to: destination)
     }
+}
+
+extension Redaction {
+    init(home: URL) { self.init(home: home.path, names: [home.lastPathComponent, NSUserName()]) }
 }

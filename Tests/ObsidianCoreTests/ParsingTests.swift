@@ -51,10 +51,10 @@ private let locations = Locations(environment: [:], home: URL(filePath: "/tmp/og
 }
 
 @Test func redactionHidesTheAccount() {
-    let text = Redaction.apply("""
+    let text = Redaction(home: "/Users/alex", names: ["alex"]).apply("""
         /Users/alex/Library/Logs and C:\\users\\Alex\\AppData and Z:\\\\Users\\\\alex\\\\x
         Could not write /Users/alex. See C:\\users\\alex.
-        """, home: "/Users/alex", names: ["alex"])
+        """)
     #expect(text == """
         ~/Library/Logs and C:\\users\\<user>\\AppData and Z:\\\\Users\\\\<user>\\\\x
         Could not write ~. See C:\\users\\<user>.
@@ -63,7 +63,7 @@ private let locations = Locations(environment: [:], home: URL(filePath: "/tmp/og
 
 @Test func redactionLeavesOtherFoldersWhole() {
     let text = "/Users/alexander/x /Users/alex.old/y C:\\users\\alex-2\\z /Users/alex_b"
-    #expect(Redaction.apply(text, home: "/Users/alex", names: ["alex"]) == text)
+    #expect(Redaction(home: "/Users/alex", names: ["alex"]).apply(text) == text)
 }
 
 @Test func logExplainerNamesKnownProblemsOnce() {

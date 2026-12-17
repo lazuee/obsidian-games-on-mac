@@ -7,6 +7,7 @@ extension Installer {
         let name = "Obsidian Games Logs \(formatter.string(from: Date()))"
         let desktop = Paths.path("OG_DESKTOP", Paths.home.appending(path: "Desktop"))
         let output = desktop.appending(path: "\(name).zip")
+        let redaction = Redaction(home: Paths.home)
         report.send(.phase("Collecting"))
         try Files.temporary(beside: Files.fm.temporaryDirectory.appending(path: "logs")) { work in
             let folder = work.appending(path: name)
@@ -20,12 +21,12 @@ extension Installer {
             for file in (try? Files.fm.contentsOfDirectory(at: Paths.logs, includingPropertiesForKeys: nil)) ?? [] {
                 guard file.regularFile else { continue }
                 attempt(file) {
-                    try Redaction.write(Files.tail(file, bytes: 20_000_000),
+                    try redaction.write(Files.tail(file, bytes: 20_000_000),
                                         to: folder.appending(path: file.lastPathComponent))
                 }
             }
             for file in [Paths.config, Paths.ready] where file.regularFile {
-                attempt(file) { try Redaction.write(Data(contentsOf: file), to: folder.appending(path: "our-files/\(file.lastPathComponent)")) }
+                attempt(file) { try redaction.write(Data(contentsOf: file), to: folder.appending(path: "our-files/\(file.lastPathComponent)")) }
             }
             report.send(.step("Looking for crash reports"))
             let reports = Paths.path("OG_REPORTS", Paths.home.appending(path: "Library/Logs/DiagnosticReports"))
@@ -34,11 +35,11 @@ extension Installer {
                 guard ["wine", "ros64", "obs_launcher", "obsidian"].contains(where: file.lastPathComponent.lowercased().contains),
                       let date = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
                       date.timeIntervalSinceNow > -14 * 86400 else { continue }
-                attempt(file) { try Redaction.write(Data(contentsOf: file), to: folder.appending(path: "crash-reports/\(file.lastPathComponent)")) }
+                attempt(file) { try redaction.write(Data(contentsOf: file), to: folder.appending(path: "crash-reports/\(file.lastPathComponent)")) }
             }
             report.send(.step("Describing the system"))
             let notes = skipped.isEmpty ? "" : "\n== files that could not be copied\n" + skipped.joined(separator: "\n")
-            try Files.write(Redaction.apply(systemInfo() + notes), to: folder.appending(path: "system.txt"))
+            try Files.write(redaction.apply(systemInfo() + notes), to: folder.appending(path: "system.txt"))
             report.send(.step("Zipping"))
             try Files.publishFile(output, mode: 0o600) { tmp in
                 try ProcessRunner.run("/usr/bin/ditto", ["-c", "-k", "--keepParent", folder.path, tmp.path])
