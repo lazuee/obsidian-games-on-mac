@@ -19,7 +19,7 @@ package struct Installer: Sendable {
     let report: Reporter
 
     package init(send: @escaping @Sendable (InstallEvent) -> Void = { _ in }) throws {
-        engine = Engine()
+        engine = Engine(root: Paths.locations.engine.root)
         report = Reporter(send: send, file: Paths.log)
     }
 

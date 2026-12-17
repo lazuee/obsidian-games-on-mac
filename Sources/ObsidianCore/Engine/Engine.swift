@@ -8,7 +8,7 @@ package struct Engine: Sendable {
     package let layout: EngineLayout
     let prebuilt: URL
 
-    package init(_ descriptor: EngineDescriptor = .current, root: URL = Paths.engine, prebuilt: URL = Paths.prebuilt) {
+    package init(_ descriptor: EngineDescriptor = .current, root: URL, prebuilt: URL = Paths.prebuilt) {
         self.descriptor = descriptor
         layout = EngineLayout(root: root)
         self.prebuilt = prebuilt
