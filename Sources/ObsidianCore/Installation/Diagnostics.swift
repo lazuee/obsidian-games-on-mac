@@ -64,7 +64,7 @@ extension Installer {
         == macOS
         \(system) \(arch ?? "")
         == Rosetta
-        \(Wine.hasRosetta ? "installed" : "unavailable")
+        \(wine.hasRosetta ? "installed" : "unavailable")
         == status
         \(status().description)
         == engine

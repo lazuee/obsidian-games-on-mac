@@ -14,7 +14,7 @@ private let output = """
     """
 
 private func matches(anywhere: Bool) -> [pid_t] {
-    Wine.matches(in: output, under: ["/Bottle/wine", "/sbin"], anywhere: anywhere, excluding: 77777)
+    EngineWine.matches(in: output, under: ["/Bottle/wine", "/sbin"], anywhere: anywhere, excluding: 77777)
 }
 
 @Test func onlyExecutablesInsideARootCanBeSignalled() {
@@ -27,5 +27,5 @@ private func matches(anywhere: Bool) -> [pid_t] {
 
 @Test func aPhysicalPathMatchesLikeItsAlias() {
     let aliased = "  9 /private/tmp/Bottle/wine/bin/wineserver"
-    #expect(Wine.matches(in: aliased, under: ["/tmp/Bottle/wine", "/private/tmp/Bottle/wine"], anywhere: false) == [9])
+    #expect(EngineWine.matches(in: aliased, under: ["/tmp/Bottle/wine", "/private/tmp/Bottle/wine"], anywhere: false) == [9])
 }

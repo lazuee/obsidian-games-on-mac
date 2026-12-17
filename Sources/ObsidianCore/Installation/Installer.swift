@@ -10,13 +10,21 @@ package struct Installer: Sendable {
     let build: Build
     let engine: Engine
     let report: Reporter
+    let wine: any Wine
 
     package init(_ locations: Locations, _ build: Build,
                  send: @escaping @Sendable (InstallEvent) -> Void = { _ in }) throws {
+        try self.init(locations, build, wine: nil, send: send)
+    }
+
+    /// `wine` stands in for the engine's Wine, which starts real processes.
+    init(_ locations: Locations, _ build: Build, wine: (any Wine)?,
+         send: @escaping @Sendable (InstallEvent) -> Void = { _ in }) throws {
         self.locations = locations
         self.build = build
         engine = Engine(build.engine, root: locations.engine.root, prebuilt: build.prebuilt)
         report = Reporter(send: send, file: locations.log)
+        self.wine = wine ?? EngineWine(engine: engine, locations: locations, build: build)
     }
 
     package func verifyResources() throws {
@@ -43,13 +51,14 @@ package struct Installer: Sendable {
         }
     }
 
-    var wine: Wine { Wine(engine: engine, locations: locations, build: build) }
-
     package func launch() throws -> Never {
         try locked {
-            let command = try wine.command(for: .launcher(executable: launcherPath()))
+            let launcher = try launcherPath()
+            guard engine.issue == nil, Prefix.isIntel(locations.prefix) else {
+                throw Failure("The Wine engine or prefix needs repair. Choose Install Engine.")
+            }
             try LauncherData(locations: locations).link()
-            try command.execute()
+            try wine.execute(.launcher(executable: launcher))
         }
     }
 
@@ -122,7 +131,7 @@ package struct Installer: Sendable {
         try wine.recoverBottle()
         report.step("Checking the app's prebuilt files")
         try engine.verifyPrebuilt()
-        guard engine.issue == nil, Wine.intelPrefix(locations.prefix) else {
+        guard engine.issue == nil, Prefix.isIntel(locations.prefix) else {
             throw Failure("The engine is missing or its original files do not match. Choose Install Engine.")
         }
         report.step("Patching the Wine engine")

@@ -89,12 +89,12 @@ struct Registry {
         pending.filter { $0.name != "GrabPointer" }.map { "\($0.label): \($0.section) \($0.name)" }
     }
 
-    func configure(with wine: Wine) throws {
+    func configure(with wine: any Wine) throws {
         guard !pending.isEmpty else { return }
         defer { wine.flush() }
         for setting in pending {
             let args = ["add", "HKCU\\\(setting.section)", "/v", setting.name, "/t", "REG_SZ", "/d", setting.value, "/f"]
-            guard try wine.command(for: .registry(args)).run() else {
+            guard try wine.run(.registry(args)) else {
                 throw Failure("Could not configure \(setting.label). See \(locations.log.path).")
             }
         }

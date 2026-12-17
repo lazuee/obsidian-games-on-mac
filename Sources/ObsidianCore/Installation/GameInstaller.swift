@@ -11,8 +11,7 @@ extension Installer {
             try locations.build.makeDirectory()
             let log = locations.build.appending(path: "game-setup.log")
             try Files.removeFile(log)
-            let command = try wine.command(for: .setup(executable: setup, log: log))
-            if try !command.run() {
+            if try !wine.run(.setup(executable: setup, log: log)) {
                 report.warn("The setup reported an error; checking what it installed.")
             }
             if let data = try? Data(contentsOf: log) { report.log(String(decoding: data, as: UTF8.self)) }

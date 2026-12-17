@@ -38,7 +38,7 @@ private func withPrefix(kernel: Data, _ body: (URL) throws -> Void) throws {
     ]
     for (kernel, intel) in cases {
         try withPrefix(kernel: kernel) { prefix in
-            #expect(Wine.intelPrefix(prefix) == intel)
+            #expect(Prefix.isIntel(prefix) == intel)
         }
     }
 }

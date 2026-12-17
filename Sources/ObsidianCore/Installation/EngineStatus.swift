@@ -31,7 +31,7 @@ extension Installer {
         let facts = StatusFacts(
             game: game,
             engineIssue: engine.issue.map(locations.label),
-            intelPrefix: Wine.intelPrefix(locations.prefix),
+            intelPrefix: Prefix.isIntel(locations.prefix),
             unpatched: engine.unpatched().map(locations.label),
             missing: AppBundles.missing(in: locations, build: build) + reg.missing,
             // Drift doesn't count without the game, so don't compare every resource.

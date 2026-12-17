@@ -1,6 +1,6 @@
 import Foundation
 
-extension Wine {
+extension EngineWine {
     /// With `anywhere`, a root anywhere in the command counts, which also
     /// catches a wrapped or re-exec'd Wine. Use that only to decide whether
     /// Wine is running. Signal only processes whose executable is under a root.
@@ -49,6 +49,10 @@ extension Wine {
         return query.l_type != Int16(F_UNLCK)
     }
 
+    func signal(_ pid: pid_t, _ signal: Int32) { kill(pid, signal) }
+}
+
+extension Wine {
     // After the launcher quits, wineserver lingers a few seconds before it
     // exits. Wait that out instead of calling the game still running.
     func requireStopped() throws {
@@ -60,7 +64,7 @@ extension Wine {
     func stop() throws {
         server("-k")
         for signal in [SIGTERM, SIGKILL] {
-            for pid in try processes(anywhere: false) { kill(pid, signal) }
+            for pid in try processes(anywhere: false) { self.signal(pid, signal) }
             if try waitForExit(checks: 20) { return }
         }
         try requireStopped()

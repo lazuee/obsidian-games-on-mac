@@ -37,7 +37,7 @@ extension Installer {
             }
             try Files.publishNewDirectory(locations.prefix) { stage in
                 try boot(stage, existing: false)
-                guard Wine.intelPrefix(stage) else { throw Failure("Wine did not create an x86_64 prefix.") }
+                guard Prefix.isIntel(stage) else { throw Failure("Wine did not create an x86_64 prefix.") }
             }
         }
         try Settings.writeDefaults(locations)
@@ -63,7 +63,7 @@ extension Installer {
 
     private func boot(_ prefix: URL, existing: Bool) throws {
         defer { wine.flush(prefix) }
-        guard try wine.command(for: .boot(prefix: prefix, fresh: !existing)).run() else {
+        guard try wine.run(.boot(prefix: prefix, fresh: !existing)) else {
             throw Failure("Could not prepare the Wine prefix. See \(locations.log.path).")
         }
     }
@@ -77,7 +77,7 @@ extension Installer {
     }
 
     func verifyEngine() throws {
-        guard engine.issue == nil, Wine.intelPrefix(locations.prefix), engine.unpatched().isEmpty else {
+        guard engine.issue == nil, Prefix.isIntel(locations.prefix), engine.unpatched().isEmpty else {
             throw Failure("Wine or its prefix did not pass verification. See \(locations.log.path).")
         }
     }

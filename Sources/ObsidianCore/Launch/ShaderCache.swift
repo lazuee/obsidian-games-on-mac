@@ -37,7 +37,7 @@ package enum ShaderCache {
     }
 
     /// Only with Wine stopped: mtld3d holds its cache file open while the game runs.
-    static func clear(in locations: Locations, wine: Wine, report: Reporter) throws {
+    static func clear(in locations: Locations, wine: any Wine, report: Reporter) throws {
         try wine.requireStopped()
         for (name, url) in entries(in: locations) where url.exists || url.isLink {
             report.step("Clearing the \(name) shader cache")
