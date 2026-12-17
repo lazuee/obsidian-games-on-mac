@@ -3,15 +3,6 @@ import Foundation
 package enum Action: Sendable {
     case engine, game(URL), configure, patches, sync, uninstall, collectLogs
     case copyScripts([URL]), clearShaders
-
-    /// These install or repair the engine, prefix or apps: a checkout build
-    /// checks prebuilt/ first, and they need to own every bundle they write.
-    package var needsPrebuilt: Bool {
-        switch self {
-        case .engine, .game, .configure, .patches, .sync: true
-        case .uninstall, .collectLogs, .copyScripts, .clearShaders: false
-        }
-    }
 }
 
 package struct Installer: Sendable {
@@ -78,29 +69,15 @@ package struct Installer: Sendable {
         }
     }
 
-    package func perform(_ action: Action) throws {
-        if case .collectLogs = action {
-            report.send(.done(try collectLogs().path))
-            return
-        }
-        if build.checkout && action.needsPrebuilt {
-            return try Prebuilt.locked(build.prebuilt) {
-                try Prebuilt.verify(build.prebuilt, patches: build.patches)
-                try run(action)
-            }
-        }
-        try run(action)
-    }
-
-    private func run(_ action: Action) throws {
-        try locked {
-            report.log("Obsidian Games \(build.version): \(action)")
-            try AppBundles.checkDestinations(for: action, in: locations, build: build)
-            switch action {
-            case .engine: try installEngine()
-            case .game(let file): try installGame(from: file)
-            case .patches: try patch()
-            case .sync:
+    /// Runs one action and returns the status it leaves the bottle in.
+    @discardableResult
+    package func perform(_ action: Action) throws -> EngineStatus {
+        switch action {
+        case .engine: try install(action) { try installEngine() }
+        case .game(let file): try install(action) { try installGame(from: file) }
+        case .patches: try install(action) { try patch() }
+        case .sync:
+            try install(action) {
                 report.send(.phase("Closing Wine"))
                 try wine.stop()
                 try patch()
@@ -109,20 +86,49 @@ package struct Installer: Sendable {
                     let names = verified.unpatched.prefix(4).joined(separator: ", ")
                     throw Failure("Still out of sync: \(names). See \(locations.log.path).")
                 }
-            case .configure:
+            }
+        case .configure:
+            try install(action) {
                 try wine.requireStopped()
-                guard locations.prefix.appending(path: "user.reg").exists else { throw Failure("Install the Wine engine first.") }
+                guard locations.prefix.appending(path: "user.reg").exists else {
+                    throw Failure("Install the Wine engine first.")
+                }
                 try Settings.writeDefaults(locations)
                 try configure()
-            case .uninstall: try uninstall()
-            case .copyScripts(let files): try ResourceSync.copyScripts(files, in: locations)
-            case .clearShaders:
+            }
+        case .uninstall: try run(action, owning: .removal) { try uninstall() }
+        case .copyScripts(let files):
+            try run(action, owning: .bottle) { try ResourceSync.copyScripts(files, in: locations) }
+        case .clearShaders:
+            try run(action, owning: .nothing) {
                 report.send(.phase("Clearing shader caches"))
                 try ShaderCache.clear(in: locations, wine: wine, report: report)
-            case .collectLogs: break
             }
+        // Logs matter most while another operation is stuck holding the bottle.
+        case .collectLogs:
+            report.send(.done(try collectLogs().path))
+            return status()
         }
         report.send(.done(""))
+        return status()
+    }
+
+    /// Installs and repairs write the engine, prefix and apps. A checkout's
+    /// prebuilt files can change under it, so they're checked under its lock.
+    private func install(_ action: Action, _ body: () throws -> Void) throws {
+        guard build.checkout else { return try run(action, owning: .everything, body) }
+        try Prebuilt.locked(build.prebuilt) {
+            try Prebuilt.verify(build.prebuilt, patches: build.patches)
+            try run(action, owning: .everything, body)
+        }
+    }
+
+    private func run(_ action: Action, owning bundles: AppBundles.Ownership, _ body: () throws -> Void) throws {
+        try locked {
+            report.log("Obsidian Games \(build.version): \(action)")
+            try AppBundles.check(bundles, in: locations, build: build)
+            try body()
+        }
     }
 
     private func patch() throws {

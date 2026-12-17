@@ -1,17 +1,20 @@
 import Foundation
 
 extension AppBundles {
+    /// The bundles an action writes or removes, which must be this app's.
+    enum Ownership { case nothing, bottle, everything, removal }
+
     // Wine looks up the loaders by fixed names, so unlike a general-purpose
     // shortcut manager we can't choose a different filename on collision.
-    static func checkDestinations(for action: Action, in locations: Locations, build: Build) throws {
+    static func check(_ ownership: Ownership, in locations: Locations, build: Build) throws {
         let bottle = bottle(in: locations, build: build), apps = apps(in: locations, build: build)
-        if action.needsPrebuilt {
+        switch ownership {
+        case .nothing: break
+        case .bottle: try bottle.checkOwner()
+        case .everything:
             try bottle.checkOwner()
             for app in apps { try app.checkOwner() }
-            return
-        }
-        switch action {
-        case .uninstall:
+        case .removal:
             try bottle.checkOwner(removing: true)
             // Removing the bottle also removes its nested helper apps, but
             // never touches a destination configured outside the bottle.
@@ -19,8 +22,6 @@ extension AppBundles {
             for app in apps where app.path.standardizedFileURL.path.hasPrefix(prefix) {
                 try app.checkOwner(removing: true)
             }
-        case .copyScripts: try bottle.checkOwner()
-        case .engine, .game, .configure, .patches, .sync, .collectLogs, .clearShaders: break
         }
     }
 
