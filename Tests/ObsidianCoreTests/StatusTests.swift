@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import ObsidianCore
 
@@ -25,4 +26,14 @@ private func status(engine: Bool, game: Bool, patches: EngineStatus.Patches, unp
     let fresh = status(engine: false, game: false, patches: .engine)
     #expect(!fresh.ready)
     #expect(fresh.description.contains("engine=missing\npatched=missing\npatches=engine\ngame=missing\nready=no"))
+}
+
+@Test func onlyInstallsNeedPrebuiltFiles() {
+    let file = URL(filePath: "/tmp/setup.exe")
+    for action in [Action.engine, .game(file), .configure, .patches, .sync] {
+        #expect(action.needsPrebuilt)
+    }
+    for action in [Action.uninstall, .collectLogs, .copyScripts([file]), .clearShaders] {
+        #expect(!action.needsPrebuilt)
+    }
 }

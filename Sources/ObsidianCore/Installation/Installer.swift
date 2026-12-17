@@ -3,6 +3,15 @@ import Foundation
 package enum Action: Sendable {
     case engine, game(URL), configure, patches, sync, uninstall, collectLogs
     case copyScripts([URL]), clearShaders
+
+    /// These install or repair the engine, prefix or apps: a checkout build
+    /// checks prebuilt/ first, and they need to own every bundle they write.
+    package var needsPrebuilt: Bool {
+        switch self {
+        case .engine, .game, .configure, .patches, .sync: true
+        case .uninstall, .collectLogs, .copyScripts, .clearShaders: false
+        }
+    }
 }
 
 package struct Installer: Sendable {
@@ -70,14 +79,10 @@ package struct Installer: Sendable {
             report.send(.done(try collectLogs().path))
             return
         }
-        if Paths.checkout {
-            switch action {
-            case .engine, .game, .configure, .patches, .sync:
-                return try Prebuilt.locked {
-                    try Prebuilt.verify()
-                    try run(action)
-                }
-            default: break
+        if Paths.checkout && action.needsPrebuilt {
+            return try Prebuilt.locked {
+                try Prebuilt.verify()
+                try run(action)
             }
         }
         try run(action)

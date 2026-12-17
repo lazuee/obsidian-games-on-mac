@@ -4,10 +4,12 @@ extension AppBundles {
     // Wine looks up the loaders by fixed names, so unlike a general-purpose
     // shortcut manager we can't choose a different filename on collision.
     static func checkDestinations(for action: Action) throws {
-        switch action {
-        case .engine, .game, .configure, .patches, .sync:
+        if action.needsPrebuilt {
             try bottle.checkOwner()
             for app in apps { try app.checkOwner() }
+            return
+        }
+        switch action {
         case .uninstall:
             try bottle.checkOwner(removing: true)
             // Removing the bottle also removes its nested helper apps, but
@@ -17,7 +19,7 @@ extension AppBundles {
                 try app.checkOwner(removing: true)
             }
         case .copyScripts: try bottle.checkOwner()
-        case .collectLogs, .clearShaders: break
+        case .engine, .game, .configure, .patches, .sync, .collectLogs, .clearShaders: break
         }
     }
 
