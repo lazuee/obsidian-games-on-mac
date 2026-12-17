@@ -31,7 +31,7 @@ final class Runner {
             let updated = CommandLine.arguments.contains("--sync-after-update")
                 || UserDefaults.standard.bool(forKey: BundleInfo.Defaults.syncAfterUpdate)
             UserDefaults.standard.removeObject(forKey: BundleInfo.Defaults.syncAfterUpdate)
-            let installer = try Installer()
+            let installer = try Installer(Paths.locations)
             let state = installer.status()
             status = state
             if state.ready { try installer.launch() }
@@ -82,7 +82,7 @@ final class Runner {
         let (stream, events) = AsyncThrowingStream<InstallEvent, Error>.makeStream()
         let worker = Task.detached(priority: .userInitiated) { () -> EngineStatus? in
             do {
-                let installer = try Installer { events.yield($0) }
+                let installer = try Installer(Paths.locations) { events.yield($0) }
                 try installer.perform(action)
                 events.finish()
                 switch action {
@@ -91,7 +91,7 @@ final class Runner {
                 }
             } catch {
                 events.finish(throwing: error)
-                return try? Installer().status()
+                return try? Installer(Paths.locations).status()
             }
         }
         Task {

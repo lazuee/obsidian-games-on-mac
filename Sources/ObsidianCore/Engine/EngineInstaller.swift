@@ -11,10 +11,10 @@ extension Installer {
             try updateFiles()
         } else {
             try checkEngineDestination()
-            let archive = try Downloader(engine: engine.descriptor, folder: Paths.downloads, report: report).fetch()
+            let archive = try Downloader(engine: engine.descriptor, folder: locations.downloads, report: report).fetch()
             report.step("Unpacking \(engine.descriptor.title)")
             try Files.stage(engine.layout.root) { stage in
-                try engine.at(stage).unpack(archive, log: Paths.log) {
+                try engine.at(stage).unpack(archive, log: locations.log) {
                     report.step("Installing patched Wine files and mtld3d \(engine.descriptor.renderer)")
                 }
                 try checkEngineDestination()
@@ -23,36 +23,36 @@ extension Installer {
             try removeLegacyConfig()
         }
 
-        try AppBundles.writeBottle(in: Paths.locations)
-        if Paths.prefix.appending(path: "drive_c").isDirectory {
+        try AppBundles.writeBottle(in: locations)
+        if locations.prefix.appending(path: "drive_c").isDirectory {
             // Never stage or replace an existing prefix containing the user's game.
             report.step("Updating the Wine prefix")
-            try boot(Paths.prefix, existing: true)
+            try boot(locations.prefix, existing: true)
         } else {
             report.step("Creating the Wine prefix (a minute)")
             // Only an empty placeholder may be removed. If another process
             // creates a prefix during wineboot, exclusive publication must fail.
-            guard rmdir(Paths.prefix.path) == 0 || errno == ENOENT else {
-                throw Failure("Cannot replace the existing prefix at \(Paths.prefix.path).")
+            guard rmdir(locations.prefix.path) == 0 || errno == ENOENT else {
+                throw Failure("Cannot replace the existing prefix at \(locations.prefix.path).")
             }
-            try Files.publishNewDirectory(Paths.prefix) { stage in
+            try Files.publishNewDirectory(locations.prefix) { stage in
                 try boot(stage, existing: false)
                 guard Wine.intelPrefix(stage) else { throw Failure("Wine did not create an x86_64 prefix.") }
             }
         }
-        try Settings.writeDefaults(Paths.locations)
+        try Settings.writeDefaults(locations)
         try engine.writeStamp()
         report.step("Checking the Wine engine and prefix")
         try verifyEngine()
-        if Paths.gameApp.isDirectory || Paths.ready.exists {
+        if locations.gameApp.isDirectory || locations.ready.exists {
             try configure()
         }
     }
 
     private func checkEngineDestination() throws {
         let layout = engine.layout, root = layout.root
-        if Paths.prefix.isDirectory { try Files.requireOutside(root, of: Paths.prefix) }
-        try Paths.locations.checkReplacement(of: root)
+        if locations.prefix.isDirectory { try Files.requireOutside(root, of: locations.prefix) }
+        try locations.checkReplacement(of: root)
         guard root.exists else { return }
         // A failed first boot can leave an unpacked engine without its stamp.
         let known = layout.stamp.regularFile || (layout.libraries.isDirectory && layout.wine.executable)
@@ -65,7 +65,7 @@ extension Installer {
         defer { wine.flush(prefix) }
         guard try wine.run(["wineboot", existing ? "-u" : "--init"], prefix: prefix,
                            extra: existing ? [:] : ["WINEARCH": "win64"]) else {
-            throw Failure("Could not prepare the Wine prefix. See \(Paths.log.path).")
+            throw Failure("Could not prepare the Wine prefix. See \(locations.log.path).")
         }
     }
 
@@ -78,8 +78,8 @@ extension Installer {
     }
 
     func verifyEngine() throws {
-        guard engine.issue == nil, Wine.intelPrefix(Paths.prefix), engine.unpatched().isEmpty else {
-            throw Failure("Wine or its prefix did not pass verification. See \(Paths.log.path).")
+        guard engine.issue == nil, Wine.intelPrefix(locations.prefix), engine.unpatched().isEmpty else {
+            throw Failure("Wine or its prefix did not pass verification. See \(locations.log.path).")
         }
     }
 
@@ -87,7 +87,7 @@ extension Installer {
     // Keep anything that cannot be identified as one of those exact files.
     private func restoreStubs() throws {
         for (name, hashes) in engine.descriptor.legacy {
-            let file = Paths.prefix.appending(path: "drive_c/windows/system32/\(name)")
+            let file = locations.prefix.appending(path: "drive_c/windows/system32/\(name)")
             guard file.regularFile else { continue }
             let source = engine.layout.libraries.appending(path: "x86_64-windows/\(name)")
             if hashes.contains(try Files.sha256(file)) { try Files.copy(source, to: file) }
@@ -101,7 +101,7 @@ extension Installer {
     }
 
     func removeLegacyConfig() throws {
-        let file = Paths.support.appending(path: "dxvk.conf")
+        let file = locations.support.appending(path: "dxvk.conf")
         if file.regularFile, try Files.sha256(file) == engine.descriptor.legacyConfig { try Files.removeFile(file) }
     }
 }

@@ -6,10 +6,10 @@ extension Installer {
         try wine.requireStopped()
         try engine.verifyPrebuilt()
         try verifyEngine()
-        try Setup.withInstaller(file, in: Paths.locations, report: report) { setup in
+        try Setup.withInstaller(file, in: locations, report: report) { setup in
             report.step("Running the Obsidian Games setup")
-            try Paths.build.makeDirectory()
-            let log = Paths.build.appending(path: "game-setup.log")
+            try locations.build.makeDirectory()
+            let log = locations.build.appending(path: "game-setup.log")
             try Files.removeFile(log)
             let command = try adapter.command(for: .setup(executable: setup, log: log))
             if try !command.run() {
@@ -20,7 +20,7 @@ extension Installer {
         }
 
         // The setup can return success even after rolling back its files.
-        let registry = Registry(Paths.locations)
+        let registry = Registry(locations)
         guard let root = registry.gameFolder, root.isDirectory, let path = root.physicalPath else {
             throw Failure("The setup did not finish: the game client is not on disk.")
         }
@@ -28,10 +28,10 @@ extension Installer {
         report.step("Writing installs.json for the launcher")
         // Foundation won't enumerate a linked root. Use the same physical
         // path as the enumerator so index keys stay relative to the client.
-        try GameIndex(report: report).write(root: URL(filePath: path), version: registry.version)
+        try GameIndex(locations: locations, report: report).write(root: URL(filePath: path), version: registry.version)
         try configure()
         try verifyEngine()
-        try Files.write(Paths.version + "\n", to: Paths.ready)
+        try Files.write(Paths.version + "\n", to: locations.ready)
     }
 }
 
@@ -43,6 +43,7 @@ private struct GameIndex {
         var bytes: Int64 = 0
     }
 
+    let locations: Locations
     let report: Reporter
 
     private func downloading(_ root: URL) -> Bool {
@@ -101,8 +102,8 @@ private struct GameIndex {
             report.warn("No game files found; installs.json was not written.")
             return
         }
-        let cache = Paths.cache.appending(path: "installs-\(version).json")
-        try Paths.cache.makeDirectory()
+        let cache = locations.cache.appending(path: "installs-\(version).json")
+        try locations.cache.makeDirectory()
         var data = try JSONEncoder().encode(["ros-origin": entry])
         try data.write(to: cache, options: .atomic)
         guard let roaming = profile() else {
@@ -129,10 +130,10 @@ private struct GameIndex {
     }
 
     private func profile() -> URL? {
-        if Paths.roaming.isDirectory { return Paths.roaming }
+        if locations.roaming.isDirectory { return locations.roaming }
         // Older prefixes can have another user name. Don't guess between
         // accounts or write a private index to the Public profile.
-        let candidates = ((try? Paths.roamingProfiles()) ?? []).filter {
+        let candidates = ((try? locations.roamingProfiles()) ?? []).filter {
             let user = $0.parent.parent.lastPathComponent.lowercased()
             return !user.hasPrefix(".") && !["public", "default", "default user", "all users"].contains(user)
         }
