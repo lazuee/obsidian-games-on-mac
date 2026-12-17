@@ -11,17 +11,19 @@ final class Runner {
     private(set) var setupFile: URL?
     private(set) var setupProblem = ""
     private(set) var checkingSetup = false
-    private(set) var launchFailure = UserDefaults.standard.string(forKey: BundleInfo.Defaults.lastLaunchFailure) ?? ""
+    private var feedback = InstallerFeedback(
+        lastLaunchFailure: UserDefaults.standard.string(forKey: BundleInfo.Defaults.lastLaunchFailure) ?? "")
     private(set) var launching = false
     private(set) var launched = false
     private(set) var busy = false
     /// Busy with the engine or the game, not with logs or an uninstall.
     private(set) var installing = false
-    private(set) var progress = InstallProgress()
     private(set) var synced = false
     private(set) var showResult = false
     /// Set when an update opened the app to sync: launch once the sync succeeds.
     private var launchAfterSync = false
+    var progress: InstallProgress { feedback.progress }
+    var launchFailure: String { feedback.launchFailure }
     var failed: Bool { progress.failed }
     var working: Bool { busy || launching || launched }
 
@@ -45,7 +47,7 @@ final class Runner {
                 start(.sync)
             }
         } catch {
-            progress.fail(error.localizedDescription)
+            feedback.failToOpen(error.localizedDescription, status: status)
         }
     }
 
@@ -58,7 +60,7 @@ final class Runner {
 
     func pick(_ file: URL) {
         setupFile = file
-        launchFailure = ""
+        feedback.clearLaunchFailure()
         setupProblem = ""
         checkingSetup = true
         Task {
@@ -76,7 +78,7 @@ final class Runner {
         case .engine, .game: installing = true
         default: installing = false
         }
-        progress = .starting
+        feedback.progress = .starting
         showResult = false
         if case .collectLogs = action { showResult = true }
 
@@ -96,21 +98,22 @@ final class Runner {
         }
         Task {
             do {
-                for try await event in stream { progress.apply(event) }
-            } catch { progress.fail(error.localizedDescription) }
+                for try await event in stream { feedback.progress.apply(event) }
+            } catch { feedback.progress.fail(error.localizedDescription) }
             let fresh = await worker.value
             switch action {
             case .sync:
                 if !failed {
                     synced = true
-                    progress.apply(.phase("Sync finished"))
-                    progress.apply(.step(launchAfterSync ? "Opening Obsidian Games…" : "Relaunch to open Obsidian Games again."))
+                    let next = launchAfterSync ? "Opening Obsidian Games…" : "Relaunch to open Obsidian Games again."
+                    feedback.progress.apply(.phase("Sync finished"))
+                    feedback.progress.apply(.step(next))
                     wineRunning = false
                 }
             case .collectLogs: break
             default:
                 status = fresh
-                if !failed { launchFailure = "" }
+                if !failed { feedback.clearLaunchFailure() }
             }
             busy = false
             installing = false
@@ -130,14 +133,14 @@ final class Runner {
             do {
                 _ = try await NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: config)
                 NSApp.terminate(nil)
-            } catch { progress.fail("Could not reopen Obsidian Games. Open the app again.") }
+            } catch { feedback.progress.fail("Could not reopen Obsidian Games. Open the app again.") }
         }
     }
 
     func launch() {
         guard !working else { return }
         launching = true
-        launchFailure = ""
+        feedback.clearLaunchFailure()
         UserDefaults.standard.removeObject(forKey: BundleInfo.Defaults.lastLaunchFailure)
         Task {
             do {
@@ -147,9 +150,9 @@ final class Runner {
                 NSApp.terminate(nil)
             } catch {
                 launching = false
-                launchFailure = error.localizedDescription
-                UserDefaults.standard.set(launchFailure, forKey: BundleInfo.Defaults.lastLaunchFailure)
-                if status?.needsSync == true { progress.fail(launchFailure) }
+                let message = error.localizedDescription
+                feedback.failToOpen(message, status: status)
+                UserDefaults.standard.set(message, forKey: BundleInfo.Defaults.lastLaunchFailure)
             }
         }
     }

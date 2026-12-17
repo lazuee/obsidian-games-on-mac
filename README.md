@@ -155,6 +155,7 @@ Your game and settings stay. You don’t need to uninstall the game first.
 | **Cannot update** or **Cannot remove an unrecognized app** | Check the reported path. If a different app occupies it, move that app somewhere safe before retrying. |
 | A launcher profile conflict or a previous Wine prefix is reported | Back up the reported folders. Move any extra profile or prefix outside the bottle before uninstalling. The app won't merge accounts for you. |
 | **Out of sync** | Quit the game, click **Sync**, then **Relaunch**. Sync closes Wine and updates the bottle without downloading or reinstalling the game. |
+| **The bottle is busy** above **Launch** | Wait for the other operation to finish, then click **Launch**. The previous message clears while the app retries. |
 | Setup or launch fails | Check `install.log` and `wine.log` in `~/Library/Logs/Obsidian Games/`. Click **Collect Logs** to save a ZIP to your Desktop. It replaces your home folder with `~` and your account name in paths with `<user>`. Review it before sharing, as it can include settings and crash reports. |
 | Wrong or missing graphics after a game or engine update | Quit the game and launcher, then run `"/Applications/Obsidian Games.app/Contents/MacOS/ogctl" clear-shaders` in Terminal. It deletes the compiled shader caches of mtld3d, d3dcompiler and Metal, which the game rebuilds, so the first frames are slower. The Metal cache is shared with CrossOver.app's bottles, if you have it. |
 
