@@ -14,7 +14,7 @@ enum CLI {
     private static func run() throws {
         let argv = CommandLine.arguments
         let role = HelperRole(executable: URL(filePath: argv[0]))
-        lazy var locations = Locations(environment: Paths.env, home: Paths.userHome, userCache: Paths.userCache)
+        let locations = Paths.locations
         func installer() throws -> Installer { try Installer(locations, Paths.build, send: event) }
 
         switch try role.invocation(arguments: Array(argv.dropFirst())) {

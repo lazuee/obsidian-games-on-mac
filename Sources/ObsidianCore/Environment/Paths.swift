@@ -11,6 +11,9 @@ package enum Paths {
         return URL(filePath: String(decoding: buffer.prefix { $0 != 0 }.map(UInt8.init), as: UTF8.self))
     }
 
+    /// This user's Locations, as this process sees them.
+    package static let locations = Locations(environment: env, home: userHome, userCache: userCache)
+
     package static let installedApp = path("OG_APP_INSTALL", URL(filePath: "/Applications/\(BundleInfo.appName).app"))
 
     private static var checkoutRoot: URL? {
@@ -25,7 +28,7 @@ package enum Paths {
     private static let layout = ExecutableLayout(
         executable: Bundle.main.executableURL ?? URL(filePath: CommandLine.arguments[0]),
         checkoutRoot: checkoutRoot,
-        bottleResources: Locations(environment: env, home: userHome, userCache: nil).resources)
+        bottleResources: locations.resources)
     package static let ogctl = layout.ogctl
     package static let source = layout.source
     package static let prebuilt = layout.checkout ? path("OG_PREBUILT", source.appending(path: "prebuilt"))

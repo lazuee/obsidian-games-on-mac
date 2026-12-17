@@ -4,7 +4,7 @@ import Observation
 
 @Observable @MainActor
 final class Runner {
-    private let locations = Locations(environment: Paths.env, home: Paths.userHome, userCache: Paths.userCache)
+    private let locations = Paths.locations
     private let handoff = LaunchHandoff(helper: Paths.ogctl)
     private(set) var status: EngineStatus?
     private(set) var wineRunning = false

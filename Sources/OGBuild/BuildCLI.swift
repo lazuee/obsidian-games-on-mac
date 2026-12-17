@@ -24,7 +24,7 @@ enum BuildCLI {
 
     private static func run(_ arguments: [String]) async throws {
         let args = Array(arguments.dropFirst())
-        let locations = Locations(environment: Paths.env, home: Paths.userHome, userCache: nil)
+        let locations = Paths.locations
         switch arguments.first {
         case "app":
             guard args.isEmpty || args == ["--install"] else { throw Failure(usage) }
