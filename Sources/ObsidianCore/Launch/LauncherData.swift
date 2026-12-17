@@ -2,8 +2,8 @@ import Foundation
 
 struct LauncherData {
     let locations: Locations
-    private static let profile = "com.obsidiangames/obs_launcher"
-    var mac: URL { locations.support.appending(path: "obs_launcher") }
+    private static let profile = "Origin Games/Origin Games Launcher"
+    var mac: URL { locations.support.appending(path: "data") }
     var windows: URL { locations.roaming.appending(path: Self.profile) }
 
     func preserveBeforeRemoval() throws {
@@ -56,7 +56,7 @@ struct LauncherData {
         if let resolved = windows.physicalPath, resolved == mac.physicalPath { return }
         // The link is left from a moved support folder or another home path.
         // rename(2) replaces only the link, never what it pointed to.
-        let staged = windows.parent.appending(path: ".obs_launcher.link.\(getpid())")
+        let staged = windows.parent.appending(path: ".data.link.\(getpid())")
         try? Files.removeFile(staged)
         try Files.fm.createSymbolicLink(at: staged, withDestinationURL: mac)
         guard rename(staged.path, windows.path) == 0 else {

@@ -256,7 +256,7 @@ From the repository root, `swift run ogctl uninstall` does the same thing. The o
 with existing launchers.
 
 Uninstall removes the engine, Wine prefix, game files and `config.conf`. Your downloads stay
-where they are. The launcher profile stays in `~/Library/Application Support/Obsidian Games/obs_launcher/`.
+where they are. The launcher profile stays in `~/Library/Application Support/Obsidian Games/data/`.
 Move `/Applications/Obsidian Games.app` to the Trash to remove the app itself. No restart is needed.
 
 ## License
