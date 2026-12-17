@@ -3,20 +3,22 @@ import Foundation
 package struct Settings {
     private let values: [String: String]
 
+    /// The settings a new config.conf starts with, and the values of those it leaves out.
+    static let defaults: [(key: String, value: String, comment: String?)] = [
+        ("WINEMSYNC", "1", nil),
+        ("WINEDEBUG", "-all", "# Wine's log channels (-all = quiet)"),
+        ("MAX_FPS", "60", "# The game's frame cap (frames per second; 0 for none)"),
+        ("GAME_HDR", "0", "# 1 enables HDR boost; 0 keeps the game SDR."),
+    ]
+
+    static var defaultText: String {
+        let lines = defaults.map { ($0.comment.map { $0 + "\n" } ?? "") + "\($0.key)=\($0.value)\n" }
+        return "# Obsidian Games on Mac: settings. Edit, then quit and open the app again.\n" + lines.joined()
+    }
+
     static func writeDefaults() throws {
         guard !Paths.config.exists && !Paths.config.isLink else { return }
-        let text = """
-        # Obsidian Games on Mac: settings. Edit, then quit and open the app again.
-        WINEMSYNC=1
-        # Wine's log channels (-all = quiet)
-        WINEDEBUG=-all
-        # The game's frame cap (frames per second; 0 for none)
-        MAX_FPS=60
-        # 1 enables HDR boost; 0 keeps the game SDR.
-        GAME_HDR=0
-
-        """
-        try Files.write(text, to: Paths.config)
+        try Files.write(defaultText, to: Paths.config)
     }
 
     init() throws {
@@ -27,7 +29,8 @@ package struct Settings {
     // quoted values, trailing comments and last assignment wins.
     static func parse(_ text: String) throws -> [String: String] {
         var settings: [String: String] = [:]
-        let pattern = #"(?m)^[ \t]*(?:export[ \t]+)?(WINEMSYNC|WINEDEBUG|MAX_FPS|GAME_HDR|RUST_LOG|WINE_D3DCOMPILER_CACHE)=(?:\"([^\"\r\n]*)\"|'([^'\r\n]*)'|([^ \t\r\n]*))(?:[ \t]+#.*)?[ \t]*$"#
+        let keys = (defaults.map(\.key) + ["RUST_LOG", "WINE_D3DCOMPILER_CACHE"]).joined(separator: "|")
+        let pattern = #"(?m)^[ \t]*(?:export[ \t]+)?("# + keys + #")=(?:\"([^\"\r\n]*)\"|'([^'\r\n]*)'|([^ \t\r\n]*))(?:[ \t]+#.*)?[ \t]*$"#
         let regex = try NSRegularExpression(pattern: pattern)
         for match in regex.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
             let parts = (1..<match.numberOfRanges).compactMap { Range(match.range(at: $0), in: text) }
@@ -37,8 +40,8 @@ package struct Settings {
     }
 
     func apply(to env: inout [String: String], engine: String) throws {
-        env["WINEMSYNC"] = values["WINEMSYNC"] ?? "1"
-        env["WINEDEBUG"] = values["WINEDEBUG"] ?? "-all"
+        env["WINEMSYNC"] = value("WINEMSYNC")
+        env["WINEDEBUG"] = value("WINEDEBUG")
         env["RUST_LOG"] = values["RUST_LOG"] ?? env["RUST_LOG"] ?? "error"
 
         let cache = Paths.cache.appending(path: "d3dcompiler/\(engine)")
@@ -48,8 +51,12 @@ package struct Settings {
             env["WINE_D3DCOMPILER_CACHE"] = "Z:" + cache.path.replacingOccurrences(of: "/", with: "\\")
         }
 
-        let result = try Self.render(fps: values["MAX_FPS"] ?? "60", hdr: values["GAME_HDR"] ?? "0")
+        let result = try Self.render(fps: value("MAX_FPS"), hdr: value("GAME_HDR"))
         if result == .custom { env["WINE_MAC_CUSTOM_MTLD3D"] = "1" }
+    }
+
+    private func value(_ key: String) -> String {
+        values[key] ?? Self.defaults.first { $0.key == key }?.value ?? ""
     }
 
     // These exit codes are the Settings menu's ABI, not generic failures.

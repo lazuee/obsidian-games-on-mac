@@ -75,3 +75,22 @@ import Testing
     #expect(findings == [.missingDLL("msvcp140.dll"), .needsWineMono, .usesPowerShell,
                          .crashed("Unhandled page fault on read access to 0000000000000000")])
 }
+
+@Test func settingsDefaultsKeepTheirText() {
+    #expect(Settings.defaultText == """
+        # Obsidian Games on Mac: settings. Edit, then quit and open the app again.
+        WINEMSYNC=1
+        # Wine's log channels (-all = quiet)
+        WINEDEBUG=-all
+        # The game's frame cap (frames per second; 0 for none)
+        MAX_FPS=60
+        # 1 enables HDR boost; 0 keeps the game SDR.
+        GAME_HDR=0
+
+        """)
+}
+
+@Test func settingsDefaultsParseBackToThemselves() throws {
+    let values = try Settings.parse(Settings.defaultText)
+    #expect(values == ["WINEMSYNC": "1", "WINEDEBUG": "-all", "MAX_FPS": "60", "GAME_HDR": "0"])
+}
