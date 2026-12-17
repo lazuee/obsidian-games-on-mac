@@ -12,33 +12,27 @@ enum CLI {
     }
 
     private static func run() throws {
-        let name = URL(filePath: CommandLine.arguments[0]).lastPathComponent
-        var args = Array(CommandLine.arguments.dropFirst())
-        // The generated app executables are copies of the same signed helper.
-        // Patch 027 supplies exactly two arguments and only OG_GAME_DIR.
-        if name == "bottle" {
-            if args.first == "--cli" { args.removeFirst() }
-            else if args.count == 2 { args.insert("mtld3d", at: 0) }
-            else { return }
+        let argv = CommandLine.arguments
+        let role = HelperRole(executable: URL(filePath: argv[0]))
+        lazy var locations = Locations(environment: Paths.env, home: Paths.userHome, userCache: Paths.userCache)
+        func installer() throws -> Installer { try Installer(locations, Paths.build, send: event) }
+
+        switch try role.invocation(arguments: Array(argv.dropFirst())) {
+        case .ignore: return
+        case .render(let fps, let hdr): exit(try Settings.render(fps: fps, hdr: hdr, in: locations).rawValue)
+        case .launch: try installer().launch()
+        case .command(let command, let args): try execute(command, args, with: installer())
         }
-        let command: String
-        if name == "run" { command = "launch" }
-        else { command = args.isEmpty ? "status" : args.removeFirst() }
+    }
+
+    private static func execute(_ command: String, _ args: [String], with installer: Installer) throws {
         func argument() throws -> String {
             guard let value = args.first, !value.isEmpty else { throw Failure("Missing argument for \(command).") }
             return value
         }
-        let locations = Locations(environment: Paths.env, home: Paths.userHome, userCache: Paths.userCache)
-        if command == "mtld3d" {
-            guard args.count == 2 else { throw Failure("Expected MAX_FPS and GAME_HDR.") }
-            exit(try Settings.render(fps: args[0], hdr: args[1], in: locations).rawValue)
-        }
-
-        let installer = try Installer(locations, Paths.build, send: event)
         switch command {
         case "verify-resources": try installer.verifyResources()
         case "status": print(installer.status())
-        case "launch": try installer.launch()
         case "engine": try installer.perform(.engine)
         case "game": try installer.perform(.game(URL(filePath: argument()).standardizedFileURL))
         case "patches": try installer.perform(.patches)
