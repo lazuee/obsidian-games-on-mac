@@ -18,7 +18,7 @@ package enum ShaderCache {
 
     /// The folder `getconf DARWIN_USER_CACHE_DIR` prints. macOS may empty it at any time.
     static var userCacheDirectory: URL? {
-        if let override = Paths.env["OG_USER_CACHE"], !override.isEmpty { return URL(filePath: override) }
+        if let override = Paths.value("OG_USER_CACHE") { return URL(filePath: override) }
         var buffer = [CChar](repeating: 0, count: Int(PATH_MAX))
         guard confstr(_CS_DARWIN_USER_CACHE_DIR, &buffer, buffer.count) > 0 else { return nil }
         return URL(filePath: String(decoding: buffer.prefix { $0 != 0 }.map(UInt8.init), as: UTF8.self))

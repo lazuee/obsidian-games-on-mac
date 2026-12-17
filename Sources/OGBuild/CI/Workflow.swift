@@ -89,7 +89,7 @@ enum Workflow {
     }
 
     static func required(_ name: String) throws -> String {
-        guard let value = Paths.env[name], !value.isEmpty else { throw Failure("Missing \(name).") }
+        guard let value = Paths.value(name) else { throw Failure("Missing \(name).") }
         return value
     }
 

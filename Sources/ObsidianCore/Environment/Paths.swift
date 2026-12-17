@@ -52,21 +52,19 @@ package enum Paths {
     package static let patches = path("OG_PATCHES", source.appending(path: "patches"))
 
     package static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
-        ?? nonempty("VERSION") ?? "0.0.1"
+        ?? value("VERSION") ?? "0.0.1"
     package static let buildNumber = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
-        ?? nonempty("BUILD_NUMBER") ?? version
+        ?? value("BUILD_NUMBER") ?? version
 
-    private static func nonempty(_ key: String) -> String? {
-        guard let value = env[key], !value.isEmpty else { return nil }
-        return value
-    }
-
-    static let environment = [
-        "OG_SUPPORT": support.path, "OG_LOGS": logs.path, "OG_CACHE": cache.path, "OG_BOTTLE": bottle.path,
-        "OG_RESOURCES": resources.path, "OG_ENGINE": engine.path, "OG_PREFIX": prefix.path,
-        "OG_GAME_APP": gameApp.path, "OG_AGC_APP": guardApp.path, "OG_LAUNCHER_APP": launcher.path,
-        "OG_GAME_DIR": game.path, "OG_DOWNLOADS": downloads.path, "OG_BUILD": build.path,
-    ]
+    static let environment: [String: String] = {
+        let locations = [
+            ("OG_SUPPORT", support), ("OG_LOGS", logs), ("OG_CACHE", cache), ("OG_BOTTLE", bottle),
+            ("OG_RESOURCES", resources), ("OG_ENGINE", engine), ("OG_PREFIX", prefix),
+            ("OG_GAME_APP", gameApp), ("OG_AGC_APP", guardApp), ("OG_LAUNCHER_APP", launcher),
+            ("OG_GAME_DIR", game), ("OG_DOWNLOADS", downloads), ("OG_BUILD", build),
+        ]
+        return Dictionary(uniqueKeysWithValues: locations.map { ($0, $1.path) })
+    }()
 
     static func roamingProfiles() throws -> [URL] {
         guard users.isDirectory else { return [] }
@@ -83,9 +81,14 @@ package enum Paths {
         }
     }
 
+    /// An environment variable, or nil when it is unset or empty.
+    package static func value(_ key: String) -> String? {
+        guard let value = env[key], !value.isEmpty else { return nil }
+        return value
+    }
+
     package static func path(_ key: String, _ fallback: URL) -> URL {
-        guard let value = env[key], !value.isEmpty else { return fallback }
-        return URL(filePath: value)
+        value(key).map { URL(filePath: $0) } ?? fallback
     }
 }
 

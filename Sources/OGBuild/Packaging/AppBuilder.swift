@@ -104,7 +104,7 @@ struct AppBuilder {
     /// Ad hoc unless OG_SIGN_IDENTITY names a certificate in the keychain.
     /// Inside out: the bundle's seal covers the already signed helper.
     private func sign(_ app: URL) throws {
-        let identity = Paths.env["OG_SIGN_IDENTITY"].flatMap { $0.isEmpty ? nil : $0 } ?? "-"
+        let identity = Paths.value("OG_SIGN_IDENTITY") ?? "-"
         for target in [app.appending(path: "Contents/MacOS/ogctl"), app] {
             try tools.run("/usr/bin/codesign", ["--force", "--sign", identity, "--timestamp=none", target.path])
         }
