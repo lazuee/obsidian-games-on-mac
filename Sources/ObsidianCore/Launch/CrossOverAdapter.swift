@@ -14,6 +14,7 @@ struct CrossOverAdapter: Sendable {
     static func environment(prefix: URL) -> [String: String] {
         var values = Paths.env.filter { !$0.key.hasPrefix("DOTNET_") }
         values.merge(Paths.environment) { _, new in new }
+        // Older releases read OG_ENGINE_MANIFEST; an inherited one stays out of Wine.
         for key in ["WINELOADER", "WINESERVER", "WINEDLLPATH", "DYLD_FALLBACK_LIBRARY_PATH", "WINEARCH",
                     "OG_ENGINE_MANIFEST", "WINE_MAC_CUSTOM_MTLD3D"] {
             values.removeValue(forKey: key)

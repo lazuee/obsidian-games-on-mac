@@ -1,7 +1,7 @@
 import Foundation
 
-package struct EngineDescriptor: Codable, Sendable {
-    package struct Patch: Codable, Sendable {
+package struct EngineDescriptor: Encodable, Sendable {
+    package struct Patch: Encodable, Sendable {
         package let source, target: String
         package let mode: Int
         package let stock: String
@@ -23,25 +23,6 @@ package struct EngineDescriptor: Codable, Sendable {
     package let legacy: [String: [String]]
 
     var marker: String { "\(sha256):\(layout)" }
-
-    static func load() throws -> Self {
-        // Only a source checkout accepts custom engine data. Never let a
-        // shell or an older launcher change the pins of a distributed app.
-        guard Paths.checkout, let json = Paths.env["OG_ENGINE_MANIFEST"] else { return .current }
-        let descriptor = try JSONDecoder().decode(Self.self, from: Data(json.utf8))
-        func relative(_ path: String) -> Bool {
-            path.split(separator: "/", omittingEmptySubsequences: false).allSatisfy {
-                !$0.isEmpty && $0 != "." && $0 != ".." && !$0.contains("\0")
-            }
-        }
-        guard !descriptor.files.isEmpty, descriptor.bytes > 0, descriptor.url.scheme == "https",
-              descriptor.alternate.scheme == "https", relative(descriptor.url.lastPathComponent),
-              relative(descriptor.name), descriptor.legacy.keys.allSatisfy(relative),
-              descriptor.files.allSatisfy({ file in
-                  relative(file.source) && relative(file.target) && [0o644, 0o755].contains(file.mode)
-              }) else { throw Failure("Invalid Wine engine manifest.") }
-        return descriptor
-    }
 
     package func verifyPrebuilt(at directory: URL = Paths.prebuilt) throws {
         for file in files {

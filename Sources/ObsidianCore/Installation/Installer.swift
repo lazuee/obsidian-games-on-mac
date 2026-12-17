@@ -10,7 +10,7 @@ package struct Installer: Sendable {
     let report: Reporter
 
     package init(send: @escaping @Sendable (InstallEvent) -> Void = { _ in }) throws {
-        engine = try EngineDescriptor.load()
+        engine = .current
         report = Reporter(send: send)
     }
 
