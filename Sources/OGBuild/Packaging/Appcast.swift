@@ -16,35 +16,41 @@ enum Appcast {
         guard signer.executable else { throw Failure("Missing \(signer.path). Run swift package resolve.") }
         let signature = try sign(zip, key: key, with: signer)
         let length = try Files.fm.attributesOfItem(atPath: zip.path)[.size] as? Int ?? 0
+        let xml = feed(version: version, zip: zip.lastPathComponent, length: length, signature: signature,
+                       notes: notes, date: Date())
+        _ = try XMLDocument(data: Data(xml.utf8))
+        let file = output.appending(path: name)
+        try Files.write(xml, to: file)
+        return file
+    }
+
+    /// The feed of one release, whose ZIP is `zip` in the version's tag.
+    static func feed(version: String, zip: String, length: Int, signature: String, notes: String, date: Date) -> String {
         let release = BundleInfo.releasesURL
-        let date = DateFormatter()
-        date.locale = Locale(identifier: "en_US_POSIX")
-        date.dateFormat = "EEE, dd MMM yyyy HH:mm:ss Z"
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.dateFormat = "EEE, dd MMM yyyy HH:mm:ss Z"
         // CFBundleVersion is the release version too (Build.buildNumber).
-        let xml = """
+        return """
             <?xml version="1.0" encoding="utf-8"?>
             <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
               <channel>
                 <title>\(BundleInfo.appName)</title>
                 <item>
                   <title>\(BundleInfo.appName) \(version)</title>
-                  <pubDate>\(date.string(from: Date()))</pubDate>
+                  <pubDate>\(format.string(from: date))</pubDate>
                   <sparkle:version>\(version)</sparkle:version>
                   <sparkle:shortVersionString>\(version)</sparkle:shortVersionString>
                   <sparkle:minimumSystemVersion>\(BundleInfo.minimumSystem)</sparkle:minimumSystemVersion>
                   <sparkle:fullReleaseNotesLink>\(release)/tag/v\(version)</sparkle:fullReleaseNotesLink>
                   <description sparkle:format="markdown"><![CDATA[\(notes.replacingOccurrences(of: "]]>", with: "]]]]><![CDATA[>"))]]></description>
-                  <enclosure url="\(release)/download/v\(version)/\(zip.lastPathComponent)" length="\(length)"
+                  <enclosure url="\(release)/download/v\(version)/\(zip)" length="\(length)"
                              type="application/octet-stream" sparkle:edSignature="\(signature)"/>
                 </item>
               </channel>
             </rss>
 
             """
-        _ = try XMLDocument(data: Data(xml.utf8))
-        let file = output.appending(path: name)
-        try Files.write(xml, to: file)
-        return file
     }
 
     /// The key goes through a pipe, never a file or the command line.
