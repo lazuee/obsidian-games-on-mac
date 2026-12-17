@@ -12,15 +12,9 @@ enum WineBuild {
     }
 
     static func selection(in build: Build) throws -> Set<Component> {
-        let requested = (Paths.env["INPUT"] ?? "").split(whereSeparator: \.isWhitespace)
-        if requested.contains("all") { return Set(components) }
-        var picked = Set(stale(in: build))
-        for name in requested {
-            guard let component = Component(rawValue: String(name)), components.contains(component) else {
-                throw Failure("Not a Wine component: \(name).")
-            }
-            picked.insert(component)
-        }
+        var picked = try requested(Paths.env["INPUT"] ?? "")
+        if picked == Set(components) { return picked }
+        picked.formUnion(stale(in: build))
         let bases = [Paths.env["PR_BASE"], Paths.env["BEFORE"]]
         guard let base = bases.compactMap({ $0 }).first(where: { !$0.isEmpty }),
               !base.allSatisfy({ $0 == "0" }) else { return picked }
@@ -35,7 +29,25 @@ enum WineBuild {
                                     environment: tools.environment, requireSuccess: false, directory: repo) == 0 else { return picked }
         // Treat renames as both a removal and an addition, even across components.
         let diff = try tools.output("/usr/bin/git", ["diff", "--no-renames", "--name-only", "-z", base, head, "--"], in: repo)
-        for path in diff.split(separator: "\0") {
+        return picked.union(affected(by: diff.split(separator: "\0").map(String.init)))
+    }
+
+    /// The components the workflow input names, separated by whitespace; "all" picks every one.
+    static func requested(_ input: String) throws -> Set<Component> {
+        let names = input.split(whereSeparator: \.isWhitespace)
+        if names.contains("all") { return Set(components) }
+        return try Set(names.map { name in
+            guard let component = Component(rawValue: String(name)), components.contains(component) else {
+                throw Failure("Not a Wine component: \(name).")
+            }
+            return component
+        })
+    }
+
+    /// The components a change to these repository paths must rebuild.
+    static func affected(by paths: [String]) -> Set<Component> {
+        var picked = Set<Component>()
+        for path in paths {
             if path.hasPrefix("Sources/OGBuild/CI/") || path == "Sources/OGBuild/Components/RendererBuilder.swift" { continue }
             // Packaging assembles the app bundle; Wine components never use it.
             if path.hasPrefix("Sources/OGBuild/Packaging/") { continue }
