@@ -2,6 +2,8 @@ import Foundation
 
 package enum Setup {
     private static let stem = "rosorigin-full-setup"
+    /// A zip under this size holds only the launcher, not the full client.
+    static let fullZipBytes: Int64 = 9_000_000_000
     private static func isSetup(_ name: String) -> Bool {
         name.lowercased().hasPrefix(stem) && name.lowercased().hasSuffix(".exe")
     }
@@ -20,9 +22,9 @@ package enum Setup {
         }.max { modified($0) < modified($1) }
     }
 
-    private static func checkSize(_ zip: URL) throws {
+    private static func checkSize(_ zip: URL, minimum: Int64) throws {
         guard let file = zip.regularFileTarget else { throw Failure("Not the installer: the zip cannot be read.") }
-        guard file.size > 9_000_000_000 else {
+        guard file.size > minimum else {
             let gb = String(format: "%.1f", Double(file.size) / 1e9)
             throw Failure("Not the full installer: this zip is \(gb) GB. Download the one with the full client (over 9 GB).")
         }
@@ -78,10 +80,10 @@ package enum Setup {
     }
 
     /// Why `file` is not the game's installer, or nil when it is.
-    package static func problem(_ file: URL) -> String? {
+    package static func problem(_ file: URL, minimumZip: Int64 = fullZipBytes) -> String? {
         do {
             if file.pathExtension.lowercased() == "zip" {
-                try checkSize(file)
+                try checkSize(file, minimum: minimumZip)
                 let list = try listing(file).split(whereSeparator: \.isNewline).map(String.init)
                 guard let path = list.first(where: { isSetup(($0 as NSString).lastPathComponent) }) else {
                     throw Failure("Not the installer: there is no setup .exe in it.")
@@ -100,10 +102,11 @@ package enum Setup {
         } catch { return error.localizedDescription }
     }
 
-    static func withInstaller(_ file: URL, in locations: Locations, report: Reporter, run: (URL) throws -> Void) throws {
+    static func withInstaller(_ file: URL, in locations: Locations, report: Reporter, minimumZip: Int64 = fullZipBytes,
+                              run: (URL) throws -> Void) throws {
         guard file.exists else { throw Failure("\(file.path) is not there.") }
         if !file.isDirectory && file.pathExtension.lowercased() == "zip" {
-            try checkSize(file)
+            try checkSize(file, minimum: minimumZip)
             report.step("Extracting \(file.lastPathComponent)")
             let scratch = locations.build.appending(path: "game-setup")
             try Files.temporary(beside: scratch) { dir in
