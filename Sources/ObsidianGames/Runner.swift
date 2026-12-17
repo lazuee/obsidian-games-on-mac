@@ -38,11 +38,12 @@ final class Runner {
             let installer = try Installer(locations, Paths.build)
             let state = installer.status()
             status = state
-            if state.ready { try installer.launch(from: .appOpen(state)) }
+            let opening = AppOpening.decide(ready: state.ready, needsSync: state.needsSync, updated: updated)
+            if opening == .launch { try installer.launch(from: .appOpen(state)) }
             wineRunning = installer.wineRunning
             // Sync takes a while (it stops Wine first): run it in the Out of
             // sync window, with progress, instead of before any window shows.
-            if state.needsSync && updated {
+            if opening == .syncThenLaunch {
                 launchAfterSync = true
                 start(.sync)
             }
