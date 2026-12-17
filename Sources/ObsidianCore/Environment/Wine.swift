@@ -61,27 +61,33 @@ enum Wine {
     // After the launcher quits, wineserver lingers a few seconds before it
     // exits. Wait that out instead of calling the game still running.
     static func requireStopped() throws {
-        for _ in 0..<50 {
-            if try processes().isEmpty { return }
-            Thread.sleep(forTimeInterval: 0.2)
+        guard try waitForExit(checks: 50) else {
+            throw Failure("The launcher or a game is running. Quit it, then try again.")
         }
-        throw Failure("The launcher or a game is running. Quit it, then try again.")
     }
 
     static func stop() throws {
         server("-k")
         for signal in [SIGTERM, SIGKILL] {
             for pid in try processes(anywhere: false) { kill(pid, signal) }
-            for _ in 0..<20 {
-                if try processes().isEmpty { return }
-                Thread.sleep(forTimeInterval: 0.2)
-            }
+            if try waitForExit(checks: 20) { return }
         }
         try requireStopped()
     }
 
+    // wineserver lingers a few seconds after the launcher quits.
+    private static func waitForExit(checks: Int) throws -> Bool {
+        for _ in 0..<checks {
+            if try processes().isEmpty { return true }
+            Thread.sleep(forTimeInterval: 0.2)
+        }
+        return false
+    }
+
+    static var hasRosetta: Bool { (try? ProcessRunner.run("/usr/bin/arch", ["-x86_64", "/usr/bin/true"])) == 0 }
+
     static func checkHost(mebibytes: Int) throws {
-        guard (try? ProcessRunner.run("/usr/bin/arch", ["-x86_64", "/usr/bin/true"])) == 0 else {
+        guard hasRosetta else {
             throw Failure("Rosetta is not installed. Run in Terminal: softwareupdate --install-rosetta --agree-to-license")
         }
         try requireStopped()

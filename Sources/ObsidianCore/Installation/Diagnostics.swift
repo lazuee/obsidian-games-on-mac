@@ -20,11 +20,8 @@ extension Installer {
             for file in (try? Files.fm.contentsOfDirectory(at: Paths.logs, includingPropertiesForKeys: nil)) ?? [] {
                 guard file.regularFile else { continue }
                 attempt(file) {
-                    let input = try FileHandle(forReadingFrom: file)
-                    defer { try? input.close() }
-                    try input.seek(toOffset: UInt64(max(0, file.size - 20_000_000)))
-                    let tail = try input.read(upToCount: 20_000_000) ?? Data()
-                    try Redaction.write(tail, to: folder.appending(path: file.lastPathComponent))
+                    try Redaction.write(Files.tail(file, bytes: 20_000_000),
+                                        to: folder.appending(path: file.lastPathComponent))
                 }
             }
             for file in [Paths.config, Paths.ready] where file.regularFile {
@@ -52,7 +49,6 @@ extension Installer {
     }
 
     private func systemInfo() -> String {
-        let rosetta = (try? ProcessRunner.run("/usr/bin/arch", ["-x86_64", "/usr/bin/true"])) == 0
         let system = ProcessInfo.processInfo.operatingSystemVersionString
         let arch = try? ProcessRunner.capture("/usr/bin/uname", ["-m"])
         let renderer = engine.files.filter { $0.source.hasPrefix("mtld3d/") }.map { file in
@@ -68,7 +64,7 @@ extension Installer {
         == macOS
         \(system) \(arch ?? "")
         == Rosetta
-        \(rosetta ? "installed" : "unavailable")
+        \(Wine.hasRosetta ? "installed" : "unavailable")
         == status
         \(status().description)
         == engine
@@ -92,18 +88,11 @@ extension Installer {
         """
     }
 
-    private func logFindings() -> String {
-        guard let log = tail(of: Paths.wineLog) else { return "no wine.log" }
-        let found = LogExplainer.findings(in: log)
-        return found.isEmpty ? "none" : found.map(\.text).joined(separator: "\n")
-    }
-
     /// The end of the log is where a failure shows, so only the last 2 MB are read.
-    private func tail(of file: URL) -> String? {
-        guard let input = try? FileHandle(forReadingFrom: file) else { return nil }
-        defer { try? input.close() }
-        guard (try? input.seek(toOffset: UInt64(max(0, file.size - 2_000_000)))) != nil else { return nil }
-        return String(decoding: (try? input.readToEnd()) ?? Data(), as: UTF8.self)
+    private func logFindings() -> String {
+        guard let log = try? Files.tail(Paths.wineLog, bytes: 2_000_000) else { return "no wine.log" }
+        let found = LogExplainer.findings(in: String(decoding: log, as: UTF8.self))
+        return found.isEmpty ? "none" : found.map(\.text).joined(separator: "\n")
     }
 
     private func executableFacts() -> String {

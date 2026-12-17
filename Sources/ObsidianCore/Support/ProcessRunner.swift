@@ -5,11 +5,7 @@ package enum ProcessRunner {
     package static func run(_ path: String, _ arguments: [String], environment: [String: String]? = nil,
                             log: URL? = nil, requireSuccess: Bool = true, directory: URL? = nil,
                             input: URL? = nil, inheritOutput: Bool = false) throws -> Int32 {
-        let process = Process()
-        process.executableURL = URL(filePath: path)
-        process.arguments = arguments
-        process.environment = environment
-        process.currentDirectoryURL = directory
+        let process = make(path, arguments, environment: environment, directory: directory)
         let stdin = try input.map(FileHandle.init(forReadingFrom:))
         defer { try? stdin?.close() }
         process.standardInput = stdin ?? FileHandle.nullDevice
@@ -34,22 +30,36 @@ package enum ProcessRunner {
         return process.terminationStatus
     }
 
+    /// With `input`, the data reaches the tool only through a pipe, never a file or its arguments.
+    /// It is written in full before stdout is read, so keep it small (a key): a chatty child
+    /// could fill its output pipe and deadlock.
     package static func capture(_ path: String, _ arguments: [String], environment: [String: String]? = nil,
-                                directory: URL? = nil, showErrors: Bool = false) throws -> String {
+                                directory: URL? = nil, showErrors: Bool = false, input: Data? = nil) throws -> String {
+        let process = make(path, arguments, environment: environment, directory: directory)
+        let stdin = input.map { _ in Pipe() }
+        process.standardInput = stdin ?? FileHandle.nullDevice
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        if !showErrors { process.standardError = FileHandle.nullDevice }
+        try process.run()
+        if let stdin, let input {
+            try stdin.fileHandleForWriting.write(contentsOf: input)
+            try stdin.fileHandleForWriting.close()
+        }
+        let data = try pipe.fileHandleForReading.readToEnd() ?? Data()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else { throw Failure("\(path) failed.") }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    private static func make(_ path: String, _ arguments: [String], environment: [String: String]?,
+                             directory: URL?) -> Process {
         let process = Process()
         process.executableURL = URL(filePath: path)
         process.arguments = arguments
         process.environment = environment
         process.currentDirectoryURL = directory
-        process.standardInput = FileHandle.nullDevice
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        if !showErrors { process.standardError = FileHandle.nullDevice }
-        try process.run()
-        let data = try pipe.fileHandleForReading.readToEnd() ?? Data()
-        process.waitUntilExit()
-        guard process.terminationStatus == 0 else { throw Failure("\(path) failed.") }
-        return String(decoding: data, as: UTF8.self)
+        return process
     }
 
     static func appendHandle(_ file: URL) throws -> FileHandle {

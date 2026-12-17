@@ -17,6 +17,14 @@ package enum Files {
         return hash.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
+    /// The last `bytes` of a file, or all of a shorter one.
+    static func tail(_ file: URL, bytes: Int) throws -> Data {
+        let input = try FileHandle(forReadingFrom: file)
+        defer { try? input.close() }
+        try input.seek(toOffset: UInt64(max(0, file.size - Int64(bytes))))
+        return try input.read(upToCount: bytes) ?? Data()
+    }
+
     static func matches(_ source: URL, _ target: URL, mode: Int) -> Bool {
         source.regularFile && target.regularFile && target.permissions == mode &&
             fm.contentsEqual(atPath: source.path, andPath: target.path)

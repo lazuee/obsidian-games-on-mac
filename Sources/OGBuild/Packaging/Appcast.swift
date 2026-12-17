@@ -49,20 +49,14 @@ enum Appcast {
 
     /// The key goes through a pipe, never a file or the command line.
     private static func sign(_ zip: URL, key: String) throws -> String {
-        let process = Process(), input = Pipe(), result = Pipe()
-        process.executableURL = signer
-        process.arguments = ["--ed-key-file", "-", "-p", zip.path]
-        process.standardInput = input
-        process.standardOutput = result
-        try process.run()
-        try input.fileHandleForWriting.write(contentsOf: Data(key.utf8))
-        try input.fileHandleForWriting.close()
-        let data = try result.fileHandleForReading.readToEnd() ?? Data()
-        process.waitUntilExit()
-        let signature = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-        guard process.terminationStatus == 0, signature.wholeMatch(of: /[A-Za-z0-9+\/]{86}==/) != nil else {
-            throw Failure("sign_update could not sign \(zip.lastPathComponent).")
-        }
+        let failure = Failure("sign_update could not sign \(zip.lastPathComponent).")
+        let output: String
+        do {
+            output = try ProcessRunner.capture(signer.path, ["--ed-key-file", "-", "-p", zip.path],
+                                               showErrors: true, input: Data(key.utf8))
+        } catch is Failure { throw failure }
+        let signature = output.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard signature.wholeMatch(of: /[A-Za-z0-9+\/]{86}==/) != nil else { throw failure }
         return signature
     }
 }

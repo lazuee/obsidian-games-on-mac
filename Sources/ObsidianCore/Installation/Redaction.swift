@@ -24,7 +24,6 @@ enum Redaction {
     }
 
     static func write(_ data: Data, to destination: URL) throws {
-        try destination.parent.makeDirectory()
-        try Data(apply(String(decoding: data, as: UTF8.self)).utf8).write(to: destination)
+        try Files.write(apply(String(decoding: data, as: UTF8.self)), to: destination)
     }
 }
