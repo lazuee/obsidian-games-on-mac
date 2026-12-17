@@ -11,7 +11,7 @@ extension Installer {
             try updateFiles()
         } else {
             try checkEngineDestination()
-            let archive = try Downloader(engine: engine.descriptor, report: report).fetch()
+            let archive = try Downloader(engine: engine.descriptor, folder: Paths.downloads, report: report).fetch()
             report.step("Unpacking \(engine.descriptor.title)")
             try Files.stage(engine.layout.root) { stage in
                 try engine.at(stage).unpack(archive, log: Paths.log) {

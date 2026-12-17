@@ -2,10 +2,10 @@ import Foundation
 
 struct Downloader {
     let engine: EngineDescriptor
+    let folder: URL
     let report: Reporter
 
     func fetch() throws -> URL {
-        let folder = Paths.downloads
         let archive = folder.appending(path: engine.url.lastPathComponent)
         let partial = archive.appendingPathExtension("part")
         return try Files.locked(folder.appending(path: ".engine.lock"), "Another engine download is running.") {
