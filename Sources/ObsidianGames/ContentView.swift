@@ -7,20 +7,6 @@ struct ContentView: View {
     @State private var confirmUninstall = false
     @State private var choosing = false
 
-    private var engineOK: Bool { runner.status?.engine == true }
-    private var gameOK: Bool { runner.status?.game == true }
-    private var outOfSync: Bool { runner.status?.needsSync == true }
-    private var changes: [String] { runner.status?.unpatched ?? [] }
-    private var engineName: String {
-        guard let status = runner.status else { return "" }
-        return [status.title, status.name].joined(separator: ", ")
-    }
-
-    private func runInstaller() {
-        if !engineOK { runner.send(.start(.engine)) }
-        else if let file = runner.setupFile { runner.send(.start(.game(file))) }
-    }
-
     func choose() {
         let panel = NSOpenPanel()
         panel.message = "Choose the downloaded installer zip, its extracted folder, or ROSOrigin-Full-Setup….exe"
@@ -33,14 +19,44 @@ struct ContentView: View {
         choosing = false
     }
 
-    private var syncDialog: some View {
+    private func run(_ command: InstallerScreen.Command) {
+        switch command {
+        case .start(let action): runner.send(.start(action))
+        case .launch: runner.send(.launch)
+        case .relaunch: runner.send(.relaunch)
+        case .choose: choose()
+        case .uninstall: confirmUninstall = true
+        }
+    }
+
+    private func button(_ model: InstallerScreen.Button) -> some View {
+        Button(model.command == .choose && choosing ? "Choosing…" : model.title) {
+            if let command = model.command { run(command) }
+        }
+        .disabled(!model.enabled)
+    }
+
+    private func buttons(_ screen: InstallerScreen) -> some View {
+        HStack {
+            if let primary = screen.primary { button(primary).keyboardShortcut(.defaultAction) }
+            if let secondary = screen.secondary { button(secondary) }
+            Spacer()
+            ForEach(screen.trailing, id: \.title) { button($0) }
+        }
+    }
+
+    private func notices(_ screen: InstallerScreen) -> some View {
+        ForEach(Array(screen.notices.enumerated()), id: \.offset) {
+            Notice(text: $0.element.text, tint: $0.element.warning ? .orange : .red)
+        }
+    }
+
+    private func syncDialog(_ screen: InstallerScreen) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             header("arrow.triangle.2.circlepath", "Out of sync",
                    "Sync updates Wine and the launcher without downloading anything. Your game, data and settings stay in place.")
 
-            if runner.wineRunning && !runner.busy {
-                Notice(text: "Obsidian Games or Wine is still running. Sync closes it first.", tint: .orange)
-            }
+            notices(screen)
 
             GroupBox {
                 VStack(alignment: .leading, spacing: 0) {
@@ -48,7 +64,7 @@ struct ContentView: View {
                         .padding(.horizontal, 4).padding(.bottom, 4)
                     ScrollView {
                         VStack(alignment: .leading, spacing: 3) {
-                            ForEach(changes, id: \.self) { file in
+                            ForEach(screen.changes, id: \.self) { file in
                                 Text(file)
                                     .font(.system(.caption, design: .monospaced))
                                     .textSelection(.enabled)
@@ -62,45 +78,27 @@ struct ContentView: View {
                 .padding(4)
             }
 
-            progressBox(finished: true)
-
-            HStack {
-                if runner.synced {
-                    Button("Relaunch") { runner.send(.relaunch) }
-                        .keyboardShortcut(.defaultAction)
-                        .disabled(runner.working)
-                } else {
-                    Button("Sync \(changes.count) item\(changes.count == 1 ? "" : "s")") { runner.send(.start(.sync)) }
-                        .keyboardShortcut(.defaultAction)
-                        .disabled(runner.working)
-                    if runner.failed {
-                        Button("Open Anyway") { runner.send(.launch) }.disabled(runner.working)
-                    }
-                }
-                Spacer()
-                Button("Collect Logs") { runner.send(.start(.collectLogs)) }
-                    .disabled(runner.working)
-            }
+            progressBox(screen)
+            buttons(screen)
         }
     }
 
     var body: some View {
+        let screen = runner.screen
         Group {
-            if runner.status == nil && runner.failed {
-                progressBox()
-            } else if runner.status == nil {
+            switch screen.kind {
+            case .failedToCheck: progressBox(screen)
+            case .checking:
                 ProgressView("Checking the engine…")
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 30)
-            } else if outOfSync {
-                syncDialog
-            } else {
-                installer
+            case .outOfSync: syncDialog(screen)
+            case .installer: installer(screen)
             }
         }
         .padding(20)
         .frame(width: 540)
-        .animation(.easeInOut(duration: 0.2), value: outOfSync)
+        .animation(.easeInOut(duration: 0.2), value: screen.kind == .outOfSync)
         .task { runner.send(.appeared) }
         .confirmationDialog("Remove everything this app installed?", isPresented: $confirmUninstall) {
             Button("Uninstall", role: .destructive) { runner.send(.start(.uninstall)) }
@@ -109,57 +107,19 @@ struct ContentView: View {
         }
     }
 
-    private var installerTitle: String {
-        if runner.installing { return "Installing…" }
-        if engineOK && runner.checkingSetup { return "Checking…" }
-        return engineOK ? "Run Installer" : "Install Engine"
-    }
-
     /// The installer: the engine, then the game, then Launch.
-    private var installer: some View {
+    private func installer(_ screen: InstallerScreen) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             header("gamecontroller.fill", "Obsidian Games on Mac",
                    "Sets up a Wine engine and runs the Obsidian Games launcher in it. Unofficial: not made, endorsed or supported by Obsidian Games.")
 
-            StepRow(title: "1. Wine engine",
-                    detail: (engineName.isEmpty ? "CrossOver" : engineName)
-                        + (engineOK ? " — Installed"
-                           : gameOK ? "\nRestores Wine without reinstalling the game."
-                           : "\nDownloads, unpacks and patches Wine."),
-                    done: engineOK, current: !engineOK)
-            StepRow(title: "2. Obsidian Games files",
-                    detail: gameOK ? "Installed in C:\\ObsidianGames\\RosOrigin."
-                        : (runner.setupFile.map { "\($0.lastPathComponent)\(runner.setupProblem.isEmpty ? "" : " — not accepted")" }
-                           ?? "Download the installer zip, then choose it here."),
-                    done: gameOK, current: engineOK && !gameOK)
-
-            progressBox(finished: runner.showResult)
-
-            if !runner.setupProblem.isEmpty { Notice(text: runner.setupProblem) }
-
-            if !runner.launchFailure.isEmpty { Notice(text: runner.launchFailure) }
-
-            HStack {
-                // one button, in order: engine, then the game (needs a chosen file), then Launch
-                if !engineOK || !gameOK {
-                    Button(installerTitle) { runInstaller() }
-                        .keyboardShortcut(.defaultAction)
-                        .disabled(runner.busy || (engineOK && (runner.checkingSetup || runner.setupFile == nil || !runner.setupProblem.isEmpty)))
-                    // gone while it installs
-                    if engineOK && !runner.busy {
-                        Button(choosing ? "Choosing…" : "Choose File…") { choose() }
-                    }
-                } else {
-                    Button(runner.launching ? "Launching…" : (runner.launched ? "Launched" : "Launch")) { runner.send(.launch) }
-                        .keyboardShortcut(.defaultAction)
-                        .disabled(runner.working)
-                }
-                Spacer()
-                Button("Uninstall…") { confirmUninstall = true }
-                    .disabled(runner.working)
-                Button("Collect Logs") { runner.send(.start(.collectLogs)) }
-                    .disabled(runner.working)
+            ForEach(screen.steps, id: \.title) {
+                StepRow(title: $0.title, detail: $0.detail, done: $0.done, current: $0.current)
             }
+
+            progressBox(screen)
+            notices(screen)
+            buttons(screen)
         }
     }
 }

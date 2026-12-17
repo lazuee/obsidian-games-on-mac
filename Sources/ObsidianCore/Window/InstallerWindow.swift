@@ -48,19 +48,19 @@ package struct InstallerWindow: Sendable {
         case relaunch
     }
 
-    package enum Phase: Equatable, Sendable {
+    enum Phase: Equatable, Sendable {
         case idle, working(Action), launching, launched
     }
 
-    package private(set) var status: EngineStatus?
-    package private(set) var wineRunning = false
-    package private(set) var setupFile: URL?
-    package private(set) var setupProblem = ""
-    package private(set) var checkingSetup = false
-    package private(set) var progress = InstallProgress()
-    package private(set) var launchFailure: String
-    package private(set) var phase = Phase.idle
-    package private(set) var synced = false
+    private(set) var status: EngineStatus?
+    private(set) var wineRunning = false
+    private(set) var setupFile: URL?
+    private(set) var setupProblem = ""
+    private(set) var checkingSetup = false
+    private(set) var progress = InstallProgress()
+    private(set) var launchFailure: String
+    private(set) var phase = Phase.idle
+    private(set) var synced = false
     private var lastAction: Action?
     /// Set when an update opened the app to sync: launch once the sync succeeds.
     private var launchAfterSync = false
@@ -70,20 +70,20 @@ package struct InstallerWindow: Sendable {
         launchFailure = lastLaunchFailure
     }
 
-    package var failed: Bool { progress.failed }
+    var failed: Bool { progress.failed }
     /// Running an action, not launching.
-    package var busy: Bool { if case .working = phase { true } else { false } }
+    var busy: Bool { if case .working = phase { true } else { false } }
     /// Busy with the engine or the game, not with logs or an uninstall.
-    package var installing: Bool {
+    var installing: Bool {
         switch phase {
         case .working(.engine), .working(.game): true
         default: false
         }
     }
     /// Nothing else may start.
-    package var working: Bool { phase != .idle }
+    var working: Bool { phase != .idle }
     /// Collected logs keep their Done box: it says where the zip went.
-    package var showResult: Bool { lastAction == .collectLogs }
+    var showResult: Bool { lastAction == .collectLogs }
 
     package mutating func handle(_ input: Input) -> [Effect] {
         switch input {

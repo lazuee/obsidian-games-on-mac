@@ -7,23 +7,8 @@ import Observation
 final class Runner {
     private let locations = Paths.locations
     private let handoff = LaunchHandoff(helper: Paths.ogctl)
-    private(set) var window: InstallerWindow
-
-    var status: EngineStatus? { window.status }
-    var wineRunning: Bool { window.wineRunning }
-    var setupFile: URL? { window.setupFile }
-    var setupProblem: String { window.setupProblem }
-    var checkingSetup: Bool { window.checkingSetup }
-    var launching: Bool { window.phase == .launching }
-    var launched: Bool { window.phase == .launched }
-    var busy: Bool { window.busy }
-    var installing: Bool { window.installing }
-    var synced: Bool { window.synced }
-    var showResult: Bool { window.showResult }
-    var progress: InstallProgress { window.progress }
-    var launchFailure: String { window.launchFailure }
-    var failed: Bool { window.failed }
-    var working: Bool { window.working }
+    private var window: InstallerWindow
+    var screen: InstallerScreen { window.screen }
 
     init() {
         window = InstallerWindow(

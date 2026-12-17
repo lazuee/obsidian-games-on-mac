@@ -1,3 +1,4 @@
+import ObsidianCore
 import SwiftUI
 
 struct StepRow: View {
@@ -45,9 +46,8 @@ struct Notice: View {
 }
 
 extension ContentView {
-    @ViewBuilder func progressBox(finished: Bool = true) -> some View {
-        let progress = runner.progress
-        if !progress.phase.isEmpty && (finished || !progress.done || progress.failed) {
+    @ViewBuilder func progressBox(_ screen: InstallerScreen) -> some View {
+        if let progress = screen.progress {
             GroupBox {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 6) {
@@ -64,7 +64,7 @@ extension ContentView {
                         Spacer()
                     }
                     if let f = progress.fraction { ProgressView(value: f) }
-                    else if runner.busy { ProgressView().progressViewStyle(.linear) }
+                    else if screen.busy { ProgressView().progressViewStyle(.linear) }
                     if !progress.step.isEmpty { Text(progress.step).font(.callout).foregroundStyle(.secondary) }
                     if !progress.warning.isEmpty && !progress.failed { Notice(text: progress.warning, tint: .orange) }
                     if progress.failed && !progress.problem.isEmpty {
