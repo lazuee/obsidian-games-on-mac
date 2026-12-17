@@ -25,3 +25,9 @@ _Avoid_: Wine (alone), runtime
 The Windows environment inside the bottle where the game and launcher are
 installed.
 _Avoid_: Wine prefix (when unambiguous), drive
+
+**Build**:
+The app this process runs from: its version, the prebuilt files, patches and
+resources it ships, its helper, whether it is a checkout, and the environment
+it was started with. The Installer is given one beside the Locations.
+_Avoid_: Paths (for the value), payload
