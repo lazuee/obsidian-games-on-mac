@@ -54,6 +54,20 @@ private func withGame(_ body: (Installer, FakeWine) throws -> Void) throws {
     }
 }
 
+@Test func aDriftedAppIsListedThenRepairedBySync() throws {
+    try withGame { installer, _ in
+        let plist = installer.locations.gameApp.appending(path: "Contents/Info.plist")
+        let info = try #require(NSMutableDictionary(contentsOf: plist))
+        info["CFBundleShortVersionString"] = "0.0.0"
+        try info.write(to: plist)
+        let status = installer.status()
+        #expect(status.needsSync)
+        #expect(status.unpatched == ["App metadata: ROS Origin.app/Contents/Info.plist CFBundleShortVersionString"])
+
+        #expect(try installer.perform(.sync).ready)
+    }
+}
+
 @Test func stoppingWineEscalatesToSIGKILL() throws {
     try withBottle { base in
         let wine = FakeWine(base.locations)
