@@ -49,7 +49,7 @@ package struct Locations: Sendable, Equatable {
 
     var bottle: URL { support.appending(path: "bottle.app") }
     var resources: URL { bottle.appending(path: "Contents/Resources") }
-    var writer: URL { bottle.appending(path: "Contents/MacOS/bottle") }
+    var writer: URL { HelperRole.bottle.executable(in: bottle) }
     var engine: EngineLayout { EngineLayout(root: resources.appending(path: "wine")) }
     var prefix: URL { Self.prefix(in: support) }
     var users: URL { prefix.appending(path: "drive_c/users") }

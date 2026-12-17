@@ -50,7 +50,7 @@ struct AppBundles {
     private var metadata: [String: Any] {
         var result: [String: Any] = [
             "CFBundleName": name, "CFBundleDisplayName": name, "CFBundleIdentifier": id,
-            "CFBundleExecutable": toolName,
+            "CFBundleExecutable": helperRole.rawValue,
             "CFBundlePackageType": "APPL", "CFBundleInfoDictionaryVersion": "6.0",
             "CFBundleShortVersionString": build.version, "CFBundleVersion": build.buildNumber,
             "CFBundleDevelopmentRegion": "en", "LSMinimumSystemVersion": BundleInfo.minimumSystem,
@@ -68,8 +68,7 @@ struct AppBundles {
         return result
     }
 
-    /// The bottle runs its helper as `bottle`; the Wine apps run theirs as `run`.
-    private var toolName: String { loader == nil ? "bottle" : "run" }
+    var helperRole: HelperRole { loader == nil ? .bottle : .shortcut }
 
     private var assetFolder: URL {
         icon == "obsidian-games" ? build.source : build.source.appending(path: icon)
@@ -98,7 +97,7 @@ struct AppBundles {
         }.sorted()
         var issues = bad.isEmpty ? [] : ["App metadata: \(label) \(bad.joined(separator: ", "))"]
         let macOS = path.appending(path: "Contents/MacOS")
-        let tool = macOS.appending(path: toolName)
+        let tool = helperRole.executable(in: path)
         if loader == nil, !Files.matches(helper, tool, mode: 0o755) {
             issues.append(locations.label(tool))
         }
@@ -136,7 +135,7 @@ struct AppBundles {
         let contents = dest.appending(path: "Contents")
         let assets = resources(in: dest)
         try assets.makeDirectory()
-        let tool = contents.appending(path: "MacOS/\(toolName)")
+        let tool = helperRole.executable(in: dest)
         try Files.copy(build.tool, to: tool, mode: 0o755)
         let data = try PropertyListSerialization.data(fromPropertyList: metadata, format: .xml, options: 0)
         try data.write(to: contents.appending(path: "Info.plist"), options: .atomic)

@@ -5,7 +5,7 @@ import ObsidianCore
 /// bundle, then checks the result before it replaces the build or the install.
 struct AppBuilder {
     static let name = BundleInfo.appName
-    private static let executables = ["ObsidianGames", "ogctl"]
+    private static let executables = ["ObsidianGames", HelperRole.cli.rawValue]
 
     let output: URL
     private var tools = Tools()
@@ -109,7 +109,7 @@ struct AppBuilder {
     /// Inside out: the bundle's seal covers the already signed helper.
     private func sign(_ app: URL) throws {
         let identity = Paths.value("OG_SIGN_IDENTITY") ?? "-"
-        for target in [app.appending(path: "Contents/MacOS/ogctl"), app] {
+        for target in [HelperRole.cli.executable(in: app), app] {
             try tools.run("/usr/bin/codesign", ["--force", "--sign", identity, "--timestamp=none", target.path])
         }
     }
@@ -159,7 +159,7 @@ struct AppBuilder {
                     throw Failure("Unexpected architecture for \(tool).")
                 }
             }
-            try tools.run(bin.appending(path: "ogctl").path, ["verify-resources"])
+            try tools.run(HelperRole.cli.executable(in: stage).path, ["verify-resources"])
         }
     }
 }

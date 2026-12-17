@@ -50,9 +50,10 @@ extension AppBundles {
         // repair a recognizable layout; never remove it based on layout alone.
         guard !removing else { throw conflict }
         if try Files.fm.contentsOfDirectory(atPath: path.path).isEmpty { return }
+        let helper = helperRole.executable(in: path)
         if let loader {
             guard contents.appending(path: "MacOS/\(loader)").executable,
-                  contents.appending(path: "MacOS/run").executable,
+                  helper.executable,
                   contents.appending(path: "MacOS/ntdll.so").isLink,
                   contents.appending(path: "Resources/prefix").isLink else { throw conflict }
         } else {
@@ -60,7 +61,7 @@ extension AppBundles {
             // before wineboot or the bottle helper exists.
             let scaffold = !plist.exists && !contents.appending(path: "MacOS").exists &&
                 contents.appending(path: "Resources").isDirectory
-            guard scaffold || contents.appending(path: "MacOS/bottle").executable ||
+            guard scaffold || helper.executable ||
                   contents.appending(path: "Resources/wine/bin/wine").executable else { throw conflict }
         }
     }
