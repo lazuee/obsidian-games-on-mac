@@ -5,9 +5,8 @@ extension Installer {
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM-dd-HHmmss"
         let name = "Obsidian Games Logs \(formatter.string(from: Date()))"
-        let desktop = Paths.path("OG_DESKTOP", Paths.home.appending(path: "Desktop"))
-        let output = desktop.appending(path: "\(name).zip")
-        let redaction = Redaction(home: Paths.home)
+        let output = locations.home.appending(path: "Desktop/\(name).zip")
+        let redaction = Redaction(home: locations.home)
         report.send(.phase("Collecting"))
         try Files.temporary(beside: Files.fm.temporaryDirectory.appending(path: "logs")) { work in
             let folder = work.appending(path: name)
@@ -18,18 +17,18 @@ extension Installer {
                 do { try copy() } catch { skipped.append("\(file.path): \(error.localizedDescription)") }
             }
             report.send(.step("Copying logs"))
-            for file in (try? Files.fm.contentsOfDirectory(at: Paths.logs, includingPropertiesForKeys: nil)) ?? [] {
+            for file in (try? Files.fm.contentsOfDirectory(at: locations.logs, includingPropertiesForKeys: nil)) ?? [] {
                 guard file.regularFile else { continue }
                 attempt(file) {
                     try redaction.write(Files.tail(file, bytes: 20_000_000),
                                         to: folder.appending(path: file.lastPathComponent))
                 }
             }
-            for file in [Paths.config, Paths.ready] where file.regularFile {
+            for file in [locations.config, locations.ready] where file.regularFile {
                 attempt(file) { try redaction.write(Data(contentsOf: file), to: folder.appending(path: "our-files/\(file.lastPathComponent)")) }
             }
             report.send(.step("Looking for crash reports"))
-            let reports = Paths.path("OG_REPORTS", Paths.home.appending(path: "Library/Logs/DiagnosticReports"))
+            let reports = locations.home.appending(path: "Library/Logs/DiagnosticReports")
             let files = try? Files.fm.contentsOfDirectory(at: reports, includingPropertiesForKeys: [.contentModificationDateKey])
             for file in files ?? [] where file.regularFile {
                 guard ["wine", "ros64", "obs_launcher", "obsidian"].contains(where: file.lastPathComponent.lowercased().contains),
@@ -45,7 +44,7 @@ extension Installer {
                 try ProcessRunner.run("/usr/bin/ditto", ["-c", "-k", "--keepParent", folder.path, tmp.path])
             }
         }
-        if Paths.env["OG_DESKTOP"] == nil { _ = try? ProcessRunner.run("/usr/bin/open", ["-R", output.path]) }
+        _ = try? ProcessRunner.run("/usr/bin/open", ["-R", output.path])
         return output
     }
 
@@ -71,13 +70,13 @@ extension Installer {
         == engine
         \(marker ?? "missing")
         == game
-        \(Registry(Paths.locations).launcher?.path ?? "missing")
+        \(Registry(locations).launcher?.path ?? "missing")
         == mtld3d in the engine
         \(renderer.joined(separator: "\n"))
         == prebuilt
         \(versions.joined(separator: "\n"))
         == shader caches
-        \(ShaderCache.summary(in: Paths.locations))
+        \(ShaderCache.summary(in: locations))
         == wineserver
         \(wine.serverRunning() ? "running" : "stopped")
         == findings in wine.log
@@ -91,13 +90,13 @@ extension Installer {
 
     /// The end of the log is where a failure shows, so only the last 2 MB are read.
     private func logFindings() -> String {
-        guard let log = try? Files.tail(Paths.wineLog, bytes: 2_000_000) else { return "no wine.log" }
+        guard let log = try? Files.tail(locations.wineLog, bytes: 2_000_000) else { return "no wine.log" }
         let found = LogExplainer.findings(in: String(decoding: log, as: UTF8.self))
         return found.isEmpty ? "none" : found.map(\.text).joined(separator: "\n")
     }
 
     private func executableFacts() -> String {
-        [("game", Paths.game.appending(path: "RosOrigin/x64/ros64.exe")), ("launcher", Registry(Paths.locations).launcher)]
+        [("game", locations.game.appending(path: "RosOrigin/x64/ros64.exe")), ("launcher", Registry(locations).launcher)]
             .map { name, file in "\(name): \(file.map(describe) ?? "missing")" }
             .joined(separator: "\n")
     }

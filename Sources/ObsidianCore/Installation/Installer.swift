@@ -63,7 +63,8 @@ package struct Installer: Sendable {
     }
 
     var adapter: CrossOverAdapter { CrossOverAdapter(engine: engine) }
-    var wine: Wine { Wine(locations: Paths.locations) }
+    var locations: Locations { Paths.locations }
+    var wine: Wine { Wine(locations: locations) }
 
     package func launch() throws -> Never {
         try locked {
