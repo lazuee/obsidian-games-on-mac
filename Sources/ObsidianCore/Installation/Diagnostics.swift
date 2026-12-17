@@ -77,7 +77,7 @@ extension Installer {
         == prebuilt
         \(versions.joined(separator: "\n"))
         == shader caches
-        \(ShaderCache.summary)
+        \(ShaderCache.summary(in: Paths.locations))
         == wineserver
         \(Wine.serverRunning() ? "running" : "stopped")
         == findings in wine.log

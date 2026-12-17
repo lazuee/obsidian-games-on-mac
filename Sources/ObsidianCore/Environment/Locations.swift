@@ -2,6 +2,7 @@ import Foundation
 
 /// Where one user's install lives. Everything derives from a home folder and
 /// a few root overrides, so a test can put all of it under a temporary home.
+/// macOS keeps the user cache elsewhere, so the caller names that one.
 package struct Locations: Sendable, Equatable {
     package let home: URL
     package let support: URL
@@ -10,14 +11,18 @@ package struct Locations: Sendable, Equatable {
     package let downloads: URL
     /// The game's folder in the prefix. Patch 027 reads it from OG_GAME_DIR.
     package let game: URL
+    /// The folder `getconf DARWIN_USER_CACHE_DIR` prints, where Metal keeps
+    /// the game's shader cache. Other apps share it.
+    package let userCache: URL?
 
-    package init(environment: [String: String], home: URL) {
+    package init(environment: [String: String], home: URL, userCache: URL?) {
         func path(_ key: String, _ fallback: URL) -> URL {
             guard let value = environment[key], !value.isEmpty else { return fallback }
             return URL(filePath: value)
         }
         let name = BundleInfo.appName
         self.home = home
+        self.userCache = userCache
         support = path("OG_SUPPORT", home.appending(path: "Library/Application Support/\(name)"))
         logs = path("OG_LOGS", home.appending(path: "Library/Logs/\(name)"))
         cache = path("OG_CACHE", home.appending(path: "Library/Caches/\(name)"))

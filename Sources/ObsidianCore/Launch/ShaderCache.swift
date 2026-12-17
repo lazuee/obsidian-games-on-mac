@@ -1,4 +1,3 @@
-import Darwin
 import Foundation
 
 /// The compiled shaders the game leaves behind. Each is only a cache: once it
@@ -9,24 +8,16 @@ package enum ShaderCache {
     /// CrossOver.app itself share it.
     static let metalBundle = "com.codeweavers.CrossOver.wineloader"
 
-    static var entries: [(name: String, url: URL)] {
-        var result = [("mtld3d", Paths.game.appending(path: "RosOrigin/x64/mtld3d_shaders.bin")),
-                      ("d3dcompiler", Paths.cache.appending(path: "d3dcompiler"))]
-        if let root = userCacheDirectory { result.append(("Metal", root.appending(path: metalBundle))) }
+    static func entries(in locations: Locations) -> [(name: String, url: URL)] {
+        var result = [("mtld3d", locations.game.appending(path: "RosOrigin/x64/mtld3d_shaders.bin")),
+                      ("d3dcompiler", locations.cache.appending(path: "d3dcompiler"))]
+        if let root = locations.userCache { result.append(("Metal", root.appending(path: metalBundle))) }
         return result
     }
 
-    /// The folder `getconf DARWIN_USER_CACHE_DIR` prints. macOS may empty it at any time.
-    static var userCacheDirectory: URL? {
-        if let override = Paths.value("OG_USER_CACHE") { return URL(filePath: override) }
-        var buffer = [CChar](repeating: 0, count: Int(PATH_MAX))
-        guard confstr(_CS_DARWIN_USER_CACHE_DIR, &buffer, buffer.count) > 0 else { return nil }
-        return URL(filePath: String(decoding: buffer.prefix { $0 != 0 }.map(UInt8.init), as: UTF8.self))
-    }
-
     /// One line per cache, for the diagnostics report.
-    static var summary: String {
-        entries.map { name, url in
+    static func summary(in locations: Locations) -> String {
+        entries(in: locations).map { name, url in
             "\(name): \(url.exists ? ByteCountFormatter.string(fromByteCount: size(of: url), countStyle: .file) : "none") (\(url.path))"
         }.joined(separator: "\n")
     }
@@ -46,9 +37,9 @@ package enum ShaderCache {
     }
 
     /// Only with Wine stopped: mtld3d holds its cache file open while the game runs.
-    static func clear(_ report: Reporter) throws {
+    static func clear(in locations: Locations, report: Reporter) throws {
         try Wine.requireStopped()
-        for (name, url) in entries where url.exists || url.isLink {
+        for (name, url) in entries(in: locations) where url.exists || url.isLink {
             report.step("Clearing the \(name) shader cache")
             try Files.fm.removeItem(at: url)
         }

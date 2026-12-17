@@ -112,7 +112,7 @@ package struct Installer: Sendable {
             case .copyScripts(let files): try ResourceSync.copyScripts(files)
             case .clearShaders:
                 report.send(.phase("Clearing shader caches"))
-                try ShaderCache.clear(report)
+                try ShaderCache.clear(in: Paths.locations, report: report)
             case .collectLogs: break
             }
         }

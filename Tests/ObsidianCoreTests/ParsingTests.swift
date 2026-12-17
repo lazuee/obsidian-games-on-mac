@@ -21,7 +21,7 @@ import Testing
     #expect(try Settings.parse("MAX_FPS=60 extra\nWINEMSYNC = 1\n").isEmpty)
 }
 
-private let locations = Locations(environment: [:], home: URL(filePath: "/tmp/og-home"))
+private let locations = Locations(environment: [:], home: URL(filePath: "/tmp/og-home"), userCache: nil)
 
 @Test func registryReadsSectionsAndReportsMissingSettings() {
     let reg = Registry(contents: Data(#"""
