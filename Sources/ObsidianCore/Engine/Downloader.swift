@@ -91,8 +91,9 @@ struct Downloader {
 
 // A serial delegate writes into the existing .part cache, even across a change
 // of GitHub URL. Only the installer worker waits for completion, never the UI.
-private final class Transfer: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+final class Transfer: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     private let file: URL
+    private let configuration: URLSessionConfiguration
     private let total: Int64
     private let engine: EngineDescriptor
     private let report: Reporter
@@ -102,8 +103,11 @@ private final class Transfer: NSObject, URLSessionDataDelegate, @unchecked Senda
     private var failure: Error?
     private var nextUpdate = Date.distantPast
 
-    init(_ file: URL, total: Int64, engine: EngineDescriptor, report: Reporter) {
+    /// `configuration` is the session's, which a test gives a stub protocol.
+    init(_ file: URL, total: Int64, engine: EngineDescriptor, report: Reporter,
+         configuration: URLSessionConfiguration = .ephemeral) {
         self.file = file
+        self.configuration = configuration
         self.total = total
         self.engine = engine
         self.report = report
@@ -111,7 +115,6 @@ private final class Transfer: NSObject, URLSessionDataDelegate, @unchecked Senda
     }
 
     func receive(_ request: URLRequest) throws {
-        let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForResource = 60 * 60
         let session = URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
         defer { session.finishTasksAndInvalidate() }
