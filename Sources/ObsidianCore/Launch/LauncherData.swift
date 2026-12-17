@@ -8,19 +8,11 @@ struct LauncherData {
 
     func preserveBeforeRemoval() throws {
         // A shell release could be interrupted between its two renames.
-        // Don't discard a second prefix or migrate from an unrelated override.
-        let original = locations.bottle.appending(path: "Contents/Resources/prefix")
-        if original.exists {
-            guard let path = original.physicalPath, path == locations.prefix.physicalPath else {
-                throw Failure("The bottle also contains \(original.path). Check OG_PREFIX before uninstalling.")
-            }
-        }
+        // Don't discard a second prefix.
         try Files.recover(locations.prefix)
-        for prefix in Set([original, locations.prefix]) {
-            let previous = Files.previous(prefix)
-            guard !previous.exists else {
-                throw Failure("Back up the previous Wine prefix at \(previous.path) before uninstalling.")
-            }
+        let previous = Files.previous(locations.prefix)
+        guard !previous.exists else {
+            throw Failure("Back up the previous Wine prefix at \(previous.path) before uninstalling.")
         }
         try Files.requireOutside(mac, of: locations.bottle)
         try Files.requireOutside(locations.downloads, of: locations.bottle)
