@@ -137,24 +137,9 @@ struct ContentView: View {
 
             progressBox(finished: runner.showResult)
 
-            if !runner.setupProblem.isEmpty {
-                // wraps over as many lines as it needs instead of being cut off
-                Label(runner.setupProblem, systemImage: "exclamationmark.triangle.fill")
-                    .font(.callout).foregroundStyle(.red)
-                    .textSelection(.enabled)
-                    .lineLimit(nil)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
+            if !runner.setupProblem.isEmpty { ErrorLabel(text: runner.setupProblem) }
 
-            if !runner.launchFailure.isEmpty {
-                Label(runner.launchFailure, systemImage: "exclamationmark.triangle.fill")
-                    .font(.callout).foregroundStyle(.red)
-                    .textSelection(.enabled)
-                    .lineLimit(nil)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
+            if !runner.launchFailure.isEmpty { ErrorLabel(text: runner.launchFailure) }
 
             HStack {
                 // one button, in order: engine, then the game (needs a chosen file), then Launch

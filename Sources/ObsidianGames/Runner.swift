@@ -72,13 +72,7 @@ final class Runner {
     func start(_ action: Action) {
         guard !working else { return }
         busy = true
-        done = false
-        step = ""
-        phase = "Starting"
-        fraction = nil
-        warning = ""
-        problem = ""
-        showResult = false
+        reset()
         if case .collectLogs = action { showResult = true }
 
         // Keep file work off the main actor. One ordered stream delivers the
@@ -123,6 +117,16 @@ final class Runner {
             }
             if status?.game == false { await findDownload() }
         }
+    }
+
+    private func reset() {
+        done = false
+        step = ""
+        phase = "Starting"
+        fraction = nil
+        warning = ""
+        problem = ""
+        showResult = false
     }
 
     private func update(_ event: InstallEvent) {

@@ -21,6 +21,19 @@ struct StepRow: View {
     }
 }
 
+struct ErrorLabel: View {
+    let text: String
+    var body: some View {
+        // wraps over as many lines as it needs instead of being cut off
+        Label(text, systemImage: "exclamationmark.triangle.fill")
+            .font(.callout).foregroundStyle(.red)
+            .textSelection(.enabled)
+            .lineLimit(nil)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
 extension ContentView {
     @ViewBuilder func progressBox(finished: Bool = true) -> some View {
         if !runner.phase.isEmpty && (finished || !runner.done || runner.failed) {
