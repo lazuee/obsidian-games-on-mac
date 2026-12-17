@@ -45,7 +45,7 @@ package struct Installer: Sendable {
             unpatched: engine.unpatched().map { $0.relative(to: Paths.resources) },
             missing: AppBundles.missing(in: Paths.locations) + reg.missing,
             // Drift doesn't count without the game, so don't compare every resource.
-            drift: game ? ResourceSync.drift() : [],
+            drift: game ? ResourceSync.drift(in: Paths.locations) : [],
             server: wine.serverRunning())
         return EngineStatus(title: engine.descriptor.title, name: engine.descriptor.name, facts: facts)
     }
@@ -110,7 +110,7 @@ package struct Installer: Sendable {
                 try Settings.writeDefaults(Paths.locations)
                 try configure()
             case .uninstall: try uninstall()
-            case .copyScripts(let files): try ResourceSync.copyScripts(files)
+            case .copyScripts(let files): try ResourceSync.copyScripts(files, in: Paths.locations)
             case .clearShaders:
                 report.send(.phase("Clearing shader caches"))
                 try ShaderCache.clear(in: Paths.locations, report: report)
@@ -142,7 +142,7 @@ package struct Installer: Sendable {
     func configure() throws {
         report.step("Making the game's apps")
         try AppBundles.install(in: Paths.locations)
-        try ResourceSync.apply()
+        try ResourceSync.apply(in: Paths.locations)
         report.step("Configuring the bottle")
         try Registry(Paths.locations).configure()
         let missing = Registry(Paths.locations).missing
