@@ -172,7 +172,7 @@ final class Runner {
         Task {
             let process = Process()
             let pipe = Pipe()
-            process.executableURL = Bundle.main.executableURL?.deletingLastPathComponent().appending(path: "ogctl")
+            process.executableURL = Paths.ogctl
             process.arguments = ["launch"]
             process.standardOutput = pipe
             process.standardError = pipe

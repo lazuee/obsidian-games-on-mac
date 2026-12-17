@@ -32,7 +32,9 @@ package enum Paths {
     static let loader = layout.loader
     static let writer = bottle.appending(path: "Contents/MacOS/bottle")
     static let executable = Bundle.main.executableURL ?? URL(filePath: CommandLine.arguments[0])
-    static let tool = executable.lastPathComponent == "bottle" ? executable : executable.parent.appending(path: "ogctl")
+    /// The ogctl beside the app's (or a checkout's) executable.
+    package static let ogctl = executable.parent.appending(path: "ogctl")
+    static let tool = executable.lastPathComponent == "bottle" ? executable : ogctl
 
     // The app, bottle and generated helpers must work after relocation,
     // without the checkout, SwiftPM resources or an inherited OG_ROOT.
