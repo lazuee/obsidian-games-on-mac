@@ -40,7 +40,7 @@ extension Installer {
                 guard Wine.intelPrefix(stage) else { throw Failure("Wine did not create an x86_64 prefix.") }
             }
         }
-        try Settings.writeDefaults()
+        try Settings.writeDefaults(Paths.locations)
         try engine.writeStamp()
         report.step("Checking the Wine engine and prefix")
         try verifyEngine()

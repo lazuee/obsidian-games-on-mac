@@ -2,6 +2,7 @@ import Foundation
 
 package struct Settings {
     private let values: [String: String]
+    private let locations: Locations
 
     /// The settings a new config.conf starts with, and the values of those it leaves out.
     static let defaults: [(key: String, value: String, comment: String?)] = [
@@ -16,13 +17,16 @@ package struct Settings {
         return "# Obsidian Games on Mac: settings. Edit, then quit and open the app again.\n" + lines.joined()
     }
 
-    static func writeDefaults() throws {
-        guard !Paths.config.exists && !Paths.config.isLink else { return }
-        try Files.write(defaultText, to: Paths.config)
+    static func writeDefaults(_ locations: Locations) throws {
+        let config = locations.config
+        guard !config.exists && !config.isLink else { return }
+        try Files.write(defaultText, to: config)
     }
 
-    init() throws {
-        values = Paths.config.exists ? try Self.parse(String(contentsOf: Paths.config, encoding: .utf8)) : [:]
+    init(_ locations: Locations) throws {
+        let config = locations.config
+        values = config.exists ? try Self.parse(String(contentsOf: config, encoding: .utf8)) : [:]
+        self.locations = locations
     }
 
     // Match the launcher's literal assignments (patch 027), including
@@ -44,14 +48,14 @@ package struct Settings {
         env["WINEDEBUG"] = value("WINEDEBUG")
         env["RUST_LOG"] = values["RUST_LOG"] ?? env["RUST_LOG"] ?? "error"
 
-        let cache = Paths.cache.appending(path: "d3dcompiler/\(engine)")
+        let cache = locations.cache.appending(path: "d3dcompiler/\(engine)")
         if let override = values["WINE_D3DCOMPILER_CACHE"] {
             env["WINE_D3DCOMPILER_CACHE"] = override
         } else if env["WINE_D3DCOMPILER_CACHE"] == nil, (try? cache.makeDirectory()) != nil {
             env["WINE_D3DCOMPILER_CACHE"] = "Z:" + cache.path.replacingOccurrences(of: "/", with: "\\")
         }
 
-        let result = try Self.render(fps: value("MAX_FPS"), hdr: value("GAME_HDR"))
+        let result = try Self.render(fps: value("MAX_FPS"), hdr: value("GAME_HDR"), in: locations)
         if result == .custom { env["WINE_MAC_CUSTOM_MTLD3D"] = "1" }
     }
 
@@ -62,13 +66,13 @@ package struct Settings {
     // These exit codes are the Settings menu's ABI, not generic failures.
     package enum RendererResult: Int32 { case written = 0, custom = 3, missing = 4 }
 
-    package static func render(fps: String, hdr: String) throws -> RendererResult {
+    package static func render(fps: String, hdr: String, in locations: Locations) throws -> RendererResult {
         let marker = "# written by Obsidian Games on Mac (launch.sh, MAX_FPS and GAME_HDR in config.conf)"
         let previous = "# written by Obsidian Games on Mac (launch.sh, MAX_FPS in config.conf)"
         let enable = ["1", "y", "yes", "true", "on"].contains(hdr)
         var text = "\(marker)\ncolor.hdr.enable = \(enable)\n"
         if let limit = UInt(fps), limit > 0 { text += "present.maxFps = \(limit)\n" }
-        let root = Paths.game.appending(path: "RosOrigin")
+        let root = locations.game.appending(path: "RosOrigin")
         guard root.isDirectory else { return .missing }
         let children = try Files.fm.contentsOfDirectory(atPath: root.path)
             .filter { !$0.hasPrefix(".") }.map { root.appending(path: $0) }

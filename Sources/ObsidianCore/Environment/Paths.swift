@@ -3,7 +3,7 @@ import Foundation
 package enum Paths {
     package static let env = ProcessInfo.processInfo.environment
     /// The process's own locations, until every module takes them as a value.
-    static let locations = Locations(environment: env, home: path("HOME", FileManager.default.homeDirectoryForCurrentUser))
+    package static let locations = Locations(environment: env, home: path("HOME", FileManager.default.homeDirectoryForCurrentUser))
     static let home = locations.home
     static let support = locations.support
     static let logs = locations.logs

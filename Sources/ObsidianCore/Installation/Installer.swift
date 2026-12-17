@@ -106,7 +106,7 @@ package struct Installer: Sendable {
             case .configure:
                 try Wine.requireStopped()
                 guard Paths.prefix.appending(path: "user.reg").exists else { throw Failure("Install the Wine engine first.") }
-                try Settings.writeDefaults()
+                try Settings.writeDefaults(Paths.locations)
                 try configure()
             case .uninstall: try uninstall()
             case .copyScripts(let files): try ResourceSync.copyScripts(files)

@@ -47,7 +47,7 @@ struct CrossOverAdapter: Sendable {
             let useBundle = engine.descriptor.validLoader(named)
             let app = useBundle ? Paths.launcher : Paths.bottle
             let info = NSDictionary(contentsOf: app.appending(path: "Contents/Info.plist"))
-            try Settings().apply(to: &env, engine: engine.descriptor.name)
+            try Settings(Paths.locations).apply(to: &env, engine: engine.descriptor.name)
             env.merge([
                 "PATH": layout.wine.parent.path + ":" + (env["PATH"] ?? "/usr/bin:/bin"),
                 "WINEPRELOADERAPPNAME": info?["CFBundleName"] as? String ?? BundleInfo.appName,

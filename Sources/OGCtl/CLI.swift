@@ -30,7 +30,7 @@ enum CLI {
         }
         if command == "mtld3d" {
             guard args.count == 2 else { throw Failure("Expected MAX_FPS and GAME_HDR.") }
-            exit(try Settings.render(fps: args[0], hdr: args[1]).rawValue)
+            exit(try Settings.render(fps: args[0], hdr: args[1], in: Paths.locations).rawValue)
         }
 
         let installer = try Installer(send: event)
