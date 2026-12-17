@@ -31,21 +31,6 @@ package struct Installer: Sendable {
 
     package var wineRunning: Bool { (try? wine.processes().isEmpty) == false }
 
-    package func status() -> EngineStatus {
-        let reg = Registry(locations)
-        let game = locations.ready.regularFileTarget != nil && reg.launcher != nil
-        let facts = StatusFacts(
-            game: game,
-            engineIssue: engine.issue?.relative(to: locations.resources),
-            intelPrefix: Wine.intelPrefix(locations.prefix),
-            unpatched: engine.unpatched().map { $0.relative(to: locations.resources) },
-            missing: AppBundles.missing(in: locations, build: build) + reg.missing,
-            // Drift doesn't count without the game, so don't compare every resource.
-            drift: game ? ResourceSync.drift(in: locations, from: build) : [],
-            server: wine.serverRunning())
-        return EngineStatus(title: engine.descriptor.title, name: engine.descriptor.name, facts: facts)
-    }
-
     private func locked<T>(_ operation: () throws -> T) throws -> T {
         try Files.locked(URL(filePath: locations.support.path + ".lock"),
                          "The bottle is busy or cannot be locked. Try again when the other operation finishes.") {

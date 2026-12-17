@@ -23,6 +23,23 @@ package struct EngineStatus: Sendable, CustomStringConvertible {
     }
 }
 
+extension Installer {
+    package func status() -> EngineStatus {
+        let reg = Registry(locations)
+        let game = locations.ready.regularFileTarget != nil && reg.launcher != nil
+        let facts = StatusFacts(
+            game: game,
+            engineIssue: engine.issue?.relative(to: locations.resources),
+            intelPrefix: Wine.intelPrefix(locations.prefix),
+            unpatched: engine.unpatched().map { $0.relative(to: locations.resources) },
+            missing: AppBundles.missing(in: locations, build: build) + reg.missing,
+            // Drift doesn't count without the game, so don't compare every resource.
+            drift: game ? ResourceSync.drift(in: locations, from: build) : [],
+            server: wine.serverRunning())
+        return EngineStatus(title: engine.descriptor.title, name: engine.descriptor.name, facts: facts)
+    }
+}
+
 /// What `Installer.status()` reads from the bottle. Deciding from it reads nothing.
 struct StatusFacts {
     /// The ready marker and the launcher the setup registered.
