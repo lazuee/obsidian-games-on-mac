@@ -62,7 +62,7 @@ package struct Installer: Sendable {
         }
     }
 
-    var adapter: CrossOverAdapter { CrossOverAdapter(engine: engine) }
+    var adapter: CrossOverAdapter { CrossOverAdapter(engine: engine, locations: locations) }
     var locations: Locations { Paths.locations }
     var wine: Wine { Wine(locations: locations) }
 

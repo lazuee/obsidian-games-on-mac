@@ -67,8 +67,6 @@ package enum Paths {
     package static let buildNumber = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
         ?? value("BUILD_NUMBER") ?? version
 
-    static let environment = locations.exported
-
     static func roamingProfiles() throws -> [URL] { try locations.roamingProfiles() }
 
     /// An environment variable, or nil when it is unset or empty.
