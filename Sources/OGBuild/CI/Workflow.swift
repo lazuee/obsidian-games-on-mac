@@ -53,26 +53,39 @@ enum Workflow {
             throw Failure("Unknown workflow command: \(command)")
         }
 
+        let lines = try outputLines(values)
         let handle = try FileHandle(forWritingTo: URL(filePath: path))
         defer { try? handle.close() }
         try handle.seekToEnd()
-        for key in values.keys.sorted() {
-            guard let value = values[key], !value.contains(where: \.isNewline) else {
-                throw Failure("Invalid workflow output: \(key).")
-            }
-            print("\(key)=\(value)")
-            try handle.write(contentsOf: Data("\(key)=\(value)\n".utf8))
+        for line in lines {
+            print(line)
+            try handle.write(contentsOf: Data("\(line)\n".utf8))
         }
     }
 
-    private static func readiness(_ build: Build) throws -> [String: String] {
-        var version = Paths.env["VERSION"] ?? ""
-        if !version.isEmpty {
-            if version.hasPrefix("v") { version.removeFirst() }
-            guard ReleaseArchive.validVersion(version) else {
-                throw Failure("Expected a version tag like v1.2.3.")
+    /// GITHUB_OUTPUT's key=value lines, sorted. A newline would start another key.
+    static func outputLines(_ values: [String: String]) throws -> [String] {
+        try values.keys.sorted().map { key in
+            guard let value = values[key], !value.contains(where: \.isNewline) else {
+                throw Failure("Invalid workflow output: \(key).")
             }
+            return "\(key)=\(value)"
         }
+    }
+
+    /// The version a tag such as v1.2.3 releases, or "" for no tag.
+    static func version(fromTag tag: String) throws -> String {
+        guard !tag.isEmpty else { return "" }
+        var version = tag
+        if version.hasPrefix("v") { version.removeFirst() }
+        guard ReleaseArchive.validVersion(version) else {
+            throw Failure("Expected a version tag like v1.2.3.")
+        }
+        return version
+    }
+
+    private static func readiness(_ build: Build) throws -> [String: String] {
+        let version = try version(fromTag: Paths.env["VERSION"] ?? "")
         let stale = WineBuild.stale(in: build)
         if !stale.isEmpty {
             let message = "Rebuild prebuilt files for: " + stale.map(\.rawValue).joined(separator: " ")

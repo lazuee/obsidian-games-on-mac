@@ -6,8 +6,18 @@ enum ReleaseArchive {
         version.wholeMatch(of: /[0-9]+\.[0-9]+\.[0-9]+/) != nil
     }
 
-    // The appcast and the old patch 028 updater (v1.0.0, v1.0.1) request
-    // this exact ZIP name from the version tag. Only snapshots get a revision suffix.
+    /// A release's ZIP, or a snapshot's with the commit it was built from.
+    /// The appcast and the old patch 028 updater (v1.0.0, v1.0.1) request
+    /// this exact name from the version tag.
+    static func zipName(version: String, revision: String? = nil) throws -> String {
+        var name = BundleInfo.releaseZip(version: version)
+        if let revision {
+            guard revision.wholeMatch(of: /[a-fA-F0-9]{7,64}/) != nil else { throw Failure("Invalid snapshot revision.") }
+            name += "-\(revision.prefix(7))"
+        }
+        return name + ".zip"
+    }
+
     static func create(from app: URL, in output: URL, expectedVersion: String? = nil, revision: String? = nil) throws -> URL {
         return try Files.locked(URL(filePath: app.path + ".lock"), "Another app build is running.") {
             guard !app.isLink, let info = AppBuilder.info(of: app),
@@ -16,12 +26,7 @@ enum ReleaseArchive {
                   expectedVersion == nil || expectedVersion == version else {
                 throw Failure("Missing or incompatible app at \(app.path). Run swift run ogbuild app first.")
             }
-            var name = BundleInfo.releaseZip(version: version)
-            if let revision {
-                guard revision.wholeMatch(of: /[a-fA-F0-9]{7,64}/) != nil else { throw Failure("Invalid snapshot revision.") }
-                name += "-\(revision.prefix(7))"
-            }
-            name += ".zip"
+            let name = try zipName(version: version, revision: revision)
             try Files.requireOutside(output.parent, of: app)
             let tools = Tools()
             try tools.run("/usr/bin/codesign", ["--verify", "--deep", "--strict", app.path])
