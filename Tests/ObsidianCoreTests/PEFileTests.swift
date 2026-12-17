@@ -6,7 +6,7 @@ import Testing
 
 /// A minimal PE image: DOS header, PE signature, COFF header and the
 /// first bytes of the optional header.
-private func peImage(machine: UInt16, characteristics: UInt16, magic: UInt16) -> Data {
+func peImage(machine: UInt16, characteristics: UInt16, magic: UInt16) -> Data {
     func le16(_ value: UInt16) -> [UInt8] { [UInt8(value & 0xff), UInt8(value >> 8)] }
     var bytes = [UInt8](repeating: 0, count: 64)
     bytes[0] = 0x4d

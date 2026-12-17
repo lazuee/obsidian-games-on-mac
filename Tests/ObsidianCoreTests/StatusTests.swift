@@ -71,3 +71,9 @@ private func decide(game: Bool = true, issue: String? = nil, intel: Bool = true,
     #expect(drifted.patches == .update && drifted.needsSync)
     #expect(drifted.unpatched == ["prebuilt/ntdll/ntdll.so"])
 }
+
+@Test func anInstalledBottleWithASyncDueIsNotReady() {
+    let due = status(engine: true, game: true, patches: .update)
+    #expect(due.installed && !due.ready)
+    #expect(due.description.contains("ready=yes"))
+}
