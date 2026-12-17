@@ -126,3 +126,34 @@ private func withGame(_ body: (Installer, FakeWine) throws -> Void) throws {
         #expect(wine.plans == before)
     }
 }
+
+/// Collects events from a background action without data races.
+private final class Events: @unchecked Sendable {
+    private let lock = NSLock()
+    private var list: [InstallEvent] = []
+    func send(_ event: InstallEvent) { lock.withLock { list.append(event) } }
+    var done: String? {
+        lock.withLock { list.compactMap { if case .done(let text) = $0 { text } else { nil } }.last }
+    }
+}
+
+@Test func collectedLogsLandOnTheDesktopWithTheHomeFolderHidden() throws {
+    try withBottle { base in
+        let events = Events()
+        let installer = try Installer(base.locations, base.build, wine: FakeWine(base.locations), send: events.send)
+        let home = installer.locations.home.path
+        try Files.write("opened \(home)/Library/game.cfg\n", to: installer.locations.log)
+
+        try installer.perform(.collectLogs)
+
+        let zip = try #require(events.done.map { URL(filePath: $0) })
+        #expect(zip.parent.path == installer.locations.home.appending(path: "Desktop").path)
+        let unzipped = installer.locations.home.appending(path: "unzipped")
+        try ProcessRunner.run("/usr/bin/ditto", ["-x", "-k", zip.path, unzipped.path])
+        let folder = unzipped.appending(path: zip.deletingPathExtension().lastPathComponent)
+        let log = try String(contentsOf: folder.appending(path: installer.locations.log.lastPathComponent), encoding: .utf8)
+        #expect(log.contains("opened ~/Library/game.cfg"))
+        #expect(!log.contains(home))
+        #expect(folder.appending(path: "system.txt").regularFile)
+    }
+}
