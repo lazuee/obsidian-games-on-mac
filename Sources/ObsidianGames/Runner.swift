@@ -85,13 +85,9 @@ final class Runner {
         let locations = locations
         let worker = Task.detached(priority: .userInitiated) { () -> EngineStatus? in
             do {
-                let installer = try Installer(locations, Paths.build) { events.yield($0) }
-                try installer.perform(action)
+                let status = try Installer(locations, Paths.build) { events.yield($0) }.perform(action)
                 events.finish()
-                switch action {
-                case .sync, .collectLogs: return nil
-                default: return installer.status()
-                }
+                return status
             } catch {
                 events.finish(throwing: error)
                 return try? Installer(locations, Paths.build).status()
