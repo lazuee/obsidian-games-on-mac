@@ -29,13 +29,21 @@ enum Wine {
         // stop() may signal matches. Never expand a replaced bundle to
         // another application's directory.
         let physical = roots.filter { !$0.isLink }.compactMap(\.physicalPath)
-        let executables = Set(roots.map(\.path) + physical).map { $0 + "/" }
         let output = try ProcessRunner.capture("/bin/ps", ["-axww", "-o", "pid=,command="])
+        return matches(in: output, under: roots.map(\.path) + physical, anywhere: anywhere)
+    }
+
+    /// The pids in `ps -o pid=,command=` output that run from inside one of
+    /// `directories`, leaving out launchd and this process.
+    static func matches(in output: String, under directories: [String], anywhere: Bool,
+                        excluding own: pid_t = getpid()) -> [pid_t] {
+        // The slash keeps a sibling such as wine-old/ from matching wine.
+        let roots = Set(directories).map { $0 + "/" }
         return output.split(separator: "\n").compactMap { line in
             let pair = line.split(separator: " ", maxSplits: 1)
-            guard pair.count == 2, let pid = pid_t(pair[0]), pid > 1, pid != getpid() else { return nil }
+            guard pair.count == 2, let pid = pid_t(pair[0]), pid > 1, pid != own else { return nil }
             let command = pair[1].drop(while: { $0 == " " })
-            let match = executables.contains { anywhere ? command.contains($0) : command.hasPrefix($0) }
+            let match = roots.contains { anywhere ? command.contains($0) : command.hasPrefix($0) }
             return match ? pid : nil
         }
     }
