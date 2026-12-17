@@ -117,3 +117,12 @@ private func withGame(_ body: (Installer, FakeWine) throws -> Void) throws {
         #expect(error?.errorDescription == "The Wine engine or prefix needs repair. Choose Install Engine.")
     }
 }
+
+@Test func settingsAlreadyInPlaceStartNoWine() throws {
+    try withGame { installer, wine in
+        let before = wine.plans
+        let missing = try Registry(installer.locations).apply(via: wine)
+        #expect(missing.isEmpty)
+        #expect(wine.plans == before)
+    }
+}
