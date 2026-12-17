@@ -47,57 +47,7 @@ package struct EngineDescriptor: Encodable, Sendable {
         }
     }
 
-    // Sync can restore a live file only when its original is still available.
-    // Use this same check for status, repair and the staged engine.
-    var installIssue: URL? {
-        let stamp = Paths.layout.stamp
-        guard (try? String(contentsOf: stamp, encoding: .utf8).trimmingCharacters(in: .newlines)) == marker
-        else { return stamp }
-        return invalidOriginal(in: Paths.engine)
-    }
-
     func validLoader(_ loader: URL) -> Bool {
         loader.regularFile && loader.executable && (try? Files.sha256(loader)) == loaderHash
-    }
-
-    private func invalidOriginal(in engine: URL) -> URL? {
-        let layout = EngineLayout(root: engine)
-        for tool in [layout.wine, layout.server] where !tool.regularFile || !tool.executable { return tool }
-        guard validLoader(layout.loader) else { return layout.loader }
-        let root = layout.libraries
-        for file in files {
-            let dest = root.appending(path: file.target)
-            let backup = dest.appendingPathExtension("stock")
-            // A component first patched in a newer release has no backup yet.
-            let original = backup.exists ? backup : dest
-            guard original.regularFile, (try? Files.sha256(original)) == file.stock else { return original }
-        }
-        return nil
-    }
-
-    func unpatched(_ engine: URL = Paths.engine) -> [String] {
-        let root = EngineLayout(root: engine).libraries
-        return files.compactMap { file in
-            let dest = root.appending(path: file.target)
-            let src = Paths.prebuilt.appending(path: file.source)
-            guard dest.appendingPathExtension("stock").regularFile,
-                  Files.matches(src, dest, mode: file.mode) else { return dest.relative(to: Paths.resources) }
-            return nil
-        }
-    }
-
-    func patchStagedEngine(_ engine: URL) throws {
-        if let file = invalidOriginal(in: engine) {
-            throw Failure("Wine does not match the expected build: \(file.relative(to: engine)). Choose Install Engine.")
-        }
-        let root = EngineLayout(root: engine).libraries
-        for file in files {
-            let dest = root.appending(path: file.target)
-            let backup = dest.appendingPathExtension("stock")
-            let src = Paths.prebuilt.appending(path: file.source)
-            if !backup.exists { try Files.copy(dest, to: backup, mode: file.mode) }
-            if !Files.matches(src, dest, mode: file.mode) { try Files.copy(src, to: dest, mode: file.mode) }
-        }
-        guard unpatched(engine).isEmpty else { throw Failure("The staged Wine engine did not pass verification.") }
     }
 }

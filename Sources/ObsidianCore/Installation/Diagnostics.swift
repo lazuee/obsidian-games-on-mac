@@ -51,11 +51,11 @@ extension Installer {
     private func systemInfo() -> String {
         let system = ProcessInfo.processInfo.operatingSystemVersionString
         let arch = try? ProcessRunner.capture("/usr/bin/uname", ["-m"])
-        let renderer = engine.files.filter { $0.source.hasPrefix("mtld3d/") }.map { file in
-            let live = Paths.layout.libraries.appending(path: file.target)
+        let renderer = engine.descriptor.files.filter { $0.source.hasPrefix("mtld3d/") }.map { file in
+            let live = engine.layout.libraries.appending(path: file.target)
             return "\(file.target): \(live.exists ? "\(live.size) bytes" : "missing")"
         }
-        let marker = try? String(contentsOf: Paths.layout.stamp, encoding: .utf8)
+        let marker = try? String(contentsOf: engine.layout.stamp, encoding: .utf8)
         let components = (try? Files.fm.contentsOfDirectory(atPath: Paths.prebuilt.path)) ?? []
         let versions = components.sorted().compactMap {
             try? String(contentsOf: Paths.prebuilt.appending(path: "\($0)/VERSION"), encoding: .utf8)

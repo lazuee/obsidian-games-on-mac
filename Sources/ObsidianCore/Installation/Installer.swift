@@ -15,11 +15,11 @@ package enum Action: Sendable {
 }
 
 package struct Installer: Sendable {
-    let engine: EngineDescriptor
+    let engine: Engine
     let report: Reporter
 
     package init(send: @escaping @Sendable (InstallEvent) -> Void = { _ in }) throws {
-        engine = .current
+        engine = Engine()
         report = Reporter(send: send)
     }
 
@@ -38,8 +38,8 @@ package struct Installer: Sendable {
     package func status() -> EngineStatus {
         let reg = Registry()
         let game = Paths.ready.regularFileTarget != nil && reg.launcher != nil
-        let bad = engine.unpatched()
-        let issue = engine.installIssue?.relative(to: Paths.resources)
+        let bad = engine.unpatched().map { $0.relative(to: Paths.resources) }
+        let issue = engine.issue?.relative(to: Paths.resources)
         let usable = issue == nil && Wine.intelPrefix()
         let installed = usable && bad.isEmpty
         var changes = bad + AppBundles.missing + reg.missing
@@ -48,7 +48,7 @@ package struct Installer: Sendable {
         let patches: EngineStatus.Patches
         if !usable { patches = .engine }
         else { patches = changes.isEmpty ? .ok : .update }
-        return EngineStatus(title: engine.title, name: engine.name, engine: installed, game: game,
+        return EngineStatus(title: engine.descriptor.title, name: engine.descriptor.name, engine: installed, game: game,
                             server: Wine.serverRunning(), patches: patches, unpatched: changes)
     }
 
@@ -64,7 +64,7 @@ package struct Installer: Sendable {
         }
     }
 
-    var adapter: CrossOverAdapter { CrossOverAdapter(engine: engine, layout: Paths.layout) }
+    var adapter: CrossOverAdapter { CrossOverAdapter(engine: engine) }
 
     package func launch() throws -> Never {
         try locked {
@@ -128,7 +128,7 @@ package struct Installer: Sendable {
         try Wine.recoverBottle()
         report.step("Checking the app's prebuilt files")
         try engine.verifyPrebuilt()
-        guard engine.installIssue == nil, Wine.intelPrefix() else {
+        guard engine.issue == nil, Wine.intelPrefix() else {
             throw Failure("The engine is missing or its original files do not match. Choose Install Engine.")
         }
         report.step("Patching the Wine engine")

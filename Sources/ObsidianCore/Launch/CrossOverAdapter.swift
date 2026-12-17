@@ -8,8 +8,8 @@ enum LaunchPlan: Sendable {
 }
 
 struct CrossOverAdapter: Sendable {
-    let engine: EngineDescriptor
-    let layout: EngineLayout
+    let engine: Engine
+    var layout: EngineLayout { engine.layout }
 
     static func environment(prefix: URL) -> [String: String] {
         var values = Paths.env.filter { !$0.key.hasPrefix("DOTNET_") }
@@ -38,15 +38,15 @@ struct CrossOverAdapter: Sendable {
             env["WINE_MAC_ALWAYS_TOP"] = "1"
             return LaunchCommand(loader: layout.wine, arguments: args, workingDirectory: exe.parent, environment: env)
         case .launcher(let exe):
-            guard engine.installIssue == nil, Wine.intelPrefix() else {
+            guard engine.issue == nil, Wine.intelPrefix() else {
                 throw Failure("The Wine engine or prefix needs repair. Choose Install Engine.")
             }
             // Open Anyway can bypass bundle sync. Don't run a replaced stand-in.
             let named = Paths.launcher.appending(path: "Contents/MacOS/obs_launcher.exe")
-            let useBundle = engine.validLoader(named)
+            let useBundle = engine.descriptor.validLoader(named)
             let app = useBundle ? Paths.launcher : Paths.bottle
             let info = NSDictionary(contentsOf: app.appending(path: "Contents/Info.plist"))
-            try Settings().apply(to: &env, engine: engine.name)
+            try Settings().apply(to: &env, engine: engine.descriptor.name)
             env.merge([
                 "PATH": layout.wine.parent.path + ":" + (env["PATH"] ?? "/usr/bin:/bin"),
                 "WINEPRELOADERAPPNAME": info?["CFBundleName"] as? String ?? BundleInfo.appName,

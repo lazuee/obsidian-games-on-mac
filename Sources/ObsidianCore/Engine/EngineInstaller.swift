@@ -1,18 +1,5 @@
 import Foundation
 
-extension EngineDescriptor {
-    package func unpack(_ archive: URL, into stage: URL, log: URL? = nil, beforePatch: () -> Void = {}) throws {
-        try ProcessRunner.run("/usr/bin/tar", ["-xJf", archive.path, "-C", stage.path,
-                                              "--strip-components", "1", "wine"], log: log)
-        for name in ["include", "lib/wine/tests", "share/man"] {
-            let dir = stage.appending(path: name)
-            if dir.exists { try Files.fm.removeItem(at: dir) }
-        }
-        beforePatch()
-        try patchStagedEngine(stage)
-    }
-}
-
 extension Installer {
     func installEngine() throws {
         report.send(.phase("Engine"))
@@ -20,15 +7,15 @@ extension Installer {
         try Wine.checkHost(mebibytes: 3072)
         try Wine.recoverBottle()
         try engine.verifyPrebuilt()
-        if engine.installIssue == nil {
+        if engine.issue == nil {
             try updateFiles()
         } else {
             try checkEngineDestination()
-            let archive = try Downloader(engine: engine, report: report).fetch()
-            report.step("Unpacking \(engine.title)")
-            try Files.stage(Paths.engine) { stage in
-                try engine.unpack(archive, into: stage, log: Paths.log) {
-                    report.step("Installing patched Wine files and mtld3d \(engine.renderer)")
+            let archive = try Downloader(engine: engine.descriptor, report: report).fetch()
+            report.step("Unpacking \(engine.descriptor.title)")
+            try Files.stage(engine.layout.root) { stage in
+                try engine.at(stage).unpack(archive, log: Paths.log) {
+                    report.step("Installing patched Wine files and mtld3d \(engine.descriptor.renderer)")
                 }
                 try checkEngineDestination()
             }
@@ -54,7 +41,7 @@ extension Installer {
             }
         }
         try Settings.writeDefaults()
-        try Files.write(engine.marker + "\n", to: Paths.layout.stamp)
+        try engine.writeStamp()
         report.step("Checking the Wine engine and prefix")
         try verifyEngine()
         if Paths.gameApp.isDirectory || Paths.ready.exists {
@@ -63,12 +50,12 @@ extension Installer {
     }
 
     private func checkEngineDestination() throws {
-        let root = Paths.engine
+        let layout = engine.layout, root = layout.root
         if Paths.prefix.isDirectory { try Files.requireOutside(root, of: Paths.prefix) }
         try Paths.checkReplacement(of: root)
         guard root.exists else { return }
         // A failed first boot can leave an unpacked engine without its stamp.
-        let known = Paths.layout.stamp.regularFile || (Paths.layout.libraries.isDirectory && Paths.wine.executable)
+        let known = layout.stamp.regularFile || (layout.libraries.isDirectory && layout.wine.executable)
         guard !root.isLink, try known || Files.fm.contentsOfDirectory(atPath: root.path).isEmpty else {
             throw Failure("Cannot replace an unrecognized engine at \(root.path).")
         }
@@ -85,13 +72,13 @@ extension Installer {
     func updateFiles() throws {
         guard !engine.unpatched().isEmpty else { return }
         try checkEngineDestination()
-        try Files.stage(Paths.engine, cloning: Paths.engine) { stage in
-            try engine.patchStagedEngine(stage)
+        try Files.stage(engine.layout.root, cloning: engine.layout.root) { stage in
+            try engine.at(stage).patch()
         }
     }
 
     func verifyEngine() throws {
-        guard engine.installIssue == nil, Wine.intelPrefix(), engine.unpatched().isEmpty else {
+        guard engine.issue == nil, Wine.intelPrefix(), engine.unpatched().isEmpty else {
             throw Failure("Wine or its prefix did not pass verification. See \(Paths.log.path).")
         }
     }
@@ -99,10 +86,10 @@ extension Installer {
     // Older releases installed these overrides directly into the prefix.
     // Keep anything that cannot be identified as one of those exact files.
     private func restoreStubs() throws {
-        for (name, hashes) in engine.legacy {
+        for (name, hashes) in engine.descriptor.legacy {
             let file = Paths.prefix.appending(path: "drive_c/windows/system32/\(name)")
             guard file.regularFile else { continue }
-            let source = Paths.engine.appending(path: "lib/wine/x86_64-windows/\(name)")
+            let source = engine.layout.libraries.appending(path: "x86_64-windows/\(name)")
             if hashes.contains(try Files.sha256(file)) { try Files.copy(source, to: file) }
             let backup = file.appendingPathExtension("stock")
             if name == "d3d9.dll", backup.regularFile,
@@ -115,6 +102,6 @@ extension Installer {
 
     func removeLegacyConfig() throws {
         let file = Paths.support.appending(path: "dxvk.conf")
-        if file.regularFile, try Files.sha256(file) == engine.legacyConfig { try Files.removeFile(file) }
+        if file.regularFile, try Files.sha256(file) == engine.descriptor.legacyConfig { try Files.removeFile(file) }
     }
 }
