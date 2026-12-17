@@ -11,8 +11,18 @@ struct GameIndex {
         var bytes: Int64 = 0
     }
 
+    /// How long the launcher may keep downloading the client before the
+    /// index gives up, and how time passes while it waits.
+    struct Patience {
+        var limit: TimeInterval = 1800
+        var interval: TimeInterval = 5
+        var now: () -> Date = Date.init
+        var sleep: (TimeInterval) -> Void = { Thread.sleep(forTimeInterval: $0) }
+    }
+
     let locations: Locations
     let report: Reporter
+    var patience = Patience()
 
     private func downloading(_ root: URL) -> Bool {
         let partial = root.appending(path: ".partial")
@@ -23,7 +33,7 @@ struct GameIndex {
             hasPartialFiles = true
             if file.pathExtension == "chunks",
                let date = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
-               date.timeIntervalSinceNow > -120 { return true }
+               patience.now().timeIntervalSince(date) < 120 { return true }
         }
         guard hasPartialFiles, let files = Files.fm.enumerator(at: root, includingPropertiesForKeys: [.isRegularFileKey])
         else { return false }
@@ -31,6 +41,18 @@ struct GameIndex {
             if file.lastPathComponent == ".partial" { files.skipDescendants() }
             else if file.regularFileTarget != nil { return false }
         }
+        return true
+    }
+
+    /// False when the launcher still downloads the client after the limit.
+    private func waitForDownload(_ root: URL) -> Bool {
+        let deadline = patience.now().addingTimeInterval(patience.limit)
+        guard downloading(root) else { return true }
+        report.step("Waiting for the game download to finish")
+        repeat {
+            guard patience.now() < deadline else { return false }
+            patience.sleep(patience.interval)
+        } while downloading(root)
         return true
     }
 
@@ -47,16 +69,9 @@ struct GameIndex {
         // path as the enumerator so index keys stay relative to the client.
         guard let path = root.physicalPath else { throw Failure("Cannot read \(root.path).") }
         let root = URL(filePath: path)
-        let deadline = Date().addingTimeInterval(1800)
-        var waiting = downloading(root)
-        if waiting { report.step("Waiting for the game download to finish") }
-        while waiting {
-            guard Date() < deadline else {
-                report.warn("The download is still in progress; installs.json was not written.")
-                return
-            }
-            Thread.sleep(forTimeInterval: 5)
-            waiting = downloading(root)
+        guard waitForDownload(root) else {
+            report.warn("The download is still in progress; installs.json was not written.")
+            return
         }
         report.step("Hashing the game's files (a minute)")
         var entry = Entry(version: version)
