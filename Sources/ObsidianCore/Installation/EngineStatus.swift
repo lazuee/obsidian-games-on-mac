@@ -29,9 +29,9 @@ extension Installer {
         let game = locations.ready.regularFileTarget != nil && reg.launcher != nil
         let facts = StatusFacts(
             game: game,
-            engineIssue: engine.issue?.relative(to: locations.resources),
+            engineIssue: engine.issue.map(locations.label),
             intelPrefix: Wine.intelPrefix(locations.prefix),
-            unpatched: engine.unpatched().map { $0.relative(to: locations.resources) },
+            unpatched: engine.unpatched().map(locations.label),
             missing: AppBundles.missing(in: locations, build: build) + reg.missing,
             // Drift doesn't count without the game, so don't compare every resource.
             drift: game ? ResourceSync.drift(in: locations, from: build) : [],

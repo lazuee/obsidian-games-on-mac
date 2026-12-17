@@ -59,6 +59,12 @@ package struct Locations: Sendable, Equatable {
     var launcher: URL { resources.appending(path: "\(BundleInfo.appName).app") }
     var legacyLauncher: URL { resources.appending(path: "\(BundleInfo.appName) Launcher.app") }
 
+    /// How the Sync list names a bottle file: relative to the bottle's
+    /// resources when inside them, otherwise relative to the support folder.
+    func label(_ file: URL) -> String {
+        file.path.hasPrefix(resources.path + "/") ? file.relative(to: resources) : file.relative(to: support)
+    }
+
     // A directory swap discards the old tree. Overrides and symlinks can
     // put normally separate data inside a managed directory.
     func checkReplacement(of directory: URL) throws {

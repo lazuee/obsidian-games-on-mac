@@ -81,7 +81,7 @@ struct AppBundles {
 
     private func drift() -> [String] {
         let plist = path.appending(path: "Contents/Info.plist")
-        let label = plist.relative(to: locations.support)
+        let label = locations.label(plist)
         guard let have = NSDictionary(contentsOf: plist) as? [String: Any] else { return ["Missing: \(label)"] }
         var wanted = metadata
         // A checkout build and a release need not have byte-identical Swift
@@ -100,23 +100,23 @@ struct AppBundles {
         let macOS = path.appending(path: "Contents/MacOS")
         let tool = macOS.appending(path: toolName)
         if loader == nil, !Files.matches(helper, tool, mode: 0o755) {
-            issues.append(tool.relative(to: locations.support))
+            issues.append(locations.label(tool))
         }
         if let loader {
             if !tool.executable || (!Files.matches(helper, tool, mode: 0o755) && !Self.signed(path)) {
-                issues.append(tool.relative(to: locations.resources))
+                issues.append(locations.label(tool))
             }
             var have = stat(), want = stat()
             if stat(macOS.appending(path: loader).path, &have) != 0 || stat(locations.engine.loader.path, &want) != 0 ||
                 have.st_ino != want.st_ino || have.st_dev != want.st_dev { issues.append("\(name): Wine loader") }
             for (link, target) in links(at: path) where link.resolvingSymlinksInPath().path != target.resolvingSymlinksInPath().path {
-                issues.append(link.relative(to: locations.resources))
+                issues.append(locations.label(link))
             }
         }
         for file in ["Assets.car", "\(icon).icns"] {
             let src = assetFolder.appending(path: file), dest = resources(in: path).appending(path: file)
             if src.exists && !Files.fm.contentsEqual(atPath: src.path, andPath: dest.path) {
-                issues.append(dest.relative(to: locations.resources))
+                issues.append(locations.label(dest))
             }
         }
         return issues
