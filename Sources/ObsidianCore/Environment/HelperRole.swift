@@ -17,6 +17,9 @@ package enum HelperRole: String, Sendable {
     case bottle
     case shortcut = "run"
 
+    /// The command a visible installer hands the launch to the helper with.
+    package static let launchCommand = "launch"
+
     package init(executable: URL) {
         self = Self(rawValue: executable.lastPathComponent) ?? .cli
     }
@@ -43,7 +46,7 @@ package enum HelperRole: String, Sendable {
             return value
         }
         switch command {
-        case "launch": return .launch
+        case Self.launchCommand: return .launch
         case "mtld3d":
             guard let render = Self.renderer(args) else { throw Failure("Expected MAX_FPS and GAME_HDR.") }
             return render

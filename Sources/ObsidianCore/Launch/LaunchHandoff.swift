@@ -29,7 +29,7 @@ package struct LaunchHandoff: Sendable {
     func launch(wait: (Process) async throws -> Void) async throws(LaunchFailure) {
         let process = Process()
         process.executableURL = helper
-        process.arguments = ["launch"]
+        process.arguments = [HelperRole.launchCommand]
         // The helper redirects Wine to wine.log before exec. Only startup
         // diagnostics reach this pipe.
         let pipe = Pipe()
