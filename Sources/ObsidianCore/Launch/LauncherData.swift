@@ -1,32 +1,33 @@
 import Foundation
 
-enum LauncherData {
-    static let mac = Paths.support.appending(path: "obs_launcher")
+struct LauncherData {
+    let locations: Locations
     private static let profile = "com.obsidiangames/obs_launcher"
-    static let windows = Paths.roaming.appending(path: profile)
+    var mac: URL { locations.support.appending(path: "obs_launcher") }
+    var windows: URL { locations.roaming.appending(path: Self.profile) }
 
-    static func preserveBeforeRemoval() throws {
+    func preserveBeforeRemoval() throws {
         // A shell release could be interrupted between its two renames.
         // Don't discard a second prefix or migrate from an unrelated override.
-        let original = Paths.bottle.appending(path: "Contents/Resources/prefix")
+        let original = locations.bottle.appending(path: "Contents/Resources/prefix")
         if original.exists {
-            guard let path = original.physicalPath, path == Paths.prefix.physicalPath else {
+            guard let path = original.physicalPath, path == locations.prefix.physicalPath else {
                 throw Failure("The bottle also contains \(original.path). Check OG_PREFIX before uninstalling.")
             }
         }
-        try Files.recover(Paths.prefix)
-        for prefix in Set([original, Paths.prefix]) {
+        try Files.recover(locations.prefix)
+        for prefix in Set([original, locations.prefix]) {
             let previous = Files.previous(prefix)
             guard !previous.exists else {
                 throw Failure("Back up the previous Wine prefix at \(previous.path) before uninstalling.")
             }
         }
-        try Files.requireOutside(mac, of: Paths.bottle)
-        try Files.requireOutside(Paths.downloads, of: Paths.bottle)
+        try Files.requireOutside(mac, of: locations.bottle)
+        try Files.requireOutside(locations.downloads, of: locations.bottle)
         // Only the crossover account belongs to this launcher. Don't merge
         // another account's credentials into it or delete them with the prefix.
-        for roaming in try Paths.roamingProfiles() where roaming.path != Paths.roaming.path {
-            let other = roaming.appending(path: profile)
+        for roaming in try locations.roamingProfiles() where roaming.path != locations.roaming.path {
+            let other = roaming.appending(path: Self.profile)
             guard other.exists else { continue }
             if let path = other.physicalPath, path == windows.physicalPath || path == mac.physicalPath { continue }
             if other.isDirectory, try Files.fm.contentsOfDirectory(atPath: other.path).isEmpty { continue }
@@ -37,12 +38,12 @@ enum LauncherData {
 
     // A previous installation can have data on either side. Only empty
     // directories may be discarded; never merge two profiles automatically.
-    private static func migrate() throws {
+    private func migrate() throws {
         // A link holds no data itself; link() points it at the current folder.
         if windows.isLink { return }
         guard windows.exists else { return }
         guard windows.isDirectory else { throw Failure("Expected a launcher data folder at \(windows.path).") }
-        try Paths.support.makeDirectory()
+        try locations.support.makeDirectory()
         if mac.exists {
             if rmdir(windows.path) == 0 { return }
             guard rmdir(mac.path) == 0 else {
@@ -52,7 +53,7 @@ enum LauncherData {
         try Files.fm.moveItem(at: windows, to: mac)
     }
 
-    static func link() throws {
+    func link() throws {
         try migrate()
         try mac.makeDirectory()
         try windows.parent.makeDirectory()

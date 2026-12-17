@@ -68,7 +68,7 @@ package struct Installer: Sendable {
     package func launch() throws -> Never {
         try locked {
             let command = try adapter.command(for: .launcher(executable: launcherPath()))
-            try LauncherData.link()
+            try LauncherData(locations: Paths.locations).link()
             try command.execute()
         }
     }
@@ -155,7 +155,7 @@ package struct Installer: Sendable {
         // A missing bottle still leaves settings behind to remove.
         if bottle.exists {
             try wine.requireStopped()
-            try LauncherData.preserveBeforeRemoval()
+            try LauncherData(locations: Paths.locations).preserveBeforeRemoval()
             report.step("Removing the engine, prefix and game files")
             try Files.fm.removeItem(at: bottle)
         }

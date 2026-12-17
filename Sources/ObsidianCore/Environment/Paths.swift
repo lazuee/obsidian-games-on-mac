@@ -75,7 +75,7 @@ package enum Paths {
     // put normally separate data inside a managed directory.
     static func checkReplacement(of directory: URL) throws {
         guard directory.isDirectory else { return }
-        for data in [support, prefix, game, game.appending(path: "RosOrigin"), LauncherData.mac, LauncherData.windows, downloads] {
+        for data in [support, prefix, game, game.appending(path: "RosOrigin"), LauncherData(locations: locations).mac, LauncherData(locations: locations).windows, downloads] {
             try Files.requireOutside(data, of: directory)
         }
     }
