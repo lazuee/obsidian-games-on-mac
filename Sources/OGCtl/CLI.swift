@@ -20,7 +20,7 @@ enum CLI {
         switch try role.invocation(arguments: Array(argv.dropFirst())) {
         case .ignore: return
         case .render(let fps, let hdr): exit(try Settings.render(fps: fps, hdr: hdr, in: locations).rawValue)
-        case .launch: try installer().launch()
+        case .launch: try installer().launch(from: role == .shortcut ? .shortcut : .helper)
         case .status: print(try installer().status())
         case .verifyResources: try installer().verifyResources()
         case .perform(let action): try installer().perform(action)

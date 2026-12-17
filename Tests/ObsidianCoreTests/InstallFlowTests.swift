@@ -104,7 +104,7 @@ private func withGame(_ body: (Installer, FakeWine) throws -> Void) throws {
 
 @Test func theLauncherTakesOverThisProcess() throws {
     try withGame { installer, _ in
-        let error = #expect(throws: FakeWine.Launched.self) { try installer.launch() }
+        let error = #expect(throws: FakeWine.Launched.self) { try installer.launch(from: .helper) }
         guard case .launcher(let exe) = error?.plan else { Issue.record("Expected the launcher plan"); return }
         #expect(exe.lastPathComponent == "obs_launcher.exe")
     }
@@ -113,7 +113,7 @@ private func withGame(_ body: (Installer, FakeWine) throws -> Void) throws {
 @Test func aDamagedEngineCannotStartTheLauncher() throws {
     try withGame { installer, _ in
         try Files.write("other", to: installer.engine.layout.loader)
-        let error = #expect(throws: Failure.self) { try installer.launch() }
+        let error = #expect(throws: Failure.self) { try installer.launch(from: .helper) }
         #expect(error?.errorDescription == "The Wine engine or prefix needs repair. Choose Install Engine.")
     }
 }

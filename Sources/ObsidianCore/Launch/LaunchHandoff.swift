@@ -15,7 +15,7 @@ package enum LaunchFailure: LocalizedError, Equatable {
 }
 
 /// A visible installer stays open until the helper takes over. A ready app
-/// instead becomes Wine itself through Installer.launch().
+/// instead becomes Wine itself through Installer.launch(from:).
 package struct LaunchHandoff: Sendable {
     private let helper: URL
 

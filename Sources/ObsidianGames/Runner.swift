@@ -30,7 +30,7 @@ final class Runner {
     init() {
         // A ready installation becomes Wine before SwiftUI creates a window.
         do {
-            // Cleared before launch(), which never returns. --sync-after-update
+            // Cleared before launch(from:), which never returns. --sync-after-update
             // comes from the old patch 028 updater (v1.0.0, v1.0.1).
             let updated = CommandLine.arguments.contains("--sync-after-update")
                 || UserDefaults.standard.bool(forKey: BundleInfo.Defaults.syncAfterUpdate)
@@ -38,7 +38,7 @@ final class Runner {
             let installer = try Installer(locations, Paths.build)
             let state = installer.status()
             status = state
-            if state.ready { try installer.launch() }
+            if state.ready { try installer.launch(from: .appOpen(state)) }
             wineRunning = installer.wineRunning
             // Sync takes a while (it stops Wine first): run it in the Out of
             // sync window, with progress, instead of before any window shows.

@@ -32,11 +32,6 @@ package struct Installer: Sendable {
         else { try engine.verifyPrebuilt() }
     }
 
-    private func launcherPath() throws -> URL {
-        guard let exe = Registry(locations).launcher else { throw Failure("The launcher installation is missing.") }
-        return exe
-    }
-
     package var wineRunning: Bool { (try? wine.processes().isEmpty) == false }
 
     private func locked<T>(_ operation: () throws -> T) throws -> T {
@@ -51,12 +46,10 @@ package struct Installer: Sendable {
         }
     }
 
-    package func launch() throws -> Never {
+    package func launch(from entry: LaunchEntry) throws -> Never {
         try locked {
-            let launcher = try launcherPath()
-            guard engine.issue == nil, Prefix.isIntel(locations.prefix) else {
-                throw Failure("The Wine engine or prefix needs repair. Choose Install Engine.")
-            }
+            let launcher = try LaunchGate.verdict(from: entry, launcher: Registry(locations).launcher,
+                                                  engineUsable: engine.issue == nil && Prefix.isIntel(locations.prefix)).get()
             try LauncherData(locations: locations).link()
             try wine.execute(.launcher(executable: launcher))
         }
