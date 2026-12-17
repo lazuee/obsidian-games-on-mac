@@ -21,7 +21,7 @@ struct AppBuilder {
     func build(install: Bool) throws {
         let app = Self.app(in: output)
         try Files.locked(URL(filePath: app.path + ".lock"), "Another app build is running.") {
-            try Prebuilt.locked { try Prebuilt.verify() }
+            try Prebuilt.locked(Paths.prebuilt) { try Prebuilt.verify(Paths.prebuilt, patches: Paths.patches) }
             let bin = try compile()
             try replace(app) { try assemble($0, from: bin) }
             if install {
@@ -66,8 +66,8 @@ struct AppBuilder {
         // AlphaGuard apps take theirs from a folder named for the icon.
         try compileIcon("obsidian-games", into: resources)
         for icon in ["ros", "agc"] { try compileIcon(icon, into: resources.appending(path: icon)) }
-        try Prebuilt.locked {
-            try Prebuilt.verify()
+        try Prebuilt.locked(Paths.prebuilt) {
+            try Prebuilt.verify(Paths.prebuilt, patches: Paths.patches)
             try copyPrebuilt(into: resources.appending(path: "prebuilt"))
         }
         // The winemac updater in v1.0.0 and v1.0.1 (the old patch 028) runs this path with /bin/bash.

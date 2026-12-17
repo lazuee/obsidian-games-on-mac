@@ -21,12 +21,12 @@ package struct Installer: Sendable {
 
     package init(_ locations: Locations, send: @escaping @Sendable (InstallEvent) -> Void = { _ in }) throws {
         self.locations = locations
-        engine = Engine(root: locations.engine.root)
+        engine = Engine(root: locations.engine.root, prebuilt: Paths.prebuilt)
         report = Reporter(send: send, file: locations.log)
     }
 
     package func verifyResources() throws {
-        if Paths.checkout { try Prebuilt.verify() }
+        if Paths.checkout { try Prebuilt.verify(Paths.prebuilt, patches: Paths.patches) }
         else { try engine.verifyPrebuilt() }
     }
 
@@ -81,8 +81,8 @@ package struct Installer: Sendable {
             return
         }
         if Paths.checkout && action.needsPrebuilt {
-            return try Prebuilt.locked {
-                try Prebuilt.verify()
+            return try Prebuilt.locked(Paths.prebuilt) {
+                try Prebuilt.verify(Paths.prebuilt, patches: Paths.patches)
                 try run(action)
             }
         }

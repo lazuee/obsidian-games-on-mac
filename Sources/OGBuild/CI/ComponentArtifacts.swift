@@ -3,7 +3,7 @@ import ObsidianCore
 
 enum ComponentArtifacts {
     static func stage(_ component: Component, in folder: URL) throws {
-        try Prebuilt.locked {
+        try Prebuilt.locked(Paths.prebuilt) {
             try Files.publishNewDirectory(folder) { stage in
                 try copy(component, from: Paths.prebuilt, to: stage)
             }
@@ -26,7 +26,7 @@ enum ComponentArtifacts {
         }
         // Never delete a live component before checking the entire replacement.
         // Import only the expected payload, not paths supplied by a ZIP.
-        return try Prebuilt.locked {
+        return try Prebuilt.locked(Paths.prebuilt) {
             var changed: [Component] = []
             try Files.stage(root, cloning: root) { stage in
                 for component in selected.sorted(by: { $0.rawValue < $1.rawValue }) {
@@ -40,7 +40,7 @@ enum ComponentArtifacts {
                         changed.append(component)
                     }
                 }
-                try Prebuilt.verify(stage)
+                try Prebuilt.verify(stage, patches: Paths.patches)
             }
             return changed
         }
@@ -50,7 +50,7 @@ enum ComponentArtifacts {
         let name = component.rawValue
         let folder = source.appending(path: name)
         guard folder.isDirectory, !folder.isLink, !folder.appending(path: "VERSION").isLink,
-              try component.matches(folder) else {
+              try component.matches(folder, patches: Paths.patches) else {
             throw Failure("Invalid or stale component: \(name).")
         }
         // upload-artifact resets permissions. Restore them from the pinned

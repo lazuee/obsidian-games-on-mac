@@ -19,47 +19,47 @@ package enum Component: String, CaseIterable, Sendable {
         EngineDescriptor.current.files.filter { $0.source.hasPrefix(rawValue + "/") }
     }
 
-    package func patches() throws -> [URL] {
-        let names = (try? Files.fm.contentsOfDirectory(atPath: Paths.patches.path)) ?? []
+    package func patches(in folder: URL) throws -> [URL] {
+        let names = (try? Files.fm.contentsOfDirectory(atPath: folder.path)) ?? []
         let files = names.filter { name in
             let parts = name.split(separator: "-", maxSplits: 2)
             return parts.count == 3 && parts[0].count == 3 && parts[0].allSatisfy(\.isNumber) &&
                 parts[1] == rawValue && name.hasSuffix(".patch")
         }.sorted()
         guard !files.isEmpty || self == .mtld3d else { throw Failure("No patches for \(rawValue).") }
-        return files.map { Paths.patches.appending(path: $0) }
+        return files.map { folder.appending(path: $0) }
     }
 
-    package func manifest() throws -> String {
-        let lines = try patches().map { "  patches/\($0.lastPathComponent) sha256 \(try Files.sha256($0))" }
+    package func manifest(patches folder: URL) throws -> String {
+        let lines = try patches(in: folder).map { "  patches/\($0.lastPathComponent) sha256 \(try Files.sha256($0))" }
         return lines.isEmpty ? "  (none)" : lines.joined(separator: "\n")
     }
 
-    package func matches(_ directory: URL) throws -> Bool {
+    package func matches(_ directory: URL, patches: URL) throws -> Bool {
         let text = try String(contentsOf: directory.appending(path: "VERSION"), encoding: .utf8)
         let parts = text.components(separatedBy: "patches, in this order:\n")
         guard parts.count == 2, parts[0].split(separator: "\n").contains(Substring(archive.provenance)),
               self == .mtld3d || parts[0].contains("for the \(EngineDescriptor.current.name) engine") else { return false }
-        return try parts[1].trimmingCharacters(in: .newlines) == manifest()
+        return try parts[1].trimmingCharacters(in: .newlines) == manifest(patches: patches)
     }
 }
 
 package enum Prebuilt {
-    package static func locked<T>(_ body: () throws -> T) throws -> T {
-        let lock = URL(filePath: Paths.prebuilt.path + ".lock")
+    package static func locked<T>(_ root: URL, _ body: () throws -> T) throws -> T {
+        let lock = URL(filePath: root.path + ".lock")
         return try Files.locked(lock, "A component build is publishing prebuilt files.") {
             for component in Component.allCases {
-                try Files.recover(Paths.prebuilt.appending(path: component.rawValue))
+                try Files.recover(root.appending(path: component.rawValue))
             }
             return try body()
         }
     }
 
-    package static func verify(_ root: URL = Paths.prebuilt) throws {
+    package static func verify(_ root: URL, patches: URL) throws {
         try EngineDescriptor.current.verifyPrebuilt(at: root)
-        guard Paths.patches.isDirectory else { throw Failure("Missing patches at \(Paths.patches.path).") }
+        guard patches.isDirectory else { throw Failure("Missing patches at \(patches.path).") }
         for component in Component.allCases {
-            guard (try? component.matches(root.appending(path: component.rawValue))) == true else {
+            guard (try? component.matches(root.appending(path: component.rawValue), patches: patches)) == true else {
                 throw Failure("\(component.rawValue) is out of date; run swift run ogbuild component \(component.rawValue).")
             }
         }

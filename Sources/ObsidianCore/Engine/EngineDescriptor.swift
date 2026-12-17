@@ -24,7 +24,7 @@ package struct EngineDescriptor: Encodable, Sendable {
 
     var marker: String { "\(sha256):\(layout)" }
 
-    package func verifyPrebuilt(at directory: URL = Paths.prebuilt) throws {
+    package func verifyPrebuilt(at directory: URL) throws {
         for file in files {
             let url = directory.appending(path: file.source)
             guard let input = try? FileHandle(forReadingFrom: url) else { throw Failure("Missing \(url.path).") }

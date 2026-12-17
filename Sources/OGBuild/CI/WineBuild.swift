@@ -6,7 +6,9 @@ enum WineBuild {
     static let components = Component.allCases.filter { $0 != .mtld3d }
 
     static var stale: [Component] {
-        components.filter { (try? $0.matches(Paths.prebuilt.appending(path: $0.rawValue))) != true }
+        components.filter {
+            (try? $0.matches(Paths.prebuilt.appending(path: $0.rawValue), patches: Paths.patches)) != true
+        }
     }
 
     static func selection() throws -> Set<Component> {

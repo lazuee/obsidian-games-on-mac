@@ -22,7 +22,7 @@ struct ComponentBuilder {
 
     static func build(_ component: Component, perf: Bool, in locations: Locations) async throws {
         guard !perf || component == .mtld3d else { throw Failure("--perf is only for mtld3d.") }
-        let manifest = try component.manifest()
+        let manifest = try component.manifest(patches: Paths.patches)
         try checkSDK(for: component)
         let standard = locations.build.appending(path: "engine")
         let fallback = Files.fm.temporaryDirectory.appending(path: "obsidian-games-build")
@@ -78,7 +78,7 @@ struct ComponentBuilder {
             guard patched else { return }
             let copy = stage.parent.appending(path: "input.patch")
             var applied: [String] = []
-            for patch in try component.patches() {
+            for patch in try component.patches(in: Paths.patches) {
                 print("[\(name)] applying \(patch.lastPathComponent)")
                 try Files.copy(patch, to: copy)
                 applied.append("  patches/\(patch.lastPathComponent) sha256 \(try Files.sha256(copy))")
@@ -90,12 +90,14 @@ struct ComponentBuilder {
     }
 
     func publish(version: String, populate: (URL) throws -> Void) throws {
-        try Prebuilt.locked {
+        try Prebuilt.locked(Paths.prebuilt) {
             try Files.stage(destination) { stage in
                 try populate(stage)
                 try Files.copy(source.appending(path: "LICENSE"), to: stage.appending(path: "LICENSE"))
                 try Files.write(version + "patches, in this order:\n" + manifest + "\n", to: stage.appending(path: "VERSION"))
-                guard try component.matches(stage) else { throw Failure("The staged build no longer matches the patches.") }
+                guard try component.matches(stage, patches: Paths.patches) else {
+                    throw Failure("The staged build no longer matches the patches.")
+                }
                 if component == .mtld3d { try rendererChecksums(stage) }
             }
             print("[\(name)] published \(destination.path)")

@@ -42,7 +42,7 @@ enum BuildCLI {
         case "stale":
             for component in WineBuild.stale { print(component.rawValue) }
         case "verify":
-            try Prebuilt.verify()
+            try Prebuilt.verify(Paths.prebuilt, patches: Paths.patches)
         case "extract":
             let mingw = args.first == "--mingw"
             let options = args.dropFirst(mingw ? 1 : 0)
@@ -56,10 +56,10 @@ enum BuildCLI {
                 try Files.publishNewDirectory(target) { try Archive.expand(file, into: $0) }
                 return
             }
-            try Prebuilt.locked {
-                try Prebuilt.verify()
+            try Prebuilt.locked(Paths.prebuilt) {
+                try Prebuilt.verify(Paths.prebuilt, patches: Paths.patches)
                 try Files.publishNewDirectory(target) { stage in
-                    try Engine(root: stage).unpack(file)
+                    try Engine(root: stage, prebuilt: Paths.prebuilt).unpack(file)
                 }
             }
         case "cache":
