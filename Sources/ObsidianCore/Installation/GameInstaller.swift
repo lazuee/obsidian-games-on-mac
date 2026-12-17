@@ -20,14 +20,12 @@ extension Installer {
 
         // The setup can return success even after rolling back its files.
         let registry = Registry(locations)
-        guard let root = registry.gameFolder, root.isDirectory, let path = root.physicalPath else {
+        guard let root = registry.gameFolder, root.isDirectory else {
             throw Failure("The setup did not finish: the game client is not on disk.")
         }
         guard registry.launcher != nil else { throw Failure("The setup did not finish: there is no obs_launcher.exe.") }
         report.step("Writing installs.json for the launcher")
-        // Foundation won't enumerate a linked root. Use the same physical
-        // path as the enumerator so index keys stay relative to the client.
-        try GameIndex(locations: locations, report: report).write(root: URL(filePath: path), version: registry.version)
+        try GameIndex(locations: locations, report: report).write(root: root, version: registry.version)
         try configure()
         try verifyEngine()
         try Files.write(build.version + "\n", to: locations.ready)

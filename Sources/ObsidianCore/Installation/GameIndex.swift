@@ -34,12 +34,19 @@ struct GameIndex {
         return true
     }
 
+    /// Indexes the client in `root`, which may be a link. Warns instead of
+    /// writing when there is no version, no file or no single user profile,
+    /// and leaves a profile's index it can't merge into alone.
     func write(root: URL, version: String?) throws {
         guard let version, !version.isEmpty else {
             report.warn("The game registry has no version; installs.json was not written.")
             return
         }
         guard !version.contains("/") else { throw Failure("Invalid version in the game registry.") }
+        // Foundation won't enumerate a linked root. Use the same physical
+        // path as the enumerator so index keys stay relative to the client.
+        guard let path = root.physicalPath else { throw Failure("Cannot read \(root.path).") }
+        let root = URL(filePath: path)
         let deadline = Date().addingTimeInterval(1800)
         var waiting = downloading(root)
         if waiting { report.step("Waiting for the game download to finish") }
