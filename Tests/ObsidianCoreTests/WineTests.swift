@@ -26,3 +26,52 @@ private extension Installer {
         }
     }
 }
+
+@Test func onlyAFreshBootAsksForA64BitPrefix() throws {
+    try withBottle { installer in
+        let stage = installer.locations.support.appending(path: "stage")
+        let fresh = try installer.wine.command(for: .boot(prefix: stage, fresh: true))
+        #expect(fresh.arguments == ["wineboot", "--init"])
+        #expect(fresh.environment["WINEARCH"] == "win64")
+        #expect(fresh.environment["WINEPREFIX"] == stage.path)
+        let update = try installer.wine.command(for: .boot(prefix: installer.locations.prefix, fresh: false))
+        #expect(update.arguments == ["wineboot", "-u"])
+        #expect(update.environment["WINEARCH"] == nil)
+    }
+}
+
+@Test func theSetupStaysOutOfTheDockAndLogsToTheInstallLog() throws {
+    try withBottle { installer in
+        let setup = installer.locations.prefix.appending(path: "drive_c/setup.exe")
+        let command = try installer.wine.command(for: .setup(executable: setup, log: installer.setupLog))
+        #expect(command.loader == installer.engine.layout.wine)
+        #expect(command.workingDirectory == setup.parent)
+        #expect(command.log == installer.locations.log)
+        for key in ["WINE_MAC_NO_DOCK", "WINE_MAC_NO_MINIMIZE", "WINE_MAC_ALWAYS_TOP"] {
+            #expect(command.environment[key] == "1")
+        }
+    }
+}
+
+@Test func theLauncherReadsTheUsersSettings() throws {
+    try withBottle { installer in
+        try Files.write("WINEDEBUG=+seh\n", to: installer.locations.config)
+        let exe = installer.locations.prefix.appending(path: "drive_c/obs_launcher.exe")
+        let command = try installer.wine.command(for: .launcher(executable: exe))
+        #expect(command.environment["WINEDEBUG"] == "+seh")
+        #expect(command.environment["WINE_MAC_LAUNCHER_VERSION"] == "1.2.3")
+        #expect(command.log == installer.locations.wineLog)
+        // Without the launcher's own app, Wine starts from the bottle.
+        #expect(command.loader == installer.engine.layout.wine)
+        #expect(command.environment["WINE_MAC_APP_BUNDLE"] == installer.locations.bottle.path)
+    }
+}
+
+@Test func aDamagedEngineCannotStartTheLauncher() throws {
+    try withBottle { installer in
+        try Files.write("other", to: installer.engine.layout.loader)
+        let exe = installer.locations.prefix.appending(path: "drive_c/obs_launcher.exe")
+        let error = #expect(throws: Failure.self) { try installer.wine.command(for: .launcher(executable: exe)) }
+        #expect(error?.errorDescription == "The Wine engine or prefix needs repair. Choose Install Engine.")
+    }
+}
