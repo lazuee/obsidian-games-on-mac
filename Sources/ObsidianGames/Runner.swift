@@ -4,6 +4,7 @@ import Observation
 
 @Observable @MainActor
 final class Runner {
+    private let locations = Locations(environment: Paths.env, home: Paths.userHome, userCache: Paths.userCache)
     private(set) var status: EngineStatus?
     private(set) var wineRunning = false
     private(set) var setupFile: URL?
@@ -31,7 +32,7 @@ final class Runner {
             let updated = CommandLine.arguments.contains("--sync-after-update")
                 || UserDefaults.standard.bool(forKey: BundleInfo.Defaults.syncAfterUpdate)
             UserDefaults.standard.removeObject(forKey: BundleInfo.Defaults.syncAfterUpdate)
-            let installer = try Installer(Paths.locations)
+            let installer = try Installer(locations)
             let state = installer.status()
             status = state
             if state.ready { try installer.launch() }
@@ -49,7 +50,8 @@ final class Runner {
 
     func findDownload() async {
         guard status?.game == false, setupFile == nil else { return }
-        let candidate = await Task.detached { Setup.findDownload(in: Paths.locations) }.value
+        let locations = locations
+        let candidate = await Task.detached { Setup.findDownload(in: locations) }.value
         if let candidate, setupFile == nil, !working, status?.game == false { pick(candidate) }
     }
 
@@ -80,9 +82,10 @@ final class Runner {
         // Keep file work off the main actor. One ordered stream delivers the
         // final event after every progress update, even for very short actions.
         let (stream, events) = AsyncThrowingStream<InstallEvent, Error>.makeStream()
+        let locations = locations
         let worker = Task.detached(priority: .userInitiated) { () -> EngineStatus? in
             do {
-                let installer = try Installer(Paths.locations) { events.yield($0) }
+                let installer = try Installer(locations) { events.yield($0) }
                 try installer.perform(action)
                 events.finish()
                 switch action {
@@ -91,7 +94,7 @@ final class Runner {
                 }
             } catch {
                 events.finish(throwing: error)
-                return try? Installer(Paths.locations).status()
+                return try? Installer(locations).status()
             }
         }
         Task {

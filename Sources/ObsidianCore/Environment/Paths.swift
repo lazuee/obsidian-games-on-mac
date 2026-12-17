@@ -3,8 +3,8 @@ import Foundation
 package enum Paths {
     package static let env = ProcessInfo.processInfo.environment
     /// The process's own locations, until every module takes them as a value.
-    package static let locations = Locations(environment: env, home: path("HOME", FileManager.default.homeDirectoryForCurrentUser),
-                                             userCache: userCache)
+    package static let locations = Locations(environment: env, home: userHome, userCache: userCache)
+    package static let userHome = path("HOME", FileManager.default.homeDirectoryForCurrentUser)
 
     /// The folder `getconf DARWIN_USER_CACHE_DIR` prints. macOS may empty it at any time.
     package static var userCache: URL? {
