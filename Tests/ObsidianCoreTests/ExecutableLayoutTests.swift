@@ -41,9 +41,6 @@ private func layout(_ path: String, root: URL? = checkout) -> ExecutableLayout {
 private func withApps(_ body: (Locations, Build) throws -> Void) throws {
     try withBottle { installer in
         let locations = installer.locations, build = installer.build
-        try Files.write("helper", to: build.tool)
-        // The generated apps link to ntdll beside the loader, absent in the two-file engine.
-        try Files.write("ntdll", to: locations.engine.loader.parent.appending(path: "ntdll.so"))
         try AppBundles.install(in: locations, build: build)
         try body(locations, build)
     }

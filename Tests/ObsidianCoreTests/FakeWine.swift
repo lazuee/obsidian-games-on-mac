@@ -1,0 +1,109 @@
+import Foundation
+@testable import ObsidianCore
+
+/// Stands in for the engine's Wine. Each plan writes into the prefix what the
+/// real program would leave there. Like wineserver, registry writes stay in
+/// memory until the server is told to flush or quit.
+final class FakeWine: Wine, @unchecked Sendable {
+    struct Launched: Error { let plan: LaunchPlan }
+
+    let locations: Locations
+    var hasRosetta = true
+    /// The COFF machine of the kernel32.dll a fresh boot leaves behind.
+    var bootMachine: UInt16 = 0x8664
+    var registryWorks = true
+    /// Whether wineserver writes held registry changes to user.reg.
+    var serverSaves = true
+    /// Whether the setup leaves the game on disk, and what it exits with.
+    var setupInstalls = true
+    var setupSucceeds = true
+    /// Pids that look like this bottle's Wine, and the signal that ends them.
+    var running: [pid_t] = []
+    var endsOn: Int32 = SIGTERM
+    private(set) var signals: [Int32] = []
+    private(set) var plans: [String] = []
+    private var pending: [String: [(String, String)]] = [:]
+
+    init(_ locations: Locations) { self.locations = locations }
+
+    func run(_ plan: LaunchPlan) throws -> Bool {
+        switch plan {
+        case .boot(let prefix, let fresh):
+            plans.append(fresh ? "boot fresh" : "boot")
+            try boot(prefix)
+            return true
+        case .registry(let args):
+            plans.append("registry")
+            guard registryWorks, args.count == 9, args[0] == "add", args[1].hasPrefix(#"HKCU\"#) else { return false }
+            pending[locations.prefix.path, default: []].append((String(args[1].dropFirst(5)), "\"\(args[3])\"=\"\(args[7])\""))
+            return true
+        case .setup:
+            plans.append("setup")
+            if setupInstalls { try installGame() }
+            return setupSucceeds
+        case .launcher:
+            plans.append("launcher")
+            return true
+        }
+    }
+
+    func execute(_ plan: LaunchPlan) throws -> Never { throw Launched(plan: plan) }
+
+    func processes(anywhere: Bool) throws -> [pid_t] { running }
+
+    func signal(_ pid: pid_t, _ signal: Int32) {
+        signals.append(signal)
+        if signal == endsOn { running.removeAll { $0 == pid } }
+    }
+
+    func server(_ action: String, prefix: URL?) {
+        guard serverSaves, ["-k", "-w"].contains(action) else { return }
+        let prefix = prefix ?? locations.prefix
+        for (section, line) in pending.removeValue(forKey: prefix.path) ?? [] {
+            Self.append(section, line, to: prefix)
+        }
+    }
+
+    func serverRunning() -> Bool { false }
+
+    private func boot(_ prefix: URL) throws {
+        let kernel = prefix.appending(path: "drive_c/windows/system32/kernel32.dll")
+        if !kernel.exists {
+            try kernel.parent.makeDirectory()
+            try peImage(machine: bootMachine, characteristics: 0x2022, magic: 0x20b).write(to: kernel)
+        }
+        let drive = prefix.appending(path: "dosdevices/c:")
+        if !drive.isLink {
+            try drive.parent.makeDirectory()
+            try FileManager.default.createSymbolicLink(atPath: drive.path, withDestinationPath: "../drive_c")
+        }
+        let registry = prefix.appending(path: "user.reg")
+        if !registry.exists { try Files.write("WINE REGISTRY Version 2\n", to: registry) }
+    }
+
+    private func installGame() throws {
+        // The test bottle's prefix has a kernel but no drive mapping yet.
+        try boot(locations.prefix)
+        let client = locations.prefix.appending(path: "drive_c/ObsidianGames/RosOrigin")
+        try Files.write("MZ launcher", to: client.appending(path: "obs_launcher.exe"))
+        try Files.write("MZ game", to: client.appending(path: "x64/ros64.exe"))
+        pending[locations.prefix.path, default: []] += [
+            (#"Software\Obsidian Games\Games\ros-origin"#, #""InstallPath"="C:\\ObsidianGames\\RosOrigin""#),
+            (#"Software\Obsidian Games\Games\ros-origin"#, #""Version"="1.0.0""#),
+            (#"Software\Microsoft\Windows\CurrentVersion\Uninstall\ROSOrigin"#,
+             #""DisplayIcon"="C:\\ObsidianGames\\RosOrigin\\obs_launcher.exe,0""#),
+        ]
+    }
+
+    private static func append(_ section: String, _ line: String, to prefix: URL) {
+        let file = prefix.appending(path: "user.reg")
+        let escaped = section.replacingOccurrences(of: #"\"#, with: #"\\"#)
+        let text = ((try? String(contentsOf: file, encoding: .utf8)) ?? "") + "\n[\(escaped)] 0\n\(line)\n"
+        try? Files.write(text, to: file)
+    }
+}
+
+extension Installer {
+    /// The same bottle, with `wine` in place of the engine's.
+    func with(_ wine: any Wine) throws -> Installer { try Installer(locations, build, wine: wine) }
+}

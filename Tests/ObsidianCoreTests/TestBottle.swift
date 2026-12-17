@@ -21,14 +21,23 @@ func withBottle(_ body: (Installer) throws -> Void) throws {
     try put("wine", layout.wine, mode: 0o755)
     try put("wineserver", layout.server, mode: 0o755)
     try put("loader", layout.loader, mode: 0o755)
+    // The generated apps link to ntdll beside the loader and copy the build's helper.
+    try put("ntdll", layout.loader.parent.appending(path: "ntdll.so"))
+    try put("helper", Build.release(in: home).tool, mode: 0o755)
+    try put("#!/bin/bash\n", Build.release(in: home).source.appending(path: "scripts/build.sh"), mode: 0o755)
     try put("MZ stock dll", layout.libraries.appending(path: "x86_64-windows/a.dll"))
     try put("stock so", layout.libraries.appending(path: "x86_64-unix/b.so"), mode: 0o755)
     try put("MZ patched dll", prebuilt.appending(path: "a/a.dll"))
-    try put("patched so", prebuilt.appending(path: "b/b.so"))
+    // Prebuilt files pass the release checks: magic bytes and an empty mtld3d manifest.
+    let so = prebuilt.appending(path: "b/b.so")
+    try so.parent.makeDirectory()
+    try Data([0xcf, 0xfa, 0xed, 0xfe] + Array("patched so".utf8)).write(to: so)
+    try put("", prebuilt.appending(path: "mtld3d/SHA256SUMS"))
+    try put("test\n", prebuilt.appending(path: "mtld3d/VERSION"))
     let url = URL(string: "https://example.invalid/engine.tar.xz")!
     let descriptor = EngineDescriptor(
         name: "test", title: "Test", sha256: "archive", loaderHash: try Files.sha256(layout.loader), layout: "1",
-        renderer: "", rendererHash: "", legacyConfig: "", url: url, alternate: url, bytes: 0,
+        renderer: "test", rendererHash: try Files.sha256(prebuilt.appending(path: "mtld3d/SHA256SUMS")), legacyConfig: "", url: url, alternate: url, bytes: 0,
         files: [
             .init(source: "a/a.dll", target: "x86_64-windows/a.dll", mode: 0o644,
                   stock: try Files.sha256(layout.libraries.appending(path: "x86_64-windows/a.dll"))),
