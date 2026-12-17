@@ -15,17 +15,12 @@ final class Runner {
     private(set) var busy = false
     /// Busy with the engine or the game, not with logs or an uninstall.
     private(set) var installing = false
-    private(set) var phase = ""
-    private(set) var step = ""
-    private(set) var fraction: Double?
-    private(set) var problem = ""
-    private(set) var warning = ""
-    private(set) var done = false
+    private(set) var progress = InstallProgress()
     private(set) var synced = false
     private(set) var showResult = false
     /// Set when an update opened the app to sync: launch once the sync succeeds.
     private var launchAfterSync = false
-    var failed: Bool { !problem.isEmpty }
+    var failed: Bool { progress.failed }
     var working: Bool { busy || launching || launched }
 
     init() {
@@ -48,7 +43,7 @@ final class Runner {
                 start(.sync)
             }
         } catch {
-            fail(error.localizedDescription)
+            progress.fail(error.localizedDescription)
         }
     }
 
@@ -78,7 +73,8 @@ final class Runner {
         case .engine, .game: installing = true
         default: installing = false
         }
-        reset()
+        progress = .starting
+        showResult = false
         if case .collectLogs = action { showResult = true }
 
         // Keep file work off the main actor. One ordered stream delivers the
@@ -100,15 +96,15 @@ final class Runner {
         }
         Task {
             do {
-                for try await event in stream { update(event) }
-            } catch { fail(error.localizedDescription) }
+                for try await event in stream { progress.apply(event) }
+            } catch { progress.fail(error.localizedDescription) }
             let fresh = await worker.value
             switch action {
             case .sync:
                 if !failed {
                     synced = true
-                    phase = "Sync finished"
-                    step = launchAfterSync ? "Opening Obsidian Games…" : "Relaunch to open Obsidian Games again."
+                    progress.apply(.phase("Sync finished"))
+                    progress.apply(.step(launchAfterSync ? "Opening Obsidian Games…" : "Relaunch to open Obsidian Games again."))
                     wineRunning = false
                 }
             case .collectLogs: break
@@ -126,40 +122,6 @@ final class Runner {
         }
     }
 
-    private func reset() {
-        done = false
-        step = ""
-        phase = "Starting"
-        fraction = nil
-        warning = ""
-        problem = ""
-        showResult = false
-    }
-
-    private func update(_ event: InstallEvent) {
-        switch event {
-        case .phase(let text): phase = text; step = ""; fraction = nil
-        case .step(let text): step = text; fraction = nil
-        case .warning(let text): warning = text
-        case .download(let bytes, let total):
-            fraction = Double(bytes) / Double(total)
-            step = "Downloading Wine engine (\(bytes / 1_048_576) of \(total / 1_048_576) MB)"
-        case .done(let text):
-            done = true
-            phase = "Done"
-            step = text
-            fraction = nil
-        }
-    }
-
-    private func fail(_ text: String) {
-        problem = text
-        phase = "Failed"
-        step = ""
-        done = false
-        fraction = nil
-    }
-
     func relaunch() {
         let config = NSWorkspace.OpenConfiguration()
         config.createsNewApplicationInstance = true
@@ -168,7 +130,7 @@ final class Runner {
             do {
                 _ = try await NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: config)
                 NSApp.terminate(nil)
-            } catch { fail("Could not reopen Obsidian Games. Open the app again.") }
+            } catch { progress.fail("Could not reopen Obsidian Games. Open the app again.") }
         }
     }
 
@@ -204,7 +166,7 @@ final class Runner {
             launching = false
             launched = false
             UserDefaults.standard.set(launchFailure, forKey: BundleInfo.Defaults.lastLaunchFailure)
-            if status?.needsSync == true { fail(launchFailure) }
+            if status?.needsSync == true { progress.fail(launchFailure) }
         }
     }
 }

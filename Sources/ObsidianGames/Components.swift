@@ -46,29 +46,30 @@ struct Notice: View {
 
 extension ContentView {
     @ViewBuilder func progressBox(finished: Bool = true) -> some View {
-        if !runner.phase.isEmpty && (finished || !runner.done || runner.failed) {
+        let progress = runner.progress
+        if !progress.phase.isEmpty && (finished || !progress.done || progress.failed) {
             GroupBox {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 6) {
                         // the phase beside it already says Done or Failed
                         Group {
-                            if runner.failed {
+                            if progress.failed {
                                 Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red)
-                            } else if runner.done {
+                            } else if progress.done {
                                 Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
                             }
                         }
                         .accessibilityHidden(true)
-                        Text(runner.phase).font(.headline)
+                        Text(progress.phase).font(.headline)
                         Spacer()
                     }
-                    if let f = runner.fraction { ProgressView(value: f) }
+                    if let f = progress.fraction { ProgressView(value: f) }
                     else if runner.busy { ProgressView().progressViewStyle(.linear) }
-                    if !runner.step.isEmpty { Text(runner.step).font(.callout).foregroundStyle(.secondary) }
-                    if !runner.warning.isEmpty && !runner.failed { Notice(text: runner.warning, tint: .orange) }
-                    if runner.failed && !runner.problem.isEmpty {
+                    if !progress.step.isEmpty { Text(progress.step).font(.callout).foregroundStyle(.secondary) }
+                    if !progress.warning.isEmpty && !progress.failed { Notice(text: progress.warning, tint: .orange) }
+                    if progress.failed && !progress.problem.isEmpty {
                         // wraps inside the box instead of drawing one long line over its edges
-                        Text(runner.problem).font(.callout)
+                        Text(progress.problem).font(.callout)
                             .textSelection(.enabled)
                             .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: .infinity, alignment: .leading)
