@@ -21,6 +21,8 @@ import Testing
     #expect(try Settings.parse("MAX_FPS=60 extra\nWINEMSYNC = 1\n").isEmpty)
 }
 
+private let locations = Locations(environment: [:], home: URL(filePath: "/tmp/og-home"))
+
 @Test func registryReadsSectionsAndReportsMissingSettings() {
     let reg = Registry(contents: Data(#"""
         WINE REGISTRY Version 2
@@ -30,7 +32,7 @@ import Testing
 
         [Software\\Wine\\Mac Driver] 1734000000
         "AllowSetGamma"="n"
-        """#.utf8))
+        """#.utf8), in: locations)
     #expect(reg.version == "1.2.3")
     let missing = reg.missing
     #expect(!missing.contains { $0.hasPrefix("display gamma:") })
@@ -45,7 +47,7 @@ import Testing
         let section = setting.section.replacingOccurrences(of: "\\", with: "\\\\")
         text += "[\(section)] 1\n\"\(setting.name)\"=\"\(setting.value)\"\n\n"
     }
-    #expect(Registry(contents: Data(text.utf8)).missing.isEmpty)
+    #expect(Registry(contents: Data(text.utf8), in: locations).missing.isEmpty)
 }
 
 @Test func redactionHidesTheAccount() {

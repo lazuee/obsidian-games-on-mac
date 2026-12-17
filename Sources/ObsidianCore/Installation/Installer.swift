@@ -29,14 +29,14 @@ package struct Installer: Sendable {
     }
 
     private func launcherPath() throws -> URL {
-        guard let exe = Registry().launcher else { throw Failure("The launcher installation is missing.") }
+        guard let exe = Registry(Paths.locations).launcher else { throw Failure("The launcher installation is missing.") }
         return exe
     }
 
     package var wineRunning: Bool { (try? Wine.processes().isEmpty) == false }
 
     package func status() -> EngineStatus {
-        let reg = Registry()
+        let reg = Registry(Paths.locations)
         let game = Paths.ready.regularFileTarget != nil && reg.launcher != nil
         let facts = StatusFacts(
             game: game,
@@ -143,8 +143,8 @@ package struct Installer: Sendable {
         try AppBundles.install()
         try ResourceSync.apply()
         report.step("Configuring the bottle")
-        try Registry().configure()
-        let missing = Registry().missing
+        try Registry(Paths.locations).configure()
+        let missing = Registry(Paths.locations).missing
         guard missing.isEmpty else { throw Failure("Settings did not take: \(missing.joined(separator: ", ")).") }
     }
 

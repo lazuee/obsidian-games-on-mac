@@ -20,7 +20,7 @@ extension Installer {
         }
 
         // The setup can return success even after rolling back its files.
-        let registry = Registry()
+        let registry = Registry(Paths.locations)
         guard let root = registry.gameFolder, root.isDirectory, let path = root.physicalPath else {
             throw Failure("The setup did not finish: the game client is not on disk.")
         }

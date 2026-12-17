@@ -35,17 +35,19 @@ struct Registry {
         ]
     }()
 
+    private let locations: Locations
     private var sections: [String: [String: String]] = [:]
     private var icons: [String] = []
     private let game = #"Software\Obsidian Games\Games\ros-origin"#
     var version: String? { sections[game]?["Version"] }
     var gameFolder: URL? { sections[game]?["InstallPath"].flatMap(macPath) }
 
-    init() {
-        self.init(contents: (try? Data(contentsOf: Paths.prefix.appending(path: "user.reg"))) ?? Data())
+    init(_ locations: Locations) {
+        self.init(contents: (try? Data(contentsOf: locations.prefix.appending(path: "user.reg"))) ?? Data(), in: locations)
     }
 
-    init(contents data: Data) {
+    init(contents data: Data, in locations: Locations) {
+        self.locations = locations
         var section = ""
         for line in String(decoding: data, as: UTF8.self).split(whereSeparator: \.isNewline) {
             if line.first == "[", let end = line.lastIndex(of: "]") {
@@ -65,7 +67,7 @@ struct Registry {
     private func macPath(_ path: String) -> URL? {
         let parts = path.split(separator: ":", maxSplits: 1)
         guard parts.count == 2, parts[0].count == 1, parts[0].first?.isLetter == true else { return nil }
-        let drive = Paths.prefix.appending(path: "dosdevices/\(parts[0].lowercased()):")
+        let drive = locations.prefix.appending(path: "dosdevices/\(parts[0].lowercased()):")
         guard drive.isDirectory, let root = drive.physicalPath else { return nil }
         let rest = parts[1].split(separator: "\\").joined(separator: "/")
         return URL(filePath: root).appending(path: rest)
@@ -89,15 +91,12 @@ struct Registry {
 
     func configure() throws {
         guard !pending.isEmpty else { return }
-        defer { Wine.flush() }
+        defer { Wine.flush(locations.prefix) }
         for setting in pending {
-            try Self.set(setting.section, setting.name, setting.value, label: setting.label)
-        }
-    }
-
-    static func set(_ key: String, _ name: String, _ value: String, label: String) throws {
-        guard try Wine.run(["reg", "add", "HKCU\\\(key)", "/v", name, "/t", "REG_SZ", "/d", value, "/f"]) else {
-            throw Failure("Could not configure \(label). See \(Paths.log.path).")
+            let args = ["reg", "add", "HKCU\\\(setting.section)", "/v", setting.name, "/t", "REG_SZ", "/d", setting.value, "/f"]
+            guard try Wine.run(args, prefix: locations.prefix) else {
+                throw Failure("Could not configure \(setting.label). See \(locations.log.path).")
+            }
         }
     }
 }

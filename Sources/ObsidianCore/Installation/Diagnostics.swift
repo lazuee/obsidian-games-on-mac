@@ -70,7 +70,7 @@ extension Installer {
         == engine
         \(marker ?? "missing")
         == game
-        \(Registry().launcher?.path ?? "missing")
+        \(Registry(Paths.locations).launcher?.path ?? "missing")
         == mtld3d in the engine
         \(renderer.joined(separator: "\n"))
         == prebuilt
@@ -96,7 +96,7 @@ extension Installer {
     }
 
     private func executableFacts() -> String {
-        [("game", Paths.game.appending(path: "RosOrigin/x64/ros64.exe")), ("launcher", Registry().launcher)]
+        [("game", Paths.game.appending(path: "RosOrigin/x64/ros64.exe")), ("launcher", Registry(Paths.locations).launcher)]
             .map { name, file in "\(name): \(file.map(describe) ?? "missing")" }
             .joined(separator: "\n")
     }
