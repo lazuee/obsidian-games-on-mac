@@ -54,3 +54,42 @@ private func put(_ text: String, _ file: URL) throws {
         #expect(!installer.locations.prefix.exists)
     }
 }
+
+/// An app another program put where the game's app belongs.
+private func claim(_ app: URL) throws {
+    let plist = app.appending(path: "Contents/Info.plist")
+    try plist.parent.makeDirectory()
+    try PropertyListSerialization.data(fromPropertyList: ["CFBundleIdentifier": "com.example.other"],
+                                       format: .xml, options: 0).write(to: plist)
+}
+
+@Test func anInstallRefusesToOverwriteAnotherApp() throws {
+    try withHome { _, installer in
+        try claim(installer.locations.gameApp)
+        let error = #expect(throws: Failure.self) { try installer.perform(.configure) }
+        #expect(error?.errorDescription?.hasPrefix("Cannot update an unrecognized app") == true)
+    }
+}
+
+@Test func clearingShadersLeavesTheAppsAlone() throws {
+    try withHome { _, installer in
+        try claim(installer.locations.gameApp)
+        let shaders = installer.locations.cache.appending(path: "d3dcompiler")
+        try shaders.makeDirectory()
+
+        let status = try installer.perform(.clearShaders)
+
+        #expect(!shaders.exists)
+        #expect(installer.locations.gameApp.exists)
+        #expect(!status.engine)
+    }
+}
+
+@Test func uninstallRefusesABottleItDoesNotOwn() throws {
+    try withHome { _, installer in
+        try claim(installer.locations.bottle)
+        let error = #expect(throws: Failure.self) { try installer.perform(.uninstall) }
+        #expect(error?.errorDescription?.hasPrefix("Cannot remove an unrecognized app") == true)
+        #expect(installer.locations.bottle.exists)
+    }
+}
