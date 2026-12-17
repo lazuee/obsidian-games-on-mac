@@ -29,5 +29,6 @@ let package = Package(
         .executableTarget(name: "OGCtl", dependencies: ["ObsidianCore"]),
         .executableTarget(name: "OGBuild", dependencies: ["ObsidianCore"]),
         .testTarget(name: "ObsidianCoreTests", dependencies: ["ObsidianCore"]),
+        .testTarget(name: "OGBuildTests", dependencies: ["OGBuild", "ObsidianCore"]),
     ]
 )
