@@ -163,7 +163,7 @@ struct AppBundles {
             guard let loader = app.loader else { continue }
             try Files.stage(app.path) { stage in
                 try app.checkOwner()
-                try Paths.checkReplacement(of: app.path)
+                try locations.checkReplacement(of: app.path)
                 try app.write(to: stage)
                 try Files.write("APPL????", to: stage.appending(path: "Contents/PkgInfo"))
                 for (link, target) in app.links(at: stage) {
@@ -180,7 +180,7 @@ struct AppBundles {
         }
         let old = locations.legacyLauncher
         if ownsLegacyLauncher(in: locations) {
-            try Paths.checkReplacement(of: old)
+            try locations.checkReplacement(of: old)
             try Files.fm.removeItem(at: old)
         }
     }

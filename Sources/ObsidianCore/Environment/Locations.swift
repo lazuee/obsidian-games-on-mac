@@ -59,6 +59,17 @@ package struct Locations: Sendable, Equatable {
     var launcher: URL { resources.appending(path: "\(BundleInfo.appName).app") }
     var legacyLauncher: URL { resources.appending(path: "\(BundleInfo.appName) Launcher.app") }
 
+    // A directory swap discards the old tree. Overrides and symlinks can
+    // put normally separate data inside a managed directory.
+    func checkReplacement(of directory: URL) throws {
+        guard directory.isDirectory else { return }
+        let launcherData = LauncherData(locations: self)
+        for data in [support, prefix, game, game.appending(path: "RosOrigin"), launcherData.mac, launcherData.windows,
+                     downloads] {
+            try Files.requireOutside(data, of: directory)
+        }
+    }
+
     func roamingProfiles() throws -> [URL] {
         guard users.isDirectory else { return [] }
         return try FileManager.default.contentsOfDirectory(atPath: users.path)

@@ -52,7 +52,7 @@ extension Installer {
     private func checkEngineDestination() throws {
         let layout = engine.layout, root = layout.root
         if Paths.prefix.isDirectory { try Files.requireOutside(root, of: Paths.prefix) }
-        try Paths.checkReplacement(of: root)
+        try Paths.locations.checkReplacement(of: root)
         guard root.exists else { return }
         // A failed first boot can leave an unpacked engine without its stamp.
         let known = layout.stamp.regularFile || (layout.libraries.isDirectory && layout.wine.executable)

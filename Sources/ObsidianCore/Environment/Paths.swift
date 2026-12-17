@@ -71,15 +71,6 @@ package enum Paths {
 
     static func roamingProfiles() throws -> [URL] { try locations.roamingProfiles() }
 
-    // A directory swap discards the old tree. Overrides and symlinks can
-    // put normally separate data inside a managed directory.
-    static func checkReplacement(of directory: URL) throws {
-        guard directory.isDirectory else { return }
-        for data in [support, prefix, game, game.appending(path: "RosOrigin"), LauncherData(locations: locations).mac, LauncherData(locations: locations).windows, downloads] {
-            try Files.requireOutside(data, of: directory)
-        }
-    }
-
     /// An environment variable, or nil when it is unset or empty.
     package static func value(_ key: String) -> String? {
         guard let value = env[key], !value.isEmpty else { return nil }

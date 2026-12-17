@@ -42,7 +42,7 @@ enum ResourceSync {
             let names = try files(in: source)
             guard !names.isEmpty else { throw Failure("Missing app resources: \(source.path)") }
             try Files.stage(target) { stage in
-                try Paths.checkReplacement(of: target)
+                try Paths.locations.checkReplacement(of: target)
                 for file in names {
                     let src = source.appending(path: file)
                     try Files.copy(src, to: stage.appending(path: file), mode: src.permissions ?? 0o644)
