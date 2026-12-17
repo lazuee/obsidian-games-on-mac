@@ -77,7 +77,8 @@ package enum Setup {
         return exe
     }
 
-    package static func problem(_ file: URL) -> String {
+    /// Why `file` is not the game's installer, or nil when it is.
+    package static func problem(_ file: URL) -> String? {
         do {
             if file.pathExtension.lowercased() == "zip" {
                 try checkSize(file)
@@ -95,7 +96,7 @@ package enum Setup {
                     throw Failure("Not the installer: it is not made by Obsidian Games.")
                 }
             }
-            return ""
+            return nil
         } catch { return error.localizedDescription }
     }
 

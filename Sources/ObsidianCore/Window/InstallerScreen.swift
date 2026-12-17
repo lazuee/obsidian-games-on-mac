@@ -84,7 +84,7 @@ extension InstallerWindow {
         let engine = status.engine, game = status.game
         var screen = InstallerScreen(kind: .installer, busy: busy)
         let name = [status.title, status.name].joined(separator: ", ")
-        let setupDetail = setupFile.map { "\($0.lastPathComponent)\(setupProblem.isEmpty ? "" : " — not accepted")" }
+        let setupDetail = setupFile.map { "\($0.lastPathComponent)\(setupProblem == nil ? "" : " — not accepted")" }
         screen.steps = [
             .init(title: "1. Wine engine",
                   detail: (name.isEmpty ? "CrossOver" : name)
@@ -98,13 +98,13 @@ extension InstallerWindow {
                   done: game, current: engine && !game),
         ]
         screen.progress = progressBox(finished: showResult)
-        screen.notices = [setupProblem, launchFailure].filter { !$0.isEmpty }.map { .init(text: $0, warning: false) }
+        screen.notices = [setupProblem ?? "", launchFailure].filter { !$0.isEmpty }.map { .init(text: $0, warning: false) }
         // One button, in order: the engine, then the game (it needs a chosen file), then Launch.
         if !engine || !game {
             let title = installing ? "Installing…" : engine && checkingSetup ? "Checking…"
                 : engine ? "Run Installer" : "Install Engine"
             let command: InstallerScreen.Command? = !engine ? .start(.engine) : setupFile.map { .start(.game($0)) }
-            let blocked = engine && (checkingSetup || setupFile == nil || !setupProblem.isEmpty)
+            let blocked = engine && (checkingSetup || setupFile == nil || setupProblem != nil)
             screen.primary = .init(title: title, enabled: !busy && !blocked, command: command)
             // Gone while it installs.
             if engine && !busy { screen.secondary = .init(title: "Choose File…", enabled: true, command: .choose) }

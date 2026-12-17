@@ -154,8 +154,8 @@ private func opened(_ status: EngineStatus, updated: Bool = false, lastLaunchFai
     let chosen = URL(filePath: "/Other/ROSOrigin-Full-Setup.exe")
     _ = window.handle(.picked(chosen))
     _ = window.handle(.setupChecked(setup, problem: "Not the installer."))
-    #expect(window.checkingSetup && window.setupProblem.isEmpty)
-    _ = window.handle(.setupChecked(chosen, problem: ""))
+    #expect(window.checkingSetup && window.setupProblem == nil)
+    _ = window.handle(.setupChecked(chosen, problem: nil))
     #expect(!window.checkingSetup && window.setupFile == chosen)
 
     (window, _) = opened(windowStatus(.ok))

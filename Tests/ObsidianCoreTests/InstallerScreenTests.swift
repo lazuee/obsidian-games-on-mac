@@ -43,7 +43,7 @@ private func window(_ status: EngineStatus, wineRunning: Bool = false, lastLaunc
     #expect(screen.notices == [.init(text: "Not the installer.", warning: false)])
     #expect(screen.primary?.enabled == false)
     _ = engine.handle(.picked(setup))
-    _ = engine.handle(.setupChecked(setup, problem: ""))
+    _ = engine.handle(.setupChecked(setup, problem: nil))
     #expect(engine.screen.primary == Button(title: "Run Installer", enabled: true, command: .start(.game(setup))))
     _ = engine.handle(.start(.game(setup)))
     screen = engine.screen

@@ -24,7 +24,7 @@ package struct InstallerWindow: Sendable {
         case handedOff
         case launchFailed(String)
         case picked(URL)
-        case setupChecked(URL, problem: String)
+        case setupChecked(URL, problem: String?)
         case found(URL?)
         case relaunch
         case relaunchFailed
@@ -55,7 +55,7 @@ package struct InstallerWindow: Sendable {
     private(set) var status: EngineStatus?
     private(set) var wineRunning = false
     private(set) var setupFile: URL?
-    private(set) var setupProblem = ""
+    private(set) var setupProblem: String?
     private(set) var checkingSetup = false
     private(set) var progress = InstallProgress()
     private(set) var launchFailure: String
@@ -132,7 +132,7 @@ package struct InstallerWindow: Sendable {
         case .picked(let file):
             setupFile = file
             launchFailure = ""
-            setupProblem = ""
+            setupProblem = nil
             checkingSetup = true
             return [.checkSetup(file)]
         case .setupChecked(let file, let problem):
