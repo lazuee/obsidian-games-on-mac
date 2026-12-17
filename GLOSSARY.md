@@ -7,7 +7,8 @@ the Obsidian Games launcher.
 
 **Locations**:
 Where one user's install lives: their home folder, the support folder (holding
-the bottle, settings and the ready marker), the logs and the cache.
+the bottle, settings and the ready marker), the logs, the cache, and the macOS
+cache folder that the game's Metal shaders share with other apps.
 _Avoid_: Paths, bottle (for the whole set)
 
 **Bottle**:
