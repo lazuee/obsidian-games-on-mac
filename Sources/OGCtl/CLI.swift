@@ -23,6 +23,11 @@ enum CLI {
         case .launch: try installer().launch(from: role == .shortcut ? .shortcut : .helper)
         case .status: print(try installer().status())
         case .verifyResources: try installer().verifyResources()
+        case .perform(.collectLogs):
+            try Installer(locations, Paths.build) { event in
+                Self.event(event)
+                if case .done(let zip) = event { _ = try? ProcessRunner.run("/usr/bin/open", ["-R", zip]) }
+            }.perform(.collectLogs)
         case .perform(let action): try installer().perform(action)
         case .copyScripts:
             var sources: [URL] = []

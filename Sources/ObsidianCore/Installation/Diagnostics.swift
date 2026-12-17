@@ -44,7 +44,6 @@ extension Installer {
                 try ProcessRunner.run("/usr/bin/ditto", ["-c", "-k", "--keepParent", folder.path, tmp.path])
             }
         }
-        _ = try? ProcessRunner.run("/usr/bin/open", ["-R", output.path])
         return output
     }
 

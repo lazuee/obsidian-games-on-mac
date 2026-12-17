@@ -97,8 +97,12 @@ final class Runner {
             }
         }
         Task {
+            var logs: URL?
             do {
-                for try await event in stream { feedback.progress.apply(event) }
+                for try await event in stream {
+                    feedback.progress.apply(event)
+                    if case .collectLogs = action, case .done(let zip) = event { logs = URL(filePath: zip) }
+                }
             } catch { feedback.progress.fail(error.localizedDescription) }
             let fresh = await worker.value
             switch action {
@@ -110,7 +114,8 @@ final class Runner {
                     feedback.progress.apply(.step(next))
                     wineRunning = false
                 }
-            case .collectLogs: break
+            case .collectLogs:
+                if let logs { NSWorkspace.shared.activateFileViewerSelecting([logs]) }
             default:
                 status = fresh
                 if !failed { feedback.clearLaunchFailure() }

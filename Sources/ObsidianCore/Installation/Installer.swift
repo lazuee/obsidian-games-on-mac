@@ -1,7 +1,10 @@
 import Foundation
 
 package enum Action: Equatable, Sendable {
-    case engine, game(URL), configure, patches, sync, uninstall, collectLogs
+    case engine, game(URL), configure, patches, sync, uninstall
+    /// Zips the logs to the Desktop. Its done event carries the zip's path,
+    /// for the caller to show.
+    case collectLogs
     case copyScripts([URL]), clearShaders
 }
 
