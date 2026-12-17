@@ -5,6 +5,12 @@ enum ResourceSync {
     // relaunching. Manual Sync should leave the same bottle as the updater.
     static let folders = ["prebuilt", "scripts"]
 
+    /// A checkout's files change under it, and the bottle's own helper runs
+    /// from the resources it would mirror into: neither has a copy to keep.
+    private static func mirrors(into locations: Locations, from build: Build) -> Bool {
+        !build.checkout && build.source.path != locations.resources.path
+    }
+
     private static func files(in directory: URL) throws -> [String] {
         guard directory.isDirectory else { return [] }
         return try Files.fm.subpathsOfDirectory(atPath: directory.path).filter {
@@ -13,8 +19,10 @@ enum ResourceSync {
         }.sorted()
     }
 
+    /// The mirrored files Sync would change, by path; a folder's name when the
+    /// app has none of it to mirror.
     static func drift(in locations: Locations, from build: Build) -> [String] {
-        guard !build.checkout, build.source.path != locations.resources.path else { return [] }
+        guard mirrors(into: locations, from: build) else { return [] }
         var changed: [String] = []
         for name in folders {
             let source = build.source.appending(path: name)
@@ -34,8 +42,9 @@ enum ResourceSync {
         return changed
     }
 
+    /// Replaces each mirrored folder with the app's, after which `drift` is empty.
     static func apply(in locations: Locations, from build: Build) throws {
-        guard !build.checkout, build.source.path != locations.resources.path else { return }
+        guard mirrors(into: locations, from: build) else { return }
         for name in folders {
             let source = build.source.appending(path: name)
             let target = locations.resources.appending(path: name)
