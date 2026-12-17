@@ -39,9 +39,7 @@ struct ContentView: View {
                    "Sync updates Wine and the launcher without downloading anything. Your game, data and settings stay in place.")
 
             if runner.wineRunning && !runner.busy {
-                Label("Obsidian Games or Wine is still running. Sync closes it first.",
-                      systemImage: "exclamationmark.triangle.fill")
-                    .font(.callout).foregroundStyle(.orange)
+                Notice(text: "Obsidian Games or Wine is still running. Sync closes it first.", tint: .orange)
             }
 
             GroupBox {
@@ -137,9 +135,9 @@ struct ContentView: View {
 
             progressBox(finished: runner.showResult)
 
-            if !runner.setupProblem.isEmpty { ErrorLabel(text: runner.setupProblem) }
+            if !runner.setupProblem.isEmpty { Notice(text: runner.setupProblem) }
 
-            if !runner.launchFailure.isEmpty { ErrorLabel(text: runner.launchFailure) }
+            if !runner.launchFailure.isEmpty { Notice(text: runner.launchFailure) }
 
             HStack {
                 // one button, in order: engine, then the game (needs a chosen file), then Launch

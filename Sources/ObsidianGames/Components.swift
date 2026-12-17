@@ -21,16 +21,22 @@ struct StepRow: View {
     }
 }
 
-struct ErrorLabel: View {
+/// An error or warning. Only the icon takes the color: red and orange callout text on a light
+/// window fall below 4.5:1 contrast.
+struct Notice: View {
     let text: String
+    var tint: Color = .red
     var body: some View {
-        // wraps over as many lines as it needs instead of being cut off
-        Label(text, systemImage: "exclamationmark.triangle.fill")
-            .font(.callout).foregroundStyle(.red)
-            .textSelection(.enabled)
-            .lineLimit(nil)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        Label {
+            // wraps over as many lines as it needs instead of being cut off
+            Text(text)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+        } icon: {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(tint)
+        }
+        .font(.callout)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -51,14 +57,10 @@ extension ContentView {
                     if let f = runner.fraction { ProgressView(value: f) }
                     else if runner.busy { ProgressView().progressViewStyle(.linear) }
                     if !runner.step.isEmpty { Text(runner.step).font(.callout).foregroundStyle(.secondary) }
-                    if !runner.warning.isEmpty && !runner.failed {
-                        Label(runner.warning, systemImage: "exclamationmark.triangle.fill")
-                            .font(.callout).foregroundStyle(.orange)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
+                    if !runner.warning.isEmpty && !runner.failed { Notice(text: runner.warning, tint: .orange) }
                     if runner.failed && !runner.problem.isEmpty {
                         // wraps inside the box instead of drawing one long line over its edges
-                        Text(runner.problem).font(.callout).foregroundStyle(.red)
+                        Text(runner.problem).font(.callout)
                             .textSelection(.enabled)
                             .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: .infinity, alignment: .leading)
