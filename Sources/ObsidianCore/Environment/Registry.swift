@@ -93,8 +93,8 @@ struct Registry {
         guard !pending.isEmpty else { return }
         defer { wine.flush() }
         for setting in pending {
-            let args = ["reg", "add", "HKCU\\\(setting.section)", "/v", setting.name, "/t", "REG_SZ", "/d", setting.value, "/f"]
-            guard try wine.run(args) else {
+            let args = ["add", "HKCU\\\(setting.section)", "/v", setting.name, "/t", "REG_SZ", "/d", setting.value, "/f"]
+            guard try wine.command(for: .registry(args)).run() else {
                 throw Failure("Could not configure \(setting.label). See \(locations.log.path).")
             }
         }

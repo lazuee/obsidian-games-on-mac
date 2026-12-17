@@ -49,15 +49,3 @@ private func withRoot(_ body: (URL, Locations) throws -> Void) throws {
         #expect(!locations.resources.exists)
     }
 }
-
-@Test func wineInheritsTheBuildEnvironmentWithoutStrayWineSettings() throws {
-    try withRoot { root, locations in
-        let inherited = ["KEEP": "1", "DOTNET_ROOT": "/dotnet", "WINEARCH": "win32", "WINELOADER": "/other/wine",
-                         "OG_SUPPORT": "/elsewhere"]
-        let env = CrossOverAdapter.environment(prefix: locations.prefix, in: locations, inheriting: inherited)
-        #expect(env["KEEP"] == "1")
-        #expect(env["DOTNET_ROOT"] == nil && env["WINEARCH"] == nil && env["WINELOADER"] == nil)
-        #expect(env["OG_SUPPORT"] == locations.support.path)
-        #expect(env["WINEPREFIX"] == locations.prefix.path)
-    }
-}

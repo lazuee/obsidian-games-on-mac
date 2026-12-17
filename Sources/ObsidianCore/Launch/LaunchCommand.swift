@@ -1,11 +1,11 @@
 import Foundation
 
-/// The adapter decides how Wine starts a program. Execution only decides
+/// Wine's plans decide how it starts a program. Execution only decides
 /// whether to wait for a child or hand it the Mac app's process identity.
 struct LaunchCommand: Sendable {
     let loader: URL
     let arguments: [String]
-    let workingDirectory: URL
+    let workingDirectory: URL?
     let environment: [String: String]
     let log: URL
 
@@ -26,7 +26,7 @@ struct LaunchCommand: Sendable {
             if stdout >= 0 { dup2(stdout, STDOUT_FILENO); close(stdout) }
             if stderr >= 0 { dup2(stderr, STDERR_FILENO); close(stderr) }
         }
-        guard chdir(workingDirectory.path) == 0, dup2(output.fileDescriptor, STDOUT_FILENO) >= 0,
+        guard workingDirectory.map({ chdir($0.path) == 0 }) ?? true, dup2(output.fileDescriptor, STDOUT_FILENO) >= 0,
               dup2(output.fileDescriptor, STDERR_FILENO) >= 0 else { throw Failure("Could not prepare the launcher.") }
         let argv = ([loader.path] + arguments).map { strdup($0) } + [nil]
         let envp = environment.map { strdup("\($0.key)=\($0.value)") } + [nil]

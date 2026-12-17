@@ -43,12 +43,11 @@ package struct Installer: Sendable {
         }
     }
 
-    var adapter: CrossOverAdapter { CrossOverAdapter(engine: engine, locations: locations, build: build) }
-    var wine: Wine { Wine(locations: locations, build: build) }
+    var wine: Wine { Wine(engine: engine, locations: locations, build: build) }
 
     package func launch() throws -> Never {
         try locked {
-            let command = try adapter.command(for: .launcher(executable: launcherPath()))
+            let command = try wine.command(for: .launcher(executable: launcherPath()))
             try LauncherData(locations: locations).link()
             try command.execute()
         }

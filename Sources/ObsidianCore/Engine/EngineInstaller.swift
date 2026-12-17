@@ -63,8 +63,7 @@ extension Installer {
 
     private func boot(_ prefix: URL, existing: Bool) throws {
         defer { wine.flush(prefix) }
-        guard try wine.run(["wineboot", existing ? "-u" : "--init"], prefix: prefix,
-                           extra: existing ? [:] : ["WINEARCH": "win64"]) else {
+        guard try wine.command(for: .boot(prefix: prefix, fresh: !existing)).run() else {
             throw Failure("Could not prepare the Wine prefix. See \(locations.log.path).")
         }
     }
