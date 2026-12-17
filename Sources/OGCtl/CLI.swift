@@ -6,7 +6,7 @@ enum CLI {
     static func main() {
         do { try run() }
         catch {
-            print("@error \(error.localizedDescription)")
+            print(HelperErrorOutput.encode(error.localizedDescription))
             exit(1)
         }
     }
