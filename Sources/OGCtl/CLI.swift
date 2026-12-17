@@ -32,13 +32,7 @@ enum CLI {
     }
 
     private static func event(_ event: InstallEvent) {
-        switch event {
-        case .phase(let text): print("@phase \(text)")
-        case .step(let text): print("@step \(text)")
-        case .warning(let text): print("@warn \(text)")
-        case .download(let bytes, let total): print("@progress Wine engine \(bytes) \(total)")
-        case .done(let text): print(text.isEmpty ? "@done" : "@done \(text)")
-        }
+        print(event.helperLine)
         fflush(nil)
     }
 }
