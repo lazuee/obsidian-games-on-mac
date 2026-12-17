@@ -50,7 +50,7 @@ enum ComponentArtifacts {
         let name = component.rawValue
         let folder = source.appending(path: name)
         guard folder.isDirectory, !folder.isLink, !folder.appending(path: "VERSION").isLink,
-              try component.matches(folder, patches: patches) else {
+              component.matches(folder, patches: patches) else {
             throw Failure("Invalid or stale component: \(name).")
         }
         // upload-artifact resets permissions. Restore them from the pinned

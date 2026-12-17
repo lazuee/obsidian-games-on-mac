@@ -7,7 +7,7 @@ enum WineBuild {
 
     static func stale(in build: Build) -> [Component] {
         components.filter {
-            (try? $0.matches(build.prebuilt.appending(path: $0.rawValue), patches: build.patches)) != true
+            !$0.matches(build.prebuilt.appending(path: $0.rawValue), patches: build.patches)
         }
     }
 

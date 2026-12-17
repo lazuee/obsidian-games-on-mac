@@ -96,7 +96,7 @@ struct ComponentBuilder {
                 try populate(stage)
                 try Files.copy(source.appending(path: "LICENSE"), to: stage.appending(path: "LICENSE"))
                 try Files.write(version + "patches, in this order:\n" + manifest + "\n", to: stage.appending(path: "VERSION"))
-                guard try component.matches(stage, patches: build.patches) else {
+                guard component.matches(stage, patches: build.patches) else {
                     throw Failure("The staged build no longer matches the patches.")
                 }
                 if component == .mtld3d { try rendererChecksums(stage) }

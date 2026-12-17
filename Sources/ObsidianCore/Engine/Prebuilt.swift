@@ -35,12 +35,41 @@ package enum Component: String, CaseIterable, Sendable {
         return lines.isEmpty ? "  (none)" : lines.joined(separator: "\n")
     }
 
-    package func matches(_ directory: URL, patches: URL) throws -> Bool {
-        let text = try String(contentsOf: directory.appending(path: "VERSION"), encoding: .utf8)
+    package func matches(_ directory: URL, patches: URL) -> Bool { staleness(directory, patches: patches) == nil }
+
+    /// Why `directory` is not this component as built from `patches` today, or nil when it is.
+    package func staleness(_ directory: URL, patches: URL) -> String? {
+        guard let text = try? String(contentsOf: directory.appending(path: "VERSION"), encoding: .utf8) else {
+            return "no VERSION"
+        }
         let parts = text.components(separatedBy: "patches, in this order:\n")
-        guard parts.count == 2, parts[0].split(separator: "\n").contains(Substring(archive.provenance)),
-              self == .mtld3d || parts[0].contains("for the \(EngineDescriptor.current.name) engine") else { return false }
-        return try parts[1].trimmingCharacters(in: .newlines) == manifest(patches: patches)
+        guard parts.count == 2 else { return "VERSION lists no patches" }
+        guard parts[0].split(separator: "\n").contains(Substring(archive.provenance)) else { return "built from other sources" }
+        guard self == .mtld3d || parts[0].contains("for the \(EngineDescriptor.current.name) engine") else {
+            return "built for another engine"
+        }
+        let current: String
+        do { current = try manifest(patches: patches) } catch { return error.localizedDescription }
+        let built = parts[1].trimmingCharacters(in: .newlines)
+        return built == current ? nil : Self.difference(built: built, current: current)
+    }
+
+    /// Manifest lines read `  patches/<name> sha256 <hash>`; a renumbered patch is one removed and one added.
+    private static func difference(built: String, current: String) -> String {
+        func entries(_ manifest: String) -> [(String, String)] {
+            manifest.split(separator: "\n").compactMap { line in
+                let fields = line.split(separator: " ")
+                return fields.count == 3 ? (String(fields[0]), String(fields[2])) : nil
+            }
+        }
+        let was = entries(built), now = entries(current)
+        let wasHash = Dictionary(was, uniquingKeysWith: { first, _ in first })
+        let nowHash = Dictionary(now, uniquingKeysWith: { first, _ in first })
+        var changes = now.compactMap { name, hash in
+            wasHash[name] == nil ? "\(name) added" : wasHash[name] != hash ? "\(name) changed" : nil
+        }
+        changes += was.filter { nowHash[$0.0] == nil }.map { "\($0.0) removed" }
+        return changes.isEmpty ? "patches applied in another order" : changes.joined(separator: ", ")
     }
 }
 
@@ -59,8 +88,8 @@ package enum Prebuilt {
         try EngineDescriptor.current.verifyPrebuilt(at: root)
         guard patches.isDirectory else { throw Failure("Missing patches at \(patches.path).") }
         for component in Component.allCases {
-            guard (try? component.matches(root.appending(path: component.rawValue), patches: patches)) == true else {
-                throw Failure("\(component.rawValue) is out of date; run swift run ogbuild component \(component.rawValue).")
+            if let reason = component.staleness(root.appending(path: component.rawValue), patches: patches) {
+                throw Failure("\(component.rawValue) is out of date (\(reason)); run swift run ogbuild component \(component.rawValue).")
             }
         }
     }
