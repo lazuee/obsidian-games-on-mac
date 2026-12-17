@@ -5,16 +5,21 @@ import ObsidianCore
 /// bundle, then checks the result before it replaces the build or the install.
 struct AppBuilder {
     static let name = BundleInfo.appName
-    static let app = Paths.build.appending(path: "\(name).app")
     private static let executables = ["ObsidianGames", "ogctl"]
 
+    let output: URL
     private var tools = Tools()
 
     // actool ships only with Xcode, not with the Command Line Tools.
-    init() { tools.selectXcode() }
+    init(output: URL) {
+        self.output = output
+        tools.selectXcode()
+    }
+
+    static func app(in output: URL) -> URL { output.appending(path: "\(name).app") }
 
     func build(install: Bool) throws {
-        let app = Self.app
+        let app = Self.app(in: output)
         try Files.locked(URL(filePath: app.path + ".lock"), "Another app build is running.") {
             try Prebuilt.locked { try Prebuilt.verify() }
             let bin = try compile()
@@ -32,12 +37,12 @@ struct AppBuilder {
     /// debug build that `swift run ogbuild` itself is running from.
     private func compile() throws -> URL {
         print("==> building the app with SwiftPM")
-        try Paths.build.makeDirectory()
+        try output.makeDirectory()
         let options = ["build", "--configuration", "release", "--arch", "arm64",
-                       "--package-path", Paths.source.path, "--scratch-path", Paths.build.appending(path: "swiftpm").path]
+                       "--package-path", Paths.source.path, "--scratch-path", output.appending(path: "swiftpm").path]
         for product in Self.executables {
             try tools.run("/usr/bin/xcrun", ["swift"] + options + ["--product", product],
-                          log: Paths.build.appending(path: "swift-build.log"))
+                          log: output.appending(path: "swift-build.log"))
         }
         return URL(filePath: try tools.output("/usr/bin/xcrun", ["swift"] + options + ["--show-bin-path"]))
     }
@@ -79,8 +84,8 @@ struct AppBuilder {
         try tools.run("/usr/bin/xcrun", [
             "actool", source.path, "--compile", folder.path, "--platform", "macosx",
             "--minimum-deployment-target", BundleInfo.minimumSystem, "--app-icon", name,
-            "--output-partial-info-plist", Paths.build.appending(path: "\(name)-icon.plist").path,
-        ], log: Paths.build.appending(path: "actool.log"))
+            "--output-partial-info-plist", output.appending(path: "\(name)-icon.plist").path,
+        ], log: output.appending(path: "actool.log"))
         for file in ["Assets.car", "\(name).icns"] where !folder.appending(path: file).regularFile {
             throw Failure("actool did not produce \(file) for \(name).")
         }

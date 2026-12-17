@@ -4,7 +4,7 @@ import ObsidianCore
 /// GitHub Actions owns scheduling, credentials and publishing. Build decisions
 /// and artifacts come from the same inputs and tools as a local build.
 enum Workflow {
-    static func run(_ arguments: [String]) throws {
+    static func run(_ arguments: [String], in locations: Locations) throws {
         guard let command = arguments.first, let path = Paths.env["GITHUB_OUTPUT"], !path.isEmpty else {
             throw Failure("Expected a workflow command and GITHUB_OUTPUT.")
         }
@@ -16,7 +16,8 @@ enum Workflow {
             let release = !(Paths.env["VERSION"] ?? "").isEmpty
             let revision = release ? nil : try required("GITHUB_SHA")
             let dir = try temporaryPath("archive")
-            let zip = try ReleaseArchive.create(in: dir, expectedVersion: Paths.version, revision: revision)
+            let zip = try ReleaseArchive.create(from: AppBuilder.app(in: locations.build), in: dir,
+                                                expectedVersion: Paths.version, revision: revision)
             // Release jobs also need the checksum file. A snapshot artifact
             // still contains only the ZIP.
             values = ["name": zip.lastPathComponent, "upload": release ? dir.path : zip.path]
@@ -35,7 +36,7 @@ enum Workflow {
             try ComponentBuilder.checkSDK(for: component(arguments))
             var cache = ["key": Archive.cacheKey]
             for (key, hash) in zip(["wine", "mingw", "engine"], Archive.wineInputs) {
-                cache[key] = Paths.downloads.appending(path: hash).path
+                cache[key] = locations.downloads.appending(path: hash).path
             }
             values = cache
         case "stage":

@@ -24,20 +24,21 @@ enum BuildCLI {
 
     private static func run(_ arguments: [String]) async throws {
         let args = Array(arguments.dropFirst())
+        let locations = Locations(environment: Paths.env, home: Paths.userHome, userCache: nil)
         switch arguments.first {
         case "app":
             guard args.isEmpty || args == ["--install"] else { throw Failure(usage) }
-            try AppBuilder().build(install: !args.isEmpty)
+            try AppBuilder(output: locations.build).build(install: !args.isEmpty)
         case "archive":
             guard args.count == 1 else { throw Failure(usage) }
-            let zip = try ReleaseArchive.create(in: URL(filePath: args[0]))
+            let zip = try ReleaseArchive.create(from: AppBuilder.app(in: locations.build), in: URL(filePath: args[0]))
             print(zip.path)
         case "ci":
-            try Workflow.run(args)
+            try Workflow.run(args, in: locations)
         case "component":
             guard let name = args.first, let component = Component(rawValue: name),
                   args.count == 1 || args == [name, "--perf"] else { throw Failure(usage) }
-            try await ComponentBuilder.build(component, perf: args.count == 2)
+            try await ComponentBuilder.build(component, perf: args.count == 2, in: locations)
         case "stale":
             for component in WineBuild.stale { print(component.rawValue) }
         case "verify":
@@ -50,7 +51,7 @@ enum BuildCLI {
             let target = URL(filePath: path)
             guard !target.exists, !target.isLink else { throw Failure("Choose a new directory for extraction.") }
             let archive = mingw ? Archive.mingw : Archive.engine
-            let file = try await archive.fetch(offline: options.count == 2)
+            let file = try await archive.fetch(into: locations.downloads, offline: options.count == 2)
             if mingw {
                 try Files.publishNewDirectory(target) { try Archive.expand(file, into: $0) }
                 return
@@ -65,10 +66,10 @@ enum BuildCLI {
             guard (2...3).contains(args.count), let url = URL(string: args[0]) else { throw Failure(usage) }
             let archive = Archive(url: url, hash: args[1])
             let seed = args.count == 3 ? URL(filePath: args[2]) : nil
-            print(try await archive.fetch(seed: seed, offline: seed != nil).path)
+            print(try await archive.fetch(into: locations.downloads, seed: seed, offline: seed != nil).path)
         case "info":
             switch args.first {
-            case "app": print(AppBuilder.app.path)
+            case "app": print(AppBuilder.app(in: locations.build).path)
             case "version": print(Paths.version)
             case "sdk": print(ComponentBuilder.sdk)
             case "plist": FileHandle.standardOutput.write(try AppBuilder.plist())

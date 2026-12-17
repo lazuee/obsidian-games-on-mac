@@ -41,7 +41,7 @@ package struct Locations: Sendable, Equatable {
     var ready: URL { support.appending(path: "ready") }
     var log: URL { logs.appending(path: "install.log") }
     var wineLog: URL { logs.appending(path: "wine.log") }
-    var build: URL { cache.appending(path: "build") }
+    package var build: URL { cache.appending(path: "build") }
 
     private static func prefix(in support: URL) -> URL {
         support.appending(path: "bottle.app/Contents/Resources/prefix")

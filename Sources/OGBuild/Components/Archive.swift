@@ -17,9 +17,10 @@ struct Archive: Sendable {
         return "og-downloads-" + SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 
-    var cached: URL { Paths.downloads.appending(path: hash).appending(path: url.lastPathComponent) }
+    func cached(in downloads: URL) -> URL { downloads.appending(path: hash).appending(path: url.lastPathComponent) }
 
-    func fetch(seed: URL? = nil, offline: Bool = false) async throws -> URL {
+    func fetch(into downloads: URL, seed: URL? = nil, offline: Bool = false) async throws -> URL {
+        let cached = cached(in: downloads)
         guard hash.wholeMatch(of: /[a-f0-9]{64}/) != nil, url.scheme == "https",
               !["", ".", "..", "/"].contains(url.lastPathComponent),
               !url.lastPathComponent.contains("/") else { throw Failure("Invalid archive URL or SHA-256.") }
@@ -51,7 +52,7 @@ struct Archive: Sendable {
         try Tools().run("/usr/bin/tar", ["-xf", file.path, "-C", directory.path, "--strip-components", "1"] + members)
     }
 
-    func unpack(into dest: URL, requiring files: [String], members: [String] = [],
+    func unpack(into dest: URL, from downloads: URL, requiring files: [String], members: [String] = [],
                 seed: URL? = nil, validate: (URL) -> Bool = { _ in true }) async throws {
         let stamp = ".archive-sha256"
         func complete(_ root: URL) -> Bool {
@@ -59,7 +60,7 @@ struct Archive: Sendable {
         }
         let existing = try? String(contentsOf: dest.appending(path: stamp), encoding: .utf8)
         if existing == hash + "\n", complete(dest) { return }
-        let archive = try await fetch(seed: seed)
+        let archive = try await fetch(into: downloads, seed: seed)
         print("Unpacking \(dest.lastPathComponent)")
         try Files.stage(dest) { stage in
             try Self.expand(archive, into: stage, members: members)

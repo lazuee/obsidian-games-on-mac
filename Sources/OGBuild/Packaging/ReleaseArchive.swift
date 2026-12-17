@@ -8,8 +8,7 @@ enum ReleaseArchive {
 
     // The appcast and the old patch 028 updater (v1.0.0, v1.0.1) request
     // this exact ZIP name from the version tag. Only snapshots get a revision suffix.
-    static func create(in output: URL, expectedVersion: String? = nil, revision: String? = nil) throws -> URL {
-        let app = AppBuilder.app
+    static func create(from app: URL, in output: URL, expectedVersion: String? = nil, revision: String? = nil) throws -> URL {
         return try Files.locked(URL(filePath: app.path + ".lock"), "Another app build is running.") {
             guard !app.isLink, let info = AppBuilder.info(of: app),
                   let version = info["CFBundleShortVersionString"] as? String,
