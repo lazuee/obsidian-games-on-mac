@@ -15,7 +15,7 @@ package struct Installer: Sendable {
                  send: @escaping @Sendable (InstallEvent) -> Void = { _ in }) throws {
         self.locations = locations
         self.build = build
-        engine = Engine(root: locations.engine.root, prebuilt: build.prebuilt)
+        engine = Engine(build.engine, root: locations.engine.root, prebuilt: build.prebuilt)
         report = Reporter(send: send, file: locations.log)
     }
 

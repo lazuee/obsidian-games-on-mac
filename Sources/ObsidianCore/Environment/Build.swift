@@ -13,6 +13,8 @@ package struct Build: Sendable {
     let patches: URL
     /// The helper copied into the bottle and the game's Wine apps.
     let tool: URL
+    /// The engine this build installs and patches.
+    let engine: EngineDescriptor
     let version: String
     let buildNumber: String
     /// The app the launcher's updater replaces.

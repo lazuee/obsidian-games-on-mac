@@ -59,7 +59,7 @@ enum BuildCLI {
             try Prebuilt.locked(Paths.prebuilt) {
                 try Prebuilt.verify(Paths.prebuilt, patches: Paths.patches)
                 try Files.publishNewDirectory(target) { stage in
-                    try Engine(root: stage, prebuilt: Paths.prebuilt).unpack(file)
+                    try Engine(.current, root: stage, prebuilt: Paths.prebuilt).unpack(file)
                 }
             }
         case "cache":

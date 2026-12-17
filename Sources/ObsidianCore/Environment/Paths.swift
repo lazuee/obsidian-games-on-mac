@@ -44,7 +44,7 @@ package enum Paths {
         ?? value("BUILD_NUMBER") ?? version
 
     package static let build = Build(checkout: checkout, source: source, prebuilt: prebuilt, patches: patches,
-                                     tool: tool, version: version, buildNumber: buildNumber,
+                                     tool: tool, engine: .current, version: version, buildNumber: buildNumber,
                                      installedApp: installedApp, environment: env)
 
     /// An environment variable, or nil when it is unset or empty.
