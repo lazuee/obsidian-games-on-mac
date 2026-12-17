@@ -1,9 +1,31 @@
 import Foundation
 
+/// Fetches and verifies the engine archive, resuming a partial download and
+/// falling back to the alternate URL. Returns only an archive whose checksum
+/// matches; anything else throws with what the user can do.
 struct Downloader {
+    /// Sends one request and writes its bytes into the partial file: from its
+    /// current size for a range response, from the start for a full one.
+    /// Throws when the transfer stops short.
+    typealias Transport = (_ request: URLRequest, _ partial: URL) throws -> Void
+
     let engine: EngineDescriptor
     let folder: URL
     let report: Reporter
+    private let transport: Transport
+    /// Waits between two attempts on the same URL.
+    private let pause: (TimeInterval) -> Void
+
+    init(engine: EngineDescriptor, folder: URL, report: Reporter, transport: Transport? = nil,
+         pause: @escaping (TimeInterval) -> Void = { Thread.sleep(forTimeInterval: $0) }) {
+        self.engine = engine
+        self.folder = folder
+        self.report = report
+        self.transport = transport ?? { request, partial in
+            try Transfer(partial, total: engine.bytes, engine: engine, report: report).receive(request)
+        }
+        self.pause = pause
+    }
 
     func fetch() throws -> URL {
         let archive = folder.appending(path: engine.url.lastPathComponent)
@@ -27,7 +49,7 @@ struct Downloader {
                         if partial.size > 0 { request.setValue("bytes=\(partial.size)-", forHTTPHeaderField: "Range") }
                         report.log("\(url) attempt \(attempt), offset \(partial.size)")
                         do {
-                            try Transfer(partial, total: engine.bytes, engine: engine, report: report).receive(request)
+                            try transport(request, partial)
                         } catch {
                             reason = error.localizedDescription
                             report.log("Download failed: \(reason) (\(partial.size) bytes)")
@@ -53,7 +75,7 @@ struct Downloader {
                         try Files.removeFile(partial)
                         break
                     }
-                    if attempt < tries { Thread.sleep(forTimeInterval: 2) }
+                    if attempt < tries { pause(2) }
                 }
             }
             throw Failure("Wine download failed. \(reason) Retry to resume, or download \(engine.url) into \(folder.path).")
