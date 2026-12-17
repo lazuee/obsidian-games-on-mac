@@ -1,6 +1,6 @@
 import Foundation
 
-package enum Action: Sendable {
+package enum Action: Equatable, Sendable {
     case engine, game(URL), configure, patches, sync, uninstall, collectLogs
     case copyScripts([URL]), clearShaders
 }

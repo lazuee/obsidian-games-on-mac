@@ -21,30 +21,13 @@ enum CLI {
         case .ignore: return
         case .render(let fps, let hdr): exit(try Settings.render(fps: fps, hdr: hdr, in: locations).rawValue)
         case .launch: try installer().launch()
-        case .command(let command, let args): try execute(command, args, with: installer())
-        }
-    }
-
-    private static func execute(_ command: String, _ args: [String], with installer: Installer) throws {
-        func argument() throws -> String {
-            guard let value = args.first, !value.isEmpty else { throw Failure("Missing argument for \(command).") }
-            return value
-        }
-        switch command {
-        case "verify-resources": try installer.verifyResources()
-        case "status": print(installer.status())
-        case "engine": try installer.perform(.engine)
-        case "game": try installer.perform(.game(URL(filePath: argument()).standardizedFileURL))
-        case "patches": try installer.perform(.patches)
-        case "configure": try installer.perform(.configure)
-        case "collect-logs": try installer.perform(.collectLogs)
-        case "uninstall": try installer.perform(.uninstall)
-        case "clear-shaders": try installer.perform(.clearShaders)
-        case "copy-scripts":
+        case .status: print(try installer().status())
+        case .verifyResources: try installer().verifyResources()
+        case .perform(let action): try installer().perform(action)
+        case .copyScripts:
             var sources: [URL] = []
             while let line = readLine() { sources.append(URL(filePath: line)) }
-            try installer.perform(.copyScripts(sources))
-        default: throw Failure("Unknown command: \(command)")
+            try installer().perform(.copyScripts(sources))
         }
     }
 

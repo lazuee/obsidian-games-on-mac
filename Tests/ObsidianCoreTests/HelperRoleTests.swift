@@ -7,12 +7,15 @@ private func invocation(_ name: String, _ arguments: [String]) throws -> HelperI
     return try HelperRole(executable: executable).invocation(arguments: arguments)
 }
 
+private let game = HelperInvocation.perform(.game(URL(filePath: "a b.exe").standardizedFileURL))
+
 @Test func ordinaryAndRenamedHelpersDefaultToStatus() throws {
     for name in ["ogctl", "renamed", "run-old"] {
-        #expect(try invocation(name, []) == .command("status", arguments: []))
+        #expect(try invocation(name, []) == .status)
         #expect(try invocation(name, ["launch"]) == .launch)
-        #expect(try invocation(name, ["game", "a b.exe", ""]) == .command("game", arguments: ["a b.exe", ""]))
-        #expect(try invocation(name, ["--cli", "status"]) == .command("--cli", arguments: ["status"]))
+        #expect(try invocation(name, ["game", "a b.exe", ""]) == game)
+        let error = #expect(throws: Failure.self) { try invocation(name, ["--cli", "status"]) }
+        #expect(error?.errorDescription == "Unknown command: --cli")
     }
 }
 
@@ -30,10 +33,10 @@ private func invocation(_ name: String, _ arguments: [String]) throws -> HelperI
 }
 
 @Test func theBottleForwarderTakesPriorityOverTwoWriterArguments() throws {
-    #expect(try invocation("bottle", ["--cli"]) == .command("status", arguments: []))
-    #expect(try invocation("bottle", ["--cli", "status"]) == .command("status", arguments: []))
+    #expect(try invocation("bottle", ["--cli"]) == .status)
+    #expect(try invocation("bottle", ["--cli", "status"]) == .status)
     #expect(try invocation("bottle", ["--cli", "launch"]) == .launch)
-    #expect(try invocation("bottle", ["--cli", "game", "a b.exe"]) == .command("game", arguments: ["a b.exe"]))
+    #expect(try invocation("bottle", ["--cli", "game", "a b.exe"]) == game)
 }
 
 @Test func explicitRendererCommandsRequireExactlyTwoArguments() throws {

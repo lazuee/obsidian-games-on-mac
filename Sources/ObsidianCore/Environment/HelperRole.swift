@@ -1,7 +1,11 @@
 import Foundation
 
 package enum HelperInvocation: Equatable, Sendable {
-    case command(String, arguments: [String])
+    case perform(Action)
+    case status
+    case verifyResources
+    /// The scripts to copy arrive on stdin, one path per line.
+    case copyScripts
     case launch
     case render(fps: String, hdr: String)
     case ignore
@@ -34,12 +38,26 @@ package enum HelperRole: String, Sendable {
         }
 
         let command = args.isEmpty ? "status" : args.removeFirst()
+        func argument() throws -> String {
+            guard let value = args.first, !value.isEmpty else { throw Failure("Missing argument for \(command).") }
+            return value
+        }
         switch command {
         case "launch": return .launch
         case "mtld3d":
             guard let render = Self.renderer(args) else { throw Failure("Expected MAX_FPS and GAME_HDR.") }
             return render
-        default: return .command(command, arguments: args)
+        case "status": return .status
+        case "verify-resources": return .verifyResources
+        case "copy-scripts": return .copyScripts
+        case "engine": return .perform(.engine)
+        case "game": return .perform(.game(URL(filePath: try argument()).standardizedFileURL))
+        case "patches": return .perform(.patches)
+        case "configure": return .perform(.configure)
+        case "collect-logs": return .perform(.collectLogs)
+        case "uninstall": return .perform(.uninstall)
+        case "clear-shaders": return .perform(.clearShaders)
+        default: throw Failure("Unknown command: \(command)")
         }
     }
 
