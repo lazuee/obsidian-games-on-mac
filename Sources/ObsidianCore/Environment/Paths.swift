@@ -2,10 +2,10 @@ import Foundation
 
 package enum Paths {
     package static let env = ProcessInfo.processInfo.environment
-    package static let userHome = path("HOME", FileManager.default.homeDirectoryForCurrentUser)
+    private static let userHome = path("HOME", FileManager.default.homeDirectoryForCurrentUser)
 
     /// The folder `getconf DARWIN_USER_CACHE_DIR` prints. macOS may empty it at any time.
-    package static var userCache: URL? {
+    private static var userCache: URL? {
         var buffer = [CChar](repeating: 0, count: Int(PATH_MAX))
         guard confstr(_CS_DARWIN_USER_CACHE_DIR, &buffer, buffer.count) > 0 else { return nil }
         return URL(filePath: String(decoding: buffer.prefix { $0 != 0 }.map(UInt8.init), as: UTF8.self))
@@ -14,7 +14,7 @@ package enum Paths {
     /// This user's Locations, as this process sees them.
     package static let locations = Locations(environment: env, home: userHome, userCache: userCache)
 
-    package static let installedApp = path("OG_APP_INSTALL", URL(filePath: "/Applications/\(BundleInfo.appName).app"))
+    private static let installedApp = path("OG_APP_INSTALL", URL(filePath: "/Applications/\(BundleInfo.appName).app"))
 
     private static var checkoutRoot: URL? {
         #if OG_DISTRIBUTION
@@ -30,14 +30,14 @@ package enum Paths {
         checkoutRoot: checkoutRoot,
         bottleResources: locations.resources)
     package static let ogctl = layout.ogctl
-    package static let source = layout.source
-    package static let prebuilt = layout.checkout ? path("OG_PREBUILT", source.appending(path: "prebuilt"))
+    private static let source = layout.source
+    private static let prebuilt = layout.checkout ? path("OG_PREBUILT", source.appending(path: "prebuilt"))
                                                   : source.appending(path: "prebuilt")
-    package static let patches = path("OG_PATCHES", source.appending(path: "patches"))
+    private static let patches = path("OG_PATCHES", source.appending(path: "patches"))
 
-    package static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+    private static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
         ?? value("VERSION") ?? "0.0.1"
-    package static let buildNumber = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
+    private static let buildNumber = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
         ?? value("BUILD_NUMBER") ?? version
 
     package static let build = Build(checkout: layout.checkout, source: source, prebuilt: prebuilt, patches: patches,

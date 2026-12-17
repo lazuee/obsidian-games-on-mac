@@ -24,25 +24,25 @@ enum BuildCLI {
 
     private static func run(_ arguments: [String]) async throws {
         let args = Array(arguments.dropFirst())
-        let locations = Paths.locations
+        let locations = Paths.locations, build = Paths.build
         switch arguments.first {
         case "app":
             guard args.isEmpty || args == ["--install"] else { throw Failure(usage) }
-            try AppBuilder(output: locations.build).build(install: !args.isEmpty)
+            try AppBuilder(output: locations.build, from: build).build(install: !args.isEmpty)
         case "archive":
             guard args.count == 1 else { throw Failure(usage) }
             let zip = try ReleaseArchive.create(from: AppBuilder.app(in: locations.build), in: URL(filePath: args[0]))
             print(zip.path)
         case "ci":
-            try Workflow.run(args, in: locations)
+            try Workflow.run(args, in: locations, from: build)
         case "component":
             guard let name = args.first, let component = Component(rawValue: name),
                   args.count == 1 || args == [name, "--perf"] else { throw Failure(usage) }
-            try await ComponentBuilder.build(component, perf: args.count == 2, in: locations)
+            try await ComponentBuilder.build(component, perf: args.count == 2, in: locations, from: build)
         case "stale":
-            for component in WineBuild.stale { print(component.rawValue) }
+            for component in WineBuild.stale(in: build) { print(component.rawValue) }
         case "verify":
-            try Prebuilt.verify(Paths.prebuilt, patches: Paths.patches)
+            try Prebuilt.verify(build.prebuilt, patches: build.patches)
         case "extract":
             let mingw = args.first == "--mingw"
             let options = args.dropFirst(mingw ? 1 : 0)
@@ -56,10 +56,10 @@ enum BuildCLI {
                 try Files.publishNewDirectory(target) { try Archive.expand(file, into: $0) }
                 return
             }
-            try Prebuilt.locked(Paths.prebuilt) {
-                try Prebuilt.verify(Paths.prebuilt, patches: Paths.patches)
+            try Prebuilt.locked(build.prebuilt) {
+                try Prebuilt.verify(build.prebuilt, patches: build.patches)
                 try Files.publishNewDirectory(target) { stage in
-                    try Engine(.current, root: stage, prebuilt: Paths.prebuilt).unpack(file)
+                    try Engine(.current, root: stage, prebuilt: build.prebuilt).unpack(file)
                 }
             }
         case "cache":
@@ -70,9 +70,9 @@ enum BuildCLI {
         case "info":
             switch args.first {
             case "app": print(AppBuilder.app(in: locations.build).path)
-            case "version": print(Paths.version)
+            case "version": print(build.version)
             case "sdk": print(ComponentBuilder.sdk)
-            case "plist": FileHandle.standardOutput.write(try AppBuilder.plist())
+            case "plist": FileHandle.standardOutput.write(try AppBuilder.plist(for: build))
             case "wine-url": print(SourceArchive.wine.url)
             case "mingw-url": print(Archive.mingw.url)
             case "archives": print(Archive.wineInputs.joined(separator: " "))

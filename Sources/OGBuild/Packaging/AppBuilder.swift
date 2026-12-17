@@ -8,11 +8,13 @@ struct AppBuilder {
     private static let executables = ["ObsidianGames", HelperRole.cli.rawValue]
 
     let output: URL
+    let build: Build
     private var tools = Tools()
 
     // actool ships only with Xcode, not with the Command Line Tools.
-    init(output: URL) {
+    init(output: URL, from build: Build) {
         self.output = output
+        self.build = build
         tools.selectXcode()
     }
 
@@ -21,11 +23,11 @@ struct AppBuilder {
     func build(install: Bool) throws {
         let app = Self.app(in: output)
         try Files.locked(URL(filePath: app.path + ".lock"), "Another app build is running.") {
-            try Prebuilt.locked(Paths.prebuilt) { try Prebuilt.verify(Paths.prebuilt, patches: Paths.patches) }
+            try Prebuilt.locked(build.prebuilt) { try Prebuilt.verify(build.prebuilt, patches: build.patches) }
             let bin = try compile()
             try replace(app) { try assemble($0, from: bin) }
             if install {
-                let target = Paths.installedApp
+                let target = build.installedApp
                 guard target.standardizedFileURL != app.standardizedFileURL else { throw Failure("Duplicate build and install paths.") }
                 try replace(target, cloning: app) { _ in }
                 print("==> installed to \(target.path)")
@@ -39,7 +41,7 @@ struct AppBuilder {
         print("==> building the app with SwiftPM")
         try output.makeDirectory()
         let options = ["build", "--configuration", "release", "--arch", "arm64",
-                       "--package-path", Paths.source.path, "--scratch-path", output.appending(path: "swiftpm").path]
+                       "--package-path", build.source.path, "--scratch-path", output.appending(path: "swiftpm").path]
         for product in Self.executables {
             try tools.run("/usr/bin/xcrun", ["swift"] + options + ["--product", product],
                           log: output.appending(path: "swift-build.log"))
@@ -60,18 +62,18 @@ struct AppBuilder {
         try frameworks.makeDirectory()
         try tools.run("/usr/bin/ditto", [bin.appending(path: "Sparkle.framework").path,
                                          frameworks.appending(path: "Sparkle.framework").path])
-        try Self.plist().write(to: contents.appending(path: "Info.plist"))
+        try Self.plist(for: build).write(to: contents.appending(path: "Info.plist"))
         try Files.write("APPL????", to: contents.appending(path: "PkgInfo"))
         // The app's own icon sits in Resources; the generated game and
         // AlphaGuard apps take theirs from a folder named for the icon.
         try compileIcon("obsidian-games", into: resources)
         for icon in ["ros", "agc"] { try compileIcon(icon, into: resources.appending(path: icon)) }
-        try Prebuilt.locked(Paths.prebuilt) {
-            try Prebuilt.verify(Paths.prebuilt, patches: Paths.patches)
+        try Prebuilt.locked(build.prebuilt) {
+            try Prebuilt.verify(build.prebuilt, patches: build.patches)
             try copyPrebuilt(into: resources.appending(path: "prebuilt"))
         }
         // The winemac updater in v1.0.0 and v1.0.1 (the old patch 028) runs this path with /bin/bash.
-        try Files.copy(Paths.source.appending(path: "scripts/bundle-command.sh"),
+        try Files.copy(build.source.appending(path: "scripts/bundle-command.sh"),
                        to: resources.appending(path: "scripts/build.sh"), mode: 0o755)
         // Extended attributes such as Finder info make codesign refuse the bundle.
         try tools.run("/usr/bin/xattr", ["-cr", app.path])
@@ -80,7 +82,7 @@ struct AppBuilder {
 
     private func compileIcon(_ name: String, into folder: URL) throws {
         try folder.makeDirectory()
-        let source = Paths.source.appending(path: "Sources/ObsidianGames/Resources/\(name).icon")
+        let source = build.source.appending(path: "Sources/ObsidianGames/Resources/\(name).icon")
         try tools.run("/usr/bin/xcrun", [
             "actool", source.path, "--compile", folder.path, "--platform", "macosx",
             "--minimum-deployment-target", BundleInfo.minimumSystem, "--app-icon", name,
@@ -94,7 +96,7 @@ struct AppBuilder {
     /// Only published components: a staged or backed-up copy, or a folder
     /// without VERSION, is not part of the engine.
     private func copyPrebuilt(into target: URL) throws {
-        let root = Paths.prebuilt
+        let root = build.prebuilt
         for name in try Files.fm.contentsOfDirectory(atPath: root.path).sorted() {
             let folder = root.appending(path: name)
             guard !name.contains(".stage."), !name.hasSuffix(".og-previous"), folder.isDirectory,
@@ -116,16 +118,16 @@ struct AppBuilder {
 
     /// The app's Info.plist. BundleInfo also feeds the bundles the app
     /// generates, so they cannot disagree.
-    static func plist() throws -> Data {
-        try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+    static func plist(for build: Build) throws -> Data {
+        try PropertyListSerialization.data(fromPropertyList: info(build), format: .xml, options: 0)
     }
 
-    private static var info: [String: Any] {
+    private static func info(_ build: Build) -> [String: Any] {
         [
             "CFBundleExecutable": "ObsidianGames", "CFBundleIdentifier": BundleInfo.installerID,
             "CFBundleName": name, "CFBundleDisplayName": name, "CFBundlePackageType": "APPL",
             "CFBundleInfoDictionaryVersion": "6.0", "CFBundleDevelopmentRegion": "en",
-            "CFBundleShortVersionString": Paths.version, "CFBundleVersion": Paths.buildNumber,
+            "CFBundleShortVersionString": build.version, "CFBundleVersion": build.buildNumber,
             "CFBundleSupportedPlatforms": ["MacOSX"],
             "CFBundleIconFile": "obsidian-games", "CFBundleIconName": "obsidian-games",
             "LSArchitecturePriority": ["arm64"], "LSMinimumSystemVersion": BundleInfo.minimumSystem,

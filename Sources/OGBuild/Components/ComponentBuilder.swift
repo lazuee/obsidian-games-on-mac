@@ -7,12 +7,13 @@ struct ComponentBuilder {
     let work: URL
     let manifest: String
     let downloads: URL
+    let build: Build
     var tools = Tools()
     var name: String { component.rawValue }
     var source: URL { work.appending(path: "src-pristine") }
     var mingw: URL { work.appending(path: "mingw/bin") }
     var engine: EngineLayout { EngineLayout(root: work.appending(path: "engine")) }
-    var destination: URL { Paths.prebuilt.appending(path: name) }
+    var destination: URL { build.prebuilt.appending(path: name) }
 
     static func checkSDK(for component: Component) throws {
         if [.ntdll, .win32u].contains(component), !URL(filePath: sdk).isDirectory {
@@ -20,9 +21,9 @@ struct ComponentBuilder {
         }
     }
 
-    static func build(_ component: Component, perf: Bool, in locations: Locations) async throws {
+    static func build(_ component: Component, perf: Bool, in locations: Locations, from build: Build) async throws {
         guard !perf || component == .mtld3d else { throw Failure("--perf is only for mtld3d.") }
-        let manifest = try component.manifest(patches: Paths.patches)
+        let manifest = try component.manifest(patches: build.patches)
         try checkSDK(for: component)
         let standard = locations.build.appending(path: "engine")
         let fallback = Files.fm.temporaryDirectory.appending(path: "obsidian-games-build")
@@ -36,7 +37,7 @@ struct ComponentBuilder {
         try work.makeDirectory()
         let resolved = work.resolvingSymlinksInPath()
         guard !resolved.path.contains(where: \.isWhitespace) else { throw Failure("Whitespace in \(resolved.path).") }
-        var builder = Self(component: component, work: resolved, manifest: manifest, downloads: locations.downloads)
+        var builder = Self(component: component, work: resolved, manifest: manifest, downloads: locations.downloads, build: build)
         if component == .mtld3d { _ = try builder.checkLicense() }
         try await builder.inputs()
         if component == .mtld3d { try builder.buildRenderer(perf: perf) }
@@ -78,7 +79,7 @@ struct ComponentBuilder {
             guard patched else { return }
             let copy = stage.parent.appending(path: "input.patch")
             var applied: [String] = []
-            for patch in try component.patches(in: Paths.patches) {
+            for patch in try component.patches(in: build.patches) {
                 print("[\(name)] applying \(patch.lastPathComponent)")
                 try Files.copy(patch, to: copy)
                 applied.append("  patches/\(patch.lastPathComponent) sha256 \(try Files.sha256(copy))")
@@ -90,19 +91,19 @@ struct ComponentBuilder {
     }
 
     func publish(version: String, populate: (URL) throws -> Void) throws {
-        try Prebuilt.locked(Paths.prebuilt) {
+        try Prebuilt.locked(build.prebuilt) {
             try Files.stage(destination) { stage in
                 try populate(stage)
                 try Files.copy(source.appending(path: "LICENSE"), to: stage.appending(path: "LICENSE"))
                 try Files.write(version + "patches, in this order:\n" + manifest + "\n", to: stage.appending(path: "VERSION"))
-                guard try component.matches(stage, patches: Paths.patches) else {
+                guard try component.matches(stage, patches: build.patches) else {
                     throw Failure("The staged build no longer matches the patches.")
                 }
                 if component == .mtld3d { try rendererChecksums(stage) }
             }
             print("[\(name)] published \(destination.path)")
             for file in component.outputs {
-                let hash = try Files.sha256(Paths.prebuilt.appending(path: file.source))
+                let hash = try Files.sha256(build.prebuilt.appending(path: file.source))
                 print("[\(name)] \(file.source) sha256 \(hash)")
             }
         }

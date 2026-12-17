@@ -5,16 +5,16 @@ enum WineBuild {
     // The renderer has a separate toolchain and requires license consent.
     static let components = Component.allCases.filter { $0 != .mtld3d }
 
-    static var stale: [Component] {
+    static func stale(in build: Build) -> [Component] {
         components.filter {
-            (try? $0.matches(Paths.prebuilt.appending(path: $0.rawValue), patches: Paths.patches)) != true
+            (try? $0.matches(build.prebuilt.appending(path: $0.rawValue), patches: build.patches)) != true
         }
     }
 
-    static func selection() throws -> Set<Component> {
+    static func selection(in build: Build) throws -> Set<Component> {
         let requested = (Paths.env["INPUT"] ?? "").split(whereSeparator: \.isWhitespace)
         if requested.contains("all") { return Set(components) }
-        var picked = Set(stale)
+        var picked = Set(stale(in: build))
         for name in requested {
             guard let component = Component(rawValue: String(name)), components.contains(component) else {
                 throw Failure("Not a Wine component: \(name).")
@@ -29,7 +29,7 @@ enum WineBuild {
             throw Failure("Invalid Git revision for component selection.")
         }
         // Both Git invocations must see the same worktree and object store.
-        let repo = Paths.source
+        let repo = build.source
         let tools = Tools()
         guard try ProcessRunner.run("/usr/bin/git", ["cat-file", "-e", "\(base)^{commit}"],
                                     environment: tools.environment, requireSuccess: false, directory: repo) == 0 else { return picked }

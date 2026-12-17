@@ -6,21 +6,21 @@ import ObsidianCore
 /// this release.
 enum Appcast {
     static let name = "appcast.xml"
-    private static let signer = Paths.source.appending(path: ".build/artifacts/sparkle/Sparkle/bin/sign_update")
 
-    static func create(zip: URL, version: String, notes: String, key: String, in output: URL) throws -> URL {
+    static func create(zip: URL, version: String, notes: String, key: String, in output: URL, from build: Build) throws -> URL {
+        let signer = build.source.appending(path: ".build/artifacts/sparkle/Sparkle/bin/sign_update")
         guard ReleaseArchive.validVersion(version),
               zip.lastPathComponent == BundleInfo.releaseZip(version: version) + ".zip" else {
             throw Failure("Expected the release ZIP of version \(version).")
         }
         guard signer.executable else { throw Failure("Missing \(signer.path). Run swift package resolve.") }
-        let signature = try sign(zip, key: key)
+        let signature = try sign(zip, key: key, with: signer)
         let length = try Files.fm.attributesOfItem(atPath: zip.path)[.size] as? Int ?? 0
         let release = BundleInfo.releasesURL
         let date = DateFormatter()
         date.locale = Locale(identifier: "en_US_POSIX")
         date.dateFormat = "EEE, dd MMM yyyy HH:mm:ss Z"
-        // CFBundleVersion is the release version too (Paths.buildNumber).
+        // CFBundleVersion is the release version too (Build.buildNumber).
         let xml = """
             <?xml version="1.0" encoding="utf-8"?>
             <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
@@ -48,7 +48,7 @@ enum Appcast {
     }
 
     /// The key goes through a pipe, never a file or the command line.
-    private static func sign(_ zip: URL, key: String) throws -> String {
+    private static func sign(_ zip: URL, key: String, with signer: URL) throws -> String {
         let failure = Failure("sign_update could not sign \(zip.lastPathComponent).")
         let output: String
         do {
