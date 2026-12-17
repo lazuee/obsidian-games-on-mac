@@ -95,8 +95,8 @@ struct Registry {
         }
     }
 
-    static func set(_ key: String, _ name: String, _ value: String, type: String = "REG_SZ", label: String) throws {
-        guard try Wine.run(["reg", "add", "HKCU\\\(key)", "/v", name, "/t", type, "/d", value, "/f"]) else {
+    static func set(_ key: String, _ name: String, _ value: String, label: String) throws {
+        guard try Wine.run(["reg", "add", "HKCU\\\(key)", "/v", name, "/t", "REG_SZ", "/d", value, "/f"]) else {
             throw Failure("Could not configure \(label). See \(Paths.log.path).")
         }
     }

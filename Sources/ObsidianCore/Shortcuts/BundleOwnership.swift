@@ -16,7 +16,7 @@ extension AppBundles {
             for app in apps where app.path.standardizedFileURL.path.hasPrefix(prefix) {
                 try app.checkOwner(removing: true)
             }
-        case .copyScripts, .retina: try bottle.checkOwner()
+        case .copyScripts: try bottle.checkOwner()
         case .collectLogs, .clearShaders: break
         }
     }

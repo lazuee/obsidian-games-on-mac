@@ -28,29 +28,15 @@ enum CLI {
             guard let value = args.first, !value.isEmpty else { throw Failure("Missing argument for \(command).") }
             return value
         }
-        switch command {
-        case "mtld3d":
+        if command == "mtld3d" {
             guard args.count == 2 else { throw Failure("Expected MAX_FPS and GAME_HDR.") }
             exit(try Settings.render(fps: args[0], hdr: args[1]).rawValue)
-        case "find-download":
-            if let path = Setup.findDownload() { print(path.path) }
-            return
-        case "check-zip":
-            do { try Setup.checkSize(URL(filePath: argument())) }
-            catch { print(error.localizedDescription) }
-            return
-        case "list-zip":
-            print(try Setup.listing(URL(filePath: argument())), terminator: "")
-            return
-        default: break
         }
 
         let installer = try Installer(send: event)
         switch command {
         case "verify-resources": try installer.verifyResources()
         case "status": print(installer.status())
-        case "launcher-path": print(try installer.launcherPath().path)
-        case "game-version": print(installer.gameVersion ?? "")
         case "launch": try installer.launch()
         case "engine": try installer.perform(.engine)
         case "game": try installer.perform(.game(URL(filePath: argument()).standardizedFileURL))
@@ -59,7 +45,6 @@ enum CLI {
         case "collect-logs": try installer.perform(.collectLogs)
         case "uninstall": try installer.perform(.uninstall)
         case "clear-shaders": try installer.perform(.clearShaders)
-        case "set-retina-scale": try installer.perform(.retina(args.first ?? "1.5"))
         case "copy-scripts":
             var sources: [URL] = []
             while let line = readLine() { sources.append(URL(filePath: line)) }

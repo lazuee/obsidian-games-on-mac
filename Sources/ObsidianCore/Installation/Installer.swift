@@ -2,7 +2,7 @@ import Foundation
 
 package enum Action: Sendable {
     case engine, game(URL), configure, patches, sync, uninstall, collectLogs
-    case copyScripts([URL]), retina(String), clearShaders
+    case copyScripts([URL]), clearShaders
 }
 
 package struct Installer: Sendable {
@@ -19,9 +19,7 @@ package struct Installer: Sendable {
         else { try engine.verifyPrebuilt() }
     }
 
-    package var gameVersion: String? { Registry().version }
-
-    package func launcherPath() throws -> URL {
+    private func launcherPath() throws -> URL {
         guard let exe = Registry().launcher else { throw Failure("The launcher installation is missing.") }
         return exe
     }
@@ -109,14 +107,12 @@ package struct Installer: Sendable {
                 try configure()
             case .uninstall: try uninstall()
             case .copyScripts(let files): try ResourceSync.copyScripts(files)
-            case .retina(let scale): try setRetina(scale)
             case .clearShaders:
                 report.send(.phase("Clearing shader caches"))
                 try ShaderCache.clear(report)
             case .collectLogs: break
             }
         }
-        if case .retina = action { try launch() }
         report.send(.done(""))
     }
 
@@ -147,20 +143,6 @@ package struct Installer: Sendable {
         try Registry().configure()
         let missing = Registry().missing
         guard missing.isEmpty else { throw Failure("Settings did not take: \(missing.joined(separator: ", ")).") }
-    }
-
-    private func setRetina(_ scale: String) throws {
-        guard scale.wholeMatch(of: /[0-9]+(?:\.[0-9]+)?/) != nil, let value = Double(scale),
-              value > 0, let dpi = UInt32(exactly: (96 * value).rounded()) else {
-            throw Failure("Expected a positive Retina scale.")
-        }
-        defer { Wine.flush() }
-        let driver = #"Software\Wine\Mac Driver"#
-        try Registry.set(driver, "RetinaMode", "y", label: "Retina mode")
-        try Registry.set(driver, "RetinaScale", scale, label: "Retina scale")
-        try Registry.set(#"Control Panel\Desktop"#, "LogPixels", String(dpi), type: "REG_DWORD", label: "DPI")
-        print("RetinaScale=\(scale)  LogPixels=\(dpi)")
-        fflush(nil)
     }
 
     private func uninstall() throws {

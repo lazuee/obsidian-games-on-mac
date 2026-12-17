@@ -20,7 +20,7 @@ package enum Setup {
         }.max { modified($0) < modified($1) }
     }
 
-    package static func checkSize(_ zip: URL) throws {
+    private static func checkSize(_ zip: URL) throws {
         guard let file = zip.regularFileTarget else { throw Failure("Not the installer: the zip cannot be read.") }
         guard file.size > 9_000_000_000 else {
             let gb = String(format: "%.1f", Double(file.size) / 1e9)
@@ -28,7 +28,7 @@ package enum Setup {
         }
     }
 
-    package static func listing(_ zip: URL) throws -> String {
+    private static func listing(_ zip: URL) throws -> String {
         try ProcessRunner.capture("/usr/bin/unzip", ["-Z1", zip.path])
     }
 
