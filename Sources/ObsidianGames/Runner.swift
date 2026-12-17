@@ -5,6 +5,7 @@ import Observation
 @Observable @MainActor
 final class Runner {
     private let locations = Locations(environment: Paths.env, home: Paths.userHome, userCache: Paths.userCache)
+    private let handoff = LaunchHandoff(helper: Paths.ogctl)
     private(set) var status: EngineStatus?
     private(set) var wineRunning = false
     private(set) var setupFile: URL?
@@ -133,39 +134,23 @@ final class Runner {
         }
     }
 
-    // Button launches keep the installer alive until Wine has taken over.
-    // The helper redirects Wine to its own log before exec, so only startup
-    // errors go to this pipe.
     func launch() {
         guard !working else { return }
         launching = true
         launchFailure = ""
         UserDefaults.standard.removeObject(forKey: BundleInfo.Defaults.lastLaunchFailure)
         Task {
-            let process = Process()
-            let pipe = Pipe()
-            process.executableURL = Paths.ogctl
-            process.arguments = ["launch"]
-            process.standardOutput = pipe
-            process.standardError = pipe
             do {
-                try process.run()
-                try await Task.sleep(for: .seconds(3))
+                try await handoff.launch()
                 launching = false
                 launched = true
-                if process.isRunning || process.terminationStatus == 0 {
-                    NSApp.terminate(nil)
-                    return
-                }
-                let data = try pipe.fileHandleForReading.readToEnd() ?? Data()
-                let text = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-                launchFailure = text.isEmpty ? "The launcher stopped. Collect Logs and check wine.log."
-                    : text.replacingOccurrences(of: "@error ", with: "")
-            } catch { launchFailure = error.localizedDescription }
-            launching = false
-            launched = false
-            UserDefaults.standard.set(launchFailure, forKey: BundleInfo.Defaults.lastLaunchFailure)
-            if status?.needsSync == true { progress.fail(launchFailure) }
+                NSApp.terminate(nil)
+            } catch {
+                launching = false
+                launchFailure = error.localizedDescription
+                UserDefaults.standard.set(launchFailure, forKey: BundleInfo.Defaults.lastLaunchFailure)
+                if status?.needsSync == true { progress.fail(launchFailure) }
+            }
         }
     }
 }
