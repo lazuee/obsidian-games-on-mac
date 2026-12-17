@@ -65,3 +65,34 @@ private let game = HelperInvocation.perform(.game(URL(filePath: "a b.exe").stand
         #expect(try String(contentsOf: config, encoding: .utf8) == "custom")
     }
 }
+
+@Test func everyHelperCommandParsesToWhatItRuns() throws {
+    let table: [(String, HelperInvocation)] = [
+        ("status", .status), ("verify-resources", .verifyResources), ("copy-scripts", .copyScripts),
+        ("engine", .perform(.engine)), ("patches", .perform(.patches)), ("configure", .perform(.configure)),
+        ("collect-logs", .perform(.collectLogs)), ("uninstall", .perform(.uninstall)),
+        ("clear-shaders", .perform(.clearShaders)),
+    ]
+    for (command, expected) in table {
+        #expect(try invocation("ogctl", [command]) == expected)
+        #expect(try invocation("bottle", ["--cli", command]) == expected)
+    }
+    #expect(try invocation("ogctl", ["game", "/a/../b/setup.zip"]) == .perform(.game(URL(filePath: "/b/setup.zip"))))
+}
+
+@Test func helperCommandsNameWhatIsWrong() throws {
+    for (args, message) in [(["game"], "Missing argument for game."), (["game", ""], "Missing argument for game."),
+                            (["sync"], "Unknown command: sync"), (["Status"], "Unknown command: Status")] {
+        let error = #expect(throws: Failure.self) { try invocation("ogctl", args) }
+        #expect(error?.errorDescription == message)
+    }
+}
+
+@Test func progressLinesKeepTheShellScriptFormat() {
+    #expect(InstallEvent.phase("Installing the engine").helperLine == "@phase Installing the engine")
+    #expect(InstallEvent.step("Booting").helperLine == "@step Booting")
+    #expect(InstallEvent.warning("Slow disk").helperLine == "@warn Slow disk")
+    #expect(InstallEvent.download(10, 200).helperLine == "@progress Wine engine 10 200")
+    #expect(InstallEvent.done("").helperLine == "@done")
+    #expect(InstallEvent.done("Ready").helperLine == "@done Ready")
+}
