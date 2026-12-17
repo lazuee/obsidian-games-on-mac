@@ -16,17 +16,20 @@ package enum Action: Sendable {
 
 package struct Installer: Sendable {
     let locations: Locations
+    let build: Build
     let engine: Engine
     let report: Reporter
 
-    package init(_ locations: Locations, send: @escaping @Sendable (InstallEvent) -> Void = { _ in }) throws {
+    package init(_ locations: Locations, _ build: Build,
+                 send: @escaping @Sendable (InstallEvent) -> Void = { _ in }) throws {
         self.locations = locations
-        engine = Engine(root: locations.engine.root, prebuilt: Paths.prebuilt)
+        self.build = build
+        engine = Engine(root: locations.engine.root, prebuilt: build.prebuilt)
         report = Reporter(send: send, file: locations.log)
     }
 
     package func verifyResources() throws {
-        if Paths.checkout { try Prebuilt.verify(Paths.prebuilt, patches: Paths.patches) }
+        if build.checkout { try Prebuilt.verify(build.prebuilt, patches: build.patches) }
         else { try engine.verifyPrebuilt() }
     }
 
@@ -45,9 +48,9 @@ package struct Installer: Sendable {
             engineIssue: engine.issue?.relative(to: locations.resources),
             intelPrefix: Wine.intelPrefix(locations.prefix),
             unpatched: engine.unpatched().map { $0.relative(to: locations.resources) },
-            missing: AppBundles.missing(in: locations) + reg.missing,
+            missing: AppBundles.missing(in: locations, build: build) + reg.missing,
             // Drift doesn't count without the game, so don't compare every resource.
-            drift: game ? ResourceSync.drift(in: locations) : [],
+            drift: game ? ResourceSync.drift(in: locations, from: build) : [],
             server: wine.serverRunning())
         return EngineStatus(title: engine.descriptor.title, name: engine.descriptor.name, facts: facts)
     }
@@ -64,8 +67,8 @@ package struct Installer: Sendable {
         }
     }
 
-    var adapter: CrossOverAdapter { CrossOverAdapter(engine: engine, locations: locations) }
-    var wine: Wine { Wine(locations: locations) }
+    var adapter: CrossOverAdapter { CrossOverAdapter(engine: engine, locations: locations, build: build) }
+    var wine: Wine { Wine(locations: locations, build: build) }
 
     package func launch() throws -> Never {
         try locked {
@@ -80,9 +83,9 @@ package struct Installer: Sendable {
             report.send(.done(try collectLogs().path))
             return
         }
-        if Paths.checkout && action.needsPrebuilt {
-            return try Prebuilt.locked(Paths.prebuilt) {
-                try Prebuilt.verify(Paths.prebuilt, patches: Paths.patches)
+        if build.checkout && action.needsPrebuilt {
+            return try Prebuilt.locked(build.prebuilt) {
+                try Prebuilt.verify(build.prebuilt, patches: build.patches)
                 try run(action)
             }
         }
@@ -91,8 +94,8 @@ package struct Installer: Sendable {
 
     private func run(_ action: Action) throws {
         try locked {
-            report.log("Obsidian Games \(Paths.version): \(action)")
-            try AppBundles.checkDestinations(for: action, in: locations)
+            report.log("Obsidian Games \(build.version): \(action)")
+            try AppBundles.checkDestinations(for: action, in: locations, build: build)
             switch action {
             case .engine: try installEngine()
             case .game(let file): try installGame(from: file)
@@ -115,7 +118,7 @@ package struct Installer: Sendable {
             case .copyScripts(let files): try ResourceSync.copyScripts(files, in: locations)
             case .clearShaders:
                 report.send(.phase("Clearing shader caches"))
-                try ShaderCache.clear(in: locations, report: report)
+                try ShaderCache.clear(in: locations, wine: wine, report: report)
             case .collectLogs: break
             }
         }
@@ -137,16 +140,16 @@ package struct Installer: Sendable {
         try configure()
         report.step("Checking the engine and prefix")
         try verifyEngine()
-        try Files.write(Paths.version + "\n", to: locations.bottle.appending(path: ".stale"))
-        if locations.ready.regularFile { try Files.write(Paths.version + "\n", to: locations.ready) }
+        try Files.write(build.version + "\n", to: locations.bottle.appending(path: ".stale"))
+        if locations.ready.regularFile { try Files.write(build.version + "\n", to: locations.ready) }
     }
 
     func configure() throws {
         report.step("Making the game's apps")
-        try AppBundles.install(in: locations)
-        try ResourceSync.apply(in: locations)
+        try AppBundles.install(in: locations, build: build)
+        try ResourceSync.apply(in: locations, from: build)
         report.step("Configuring the bottle")
-        try Registry(locations).configure()
+        try Registry(locations).configure(with: wine)
         let missing = Registry(locations).missing
         guard missing.isEmpty else { throw Failure("Settings did not take: \(missing.joined(separator: ", ")).") }
     }

@@ -31,7 +31,7 @@ extension Installer {
         try GameIndex(locations: locations, report: report).write(root: URL(filePath: path), version: registry.version)
         try configure()
         try verifyEngine()
-        try Files.write(Paths.version + "\n", to: locations.ready)
+        try Files.write(build.version + "\n", to: locations.ready)
     }
 }
 

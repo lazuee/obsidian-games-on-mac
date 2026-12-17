@@ -3,8 +3,8 @@ import Foundation
 extension AppBundles {
     // Wine looks up the loaders by fixed names, so unlike a general-purpose
     // shortcut manager we can't choose a different filename on collision.
-    static func checkDestinations(for action: Action, in locations: Locations) throws {
-        let bottle = bottle(in: locations), apps = apps(in: locations)
+    static func checkDestinations(for action: Action, in locations: Locations, build: Build) throws {
+        let bottle = bottle(in: locations, build: build), apps = apps(in: locations, build: build)
         if action.needsPrebuilt {
             try bottle.checkOwner()
             for app in apps { try app.checkOwner() }

@@ -23,7 +23,7 @@ extension Installer {
             try removeLegacyConfig()
         }
 
-        try AppBundles.writeBottle(in: locations)
+        try AppBundles.writeBottle(in: locations, build: build)
         if locations.prefix.appending(path: "drive_c").isDirectory {
             // Never stage or replace an existing prefix containing the user's game.
             report.step("Updating the Wine prefix")

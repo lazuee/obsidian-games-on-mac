@@ -13,11 +13,11 @@ enum ResourceSync {
         }.sorted()
     }
 
-    static func drift(in locations: Locations) -> [String] {
-        guard !Paths.checkout, Paths.source.path != locations.resources.path else { return [] }
+    static func drift(in locations: Locations, from build: Build) -> [String] {
+        guard !build.checkout, build.source.path != locations.resources.path else { return [] }
         var changed: [String] = []
         for name in folders {
-            let source = Paths.source.appending(path: name)
+            let source = build.source.appending(path: name)
             let target = locations.resources.appending(path: name)
             guard let want = try? files(in: source), !want.isEmpty, let have = try? files(in: target) else {
                 changed.append(name)
@@ -34,10 +34,10 @@ enum ResourceSync {
         return changed
     }
 
-    static func apply(in locations: Locations) throws {
-        guard !Paths.checkout, Paths.source.path != locations.resources.path else { return }
+    static func apply(in locations: Locations, from build: Build) throws {
+        guard !build.checkout, build.source.path != locations.resources.path else { return }
         for name in folders {
-            let source = Paths.source.appending(path: name)
+            let source = build.source.appending(path: name)
             let target = locations.resources.appending(path: name)
             let names = try files(in: source)
             guard !names.isEmpty else { throw Failure("Missing app resources: \(source.path)") }

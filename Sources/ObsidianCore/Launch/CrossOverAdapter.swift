@@ -10,10 +10,12 @@ enum LaunchPlan: Sendable {
 struct CrossOverAdapter: Sendable {
     let engine: Engine
     let locations: Locations
+    let build: Build
     var layout: EngineLayout { engine.layout }
 
-    static func environment(prefix: URL, in locations: Locations) -> [String: String] {
-        var values = Paths.env.filter { !$0.key.hasPrefix("DOTNET_") }
+    static func environment(prefix: URL, in locations: Locations,
+                            inheriting inherited: [String: String]) -> [String: String] {
+        var values = inherited.filter { !$0.key.hasPrefix("DOTNET_") }
         values.merge(locations.exported) { _, new in new }
         // Older releases read OG_ENGINE_MANIFEST; an inherited one stays out of Wine.
         for key in ["WINELOADER", "WINESERVER", "WINEDLLPATH", "DYLD_FALLBACK_LIBRARY_PATH", "WINEARCH",
@@ -29,7 +31,7 @@ struct CrossOverAdapter: Sendable {
     }
 
     func command(for plan: LaunchPlan) throws -> LaunchCommand {
-        var env = Self.environment(prefix: locations.prefix, in: locations)
+        var env = Self.environment(prefix: locations.prefix, in: locations, inheriting: build.environment)
         switch plan {
         case .setup(let exe, let log):
             let args = [exe.path, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/NOCANCEL", "/SP-",
@@ -53,8 +55,8 @@ struct CrossOverAdapter: Sendable {
                 "PATH": layout.wine.parent.path + ":" + (env["PATH"] ?? "/usr/bin:/bin"),
                 "WINEPRELOADERAPPNAME": info?["CFBundleName"] as? String ?? BundleInfo.appName,
                 "WINE_MAC_APP_BUNDLE": app.path, "WINE_MAC_MTLD3D_WRITER": locations.writer.path,
-                "WINE_MAC_LAUNCHER_CONFIG": locations.config.path, "WINE_MAC_LAUNCHER_VERSION": Paths.version,
-                "WINE_MAC_UPDATE_APP": Paths.installedApp.path,
+                "WINE_MAC_LAUNCHER_CONFIG": locations.config.path, "WINE_MAC_LAUNCHER_VERSION": build.version,
+                "WINE_MAC_UPDATE_APP": build.installedApp.path,
                 "WINE_MAC_QUIT_SERVER": layout.server.path, "WINE_MAC_FORCE_QUIT": "1",
                 "WINE_MSGBOX_AUTO_OK": "Are you sure you want to quit the game?",
             ]) { _, new in new }

@@ -2,22 +2,22 @@ import Foundation
 import Security
 
 struct AppBundles {
-    static func bottle(in locations: Locations) -> AppBundles {
-        AppBundles(locations: locations, path: locations.bottle, id: BundleInfo.bottleID, name: BundleInfo.appName,
-                   icon: "obsidian-games", loader: nil)
+    static func bottle(in locations: Locations, build: Build) -> AppBundles {
+        AppBundles(locations: locations, build: build, path: locations.bottle, id: BundleInfo.bottleID,
+                   name: BundleInfo.appName, icon: "obsidian-games", loader: nil)
     }
 
     /// The game, AlphaGuard and the launcher, which Wine starts by their loader names.
-    static func apps(in locations: Locations) -> [AppBundles] {
-        [AppBundles(locations: locations, path: locations.gameApp, id: BundleInfo.gameID, name: BundleInfo.gameName,
-                    icon: "ros", loader: "ros64.exe", extra: [
+    static func apps(in locations: Locations, build: Build) -> [AppBundles] {
+        [AppBundles(locations: locations, build: build, path: locations.gameApp, id: BundleInfo.gameID,
+                    name: BundleInfo.gameName, icon: "ros", loader: "ros64.exe", extra: [
                         "LSApplicationCategoryType": "public.app-category.action-games",
                         "LSSupportsGameMode": true,
                         "NSMicrophoneUsageDescription": BundleInfo.microphoneUsage,
                     ]),
-         AppBundles(locations: locations, path: locations.guardApp, id: BundleInfo.guardID,
+         AppBundles(locations: locations, build: build, path: locations.guardApp, id: BundleInfo.guardID,
                     name: "AlphaGuard", icon: "agc", loader: "agc.exe"),
-         AppBundles(locations: locations, path: locations.launcher, id: BundleInfo.launcherID,
+         AppBundles(locations: locations, build: build, path: locations.launcher, id: BundleInfo.launcherID,
                     name: BundleInfo.appName, icon: "obsidian-games", loader: "obs_launcher.exe")]
     }
 
@@ -29,6 +29,7 @@ struct AppBundles {
     }
 
     let locations: Locations
+    let build: Build
     let path: URL
     let id, name, icon: String
     let loader: String?
@@ -37,7 +38,7 @@ struct AppBundles {
 
     // Signing embeds a different signature in every copy of run. Compare
     // the source build ID in the sealed plist and verify the signed bundle.
-    private static let toolHash = try? Files.sha256(Paths.tool)
+    private var toolHash: String? { try? Files.sha256(build.tool) }
 
     private static func signed(_ url: URL) -> Bool {
         var code: SecStaticCode?
@@ -51,14 +52,14 @@ struct AppBundles {
             "CFBundleName": name, "CFBundleDisplayName": name, "CFBundleIdentifier": id,
             "CFBundleExecutable": toolName,
             "CFBundlePackageType": "APPL", "CFBundleInfoDictionaryVersion": "6.0",
-            "CFBundleShortVersionString": Paths.version, "CFBundleVersion": Paths.buildNumber,
+            "CFBundleShortVersionString": build.version, "CFBundleVersion": build.buildNumber,
             "CFBundleDevelopmentRegion": "en", "LSMinimumSystemVersion": BundleInfo.minimumSystem,
             "CFBundleIconFile": icon, "CFBundleIconName": icon, "LSArchitecturePriority": ["arm64"],
         ]
         if loader == nil {
             result["LSUIElement"] = true
         } else {
-            result["OGHelperSHA256"] = Self.toolHash
+            result["OGHelperSHA256"] = toolHash
             result["NSHighResolutionCapable"] = true
             result["NSHumanReadableCopyright"] = BundleInfo.copyright
             result["LSApplicationCategoryType"] = "public.app-category.utilities"
@@ -71,7 +72,7 @@ struct AppBundles {
     private var toolName: String { loader == nil ? "bottle" : "run" }
 
     private var assetFolder: URL {
-        icon == "obsidian-games" ? Paths.source : Paths.source.appending(path: icon)
+        icon == "obsidian-games" ? build.source : build.source.appending(path: icon)
     }
 
     private func resources(in app: URL) -> URL {
@@ -85,8 +86,8 @@ struct AppBundles {
         var wanted = metadata
         // A checkout build and a release need not have byte-identical Swift
         // executables. Compare those copies against the bottle's installed helper.
-        let helper = Paths.checkout ? locations.writer : Paths.tool
-        if Paths.checkout && loader != nil { wanted["OGHelperSHA256"] = try? Files.sha256(helper) }
+        let helper = build.checkout ? locations.writer : build.tool
+        if build.checkout && loader != nil { wanted["OGHelperSHA256"] = try? Files.sha256(helper) }
         let scoped = ["LSApplicationCategoryType", "LSSupportsGameMode", "NSMicrophoneUsageDescription",
                       "NSDownloadsFolderUsageDescription", "NSDesktopFolderUsageDescription"]
         let keys = Set(wanted.keys).union(scoped)
@@ -121,8 +122,8 @@ struct AppBundles {
         return issues
     }
 
-    static func missing(in locations: Locations) -> [String] {
-        ([bottle(in: locations)] + apps(in: locations)).flatMap { $0.drift() }
+    static func missing(in locations: Locations, build: Build) -> [String] {
+        ([bottle(in: locations, build: build)] + apps(in: locations, build: build)).flatMap { $0.drift() }
     }
 
     private func links(at app: URL) -> [(URL, URL)] {
@@ -136,7 +137,7 @@ struct AppBundles {
         let assets = resources(in: dest)
         try assets.makeDirectory()
         let tool = contents.appending(path: "MacOS/\(toolName)")
-        try Files.copy(Paths.tool, to: tool, mode: 0o755)
+        try Files.copy(build.tool, to: tool, mode: 0o755)
         let data = try PropertyListSerialization.data(fromPropertyList: metadata, format: .xml, options: 0)
         try data.write(to: contents.appending(path: "Info.plist"), options: .atomic)
         let source = assetFolder.appending(path: "\(icon).icns").exists ? assetFolder : resources(in: path)
@@ -148,18 +149,18 @@ struct AppBundles {
         }
     }
 
-    static func writeBottle(in locations: Locations) throws {
-        try bottle(in: locations).write(to: locations.bottle)
+    static func writeBottle(in locations: Locations, build: Build) throws {
+        try bottle(in: locations, build: build).write(to: locations.bottle)
         try Files.fm.setAttributes([.modificationDate: Date()], ofItemAtPath: locations.bottle.path)
     }
 
     // Patch 002 starts each process through a named hard link to this engine's
     // loader. Rebuild signed apps as units rather than editing their icons in place.
-    static func install(in locations: Locations) throws {
-        try writeBottle(in: locations)
+    static func install(in locations: Locations, build: Build) throws {
+        try writeBottle(in: locations, build: build)
         let wineLoader = locations.engine.loader
         guard wineLoader.executable else { throw Failure("The Wine loader is missing.") }
-        for app in apps(in: locations) {
+        for app in apps(in: locations, build: build) {
             guard let loader = app.loader else { continue }
             try Files.stage(app.path) { stage in
                 try app.checkOwner()

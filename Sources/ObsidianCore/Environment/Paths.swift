@@ -43,6 +43,10 @@ package enum Paths {
     package static let buildNumber = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
         ?? value("BUILD_NUMBER") ?? version
 
+    package static let build = Build(checkout: checkout, source: source, prebuilt: prebuilt, patches: patches,
+                                     tool: tool, version: version, buildNumber: buildNumber,
+                                     installedApp: installedApp, environment: env)
+
     /// An environment variable, or nil when it is unset or empty.
     package static func value(_ key: String) -> String? {
         guard let value = env[key], !value.isEmpty else { return nil }

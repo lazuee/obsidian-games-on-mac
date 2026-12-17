@@ -56,9 +56,9 @@ extension Installer {
             return "\(file.target): \(live.exists ? "\(live.size) bytes" : "missing")"
         }
         let marker = try? String(contentsOf: engine.layout.stamp, encoding: .utf8)
-        let components = (try? Files.fm.contentsOfDirectory(atPath: Paths.prebuilt.path)) ?? []
+        let components = (try? Files.fm.contentsOfDirectory(atPath: build.prebuilt.path)) ?? []
         let versions = components.sorted().compactMap {
-            try? String(contentsOf: Paths.prebuilt.appending(path: "\($0)/VERSION"), encoding: .utf8)
+            try? String(contentsOf: build.prebuilt.appending(path: "\($0)/VERSION"), encoding: .utf8)
         }
         return """
         == macOS

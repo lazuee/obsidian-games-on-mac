@@ -34,7 +34,7 @@ enum CLI {
             exit(try Settings.render(fps: args[0], hdr: args[1], in: locations).rawValue)
         }
 
-        let installer = try Installer(locations, send: event)
+        let installer = try Installer(locations, Paths.build, send: event)
         switch command {
         case "verify-resources": try installer.verifyResources()
         case "status": print(installer.status())
