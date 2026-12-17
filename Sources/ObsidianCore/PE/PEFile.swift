@@ -31,8 +31,8 @@ package struct PEFile: Sendable, Equatable {
     package let is64Bit: Bool
     /// A .NET assembly (it has a CLR header).
     package let isDotNet: Bool
-    /// Every DLL imported, normal and delay-loaded, lowercased, sorted.
-    package let imports: [String]
+    /// IMAGE_FILE_DLL in the COFF characteristics.
+    package let isDLL: Bool
 
     package init(url: URL) throws {
         let handle = try FileHandle(forReadingFrom: url)
@@ -41,11 +41,10 @@ package struct PEFile: Sendable, Equatable {
 
         guard let dos = image.read(0, 64), dos.u16(0) == 0x5A4D, let peOffset = dos.u32(0x3C).map(Int.init),
               let header = image.read(peOffset, 24), header.u32(0) == 0x0000_4550 else { throw ParseError.notPE }
-        guard let rawMachine = header.u16(4), let sectionCount = header.u16(6).map(Int.init),
-              let optionalSize = header.u16(20).map(Int.init) else { throw ParseError.truncated }
+        guard let rawMachine = header.u16(4), let optionalSize = header.u16(20).map(Int.init),
+              let characteristics = header.u16(22) else { throw ParseError.truncated }
 
-        let optionalOffset = peOffset + 24
-        guard let optional = image.read(optionalOffset, optionalSize), let magic = optional.u16(0) else {
+        guard let optional = image.read(peOffset + 24, optionalSize), let magic = optional.u16(0) else {
             throw ParseError.truncated
         }
         let is64 = magic == 0x20B
@@ -63,47 +62,10 @@ package struct PEFile: Sendable, Equatable {
             return (Int(rva), Int(size))
         }
 
-        var sections: [Section] = []
-        if let table = image.read(optionalOffset + optionalSize, sectionCount * 40) {
-            for i in 0..<sectionCount {
-                let o = i * 40
-                sections.append(Section(
-                    virtualSize: Int(table.u32(o + 8) ?? 0), virtualAddress: Int(table.u32(o + 12) ?? 0),
-                    rawSize: Int(table.u32(o + 16) ?? 0), rawOffset: Int(table.u32(o + 20) ?? 0)))
-            }
-        }
-
-        var names = Set<String>()
-        // Import descriptors: 20 bytes each, the DLL name's RVA at +12; an all-zero one ends the table.
-        if let dir = directory(1) {
-            var o = 0
-            while o + 20 <= max(dir.size, 20 * 4096),
-                  let entry = Self.read(image, sections, dir.rva + o, 20),
-                  (entry.u32(0) ?? 0) != 0 || (entry.u32(12) ?? 0) != 0 {
-                if let nameRVA = entry.u32(12), let name = Self.string(image, sections, Int(nameRVA)) {
-                    names.insert(name.lowercased())
-                }
-                o += 20
-            }
-        }
-        // Delay-load descriptors: 32 bytes each, the DLL name's RVA at +4.
-        if let dir = directory(13) {
-            var o = 0
-            while o + 32 <= dir.size, let entry = Self.read(image, sections, dir.rva + o, 32),
-                  let nameRVA = entry.u32(4), nameRVA != 0 {
-                if let name = Self.string(image, sections, Int(nameRVA)) { names.insert(name.lowercased()) }
-                o += 32
-            }
-        }
-
         machine = Machine(rawMachine)
         is64Bit = is64
         isDotNet = directory(14) != nil
-        imports = names.sorted()
-    }
-
-    private struct Section {
-        let virtualSize, virtualAddress, rawSize, rawOffset: Int
+        isDLL = characteristics & 0x2000 != 0
     }
 
     /// Reads at a file offset; nil when the range is not all in the file.
@@ -117,23 +79,6 @@ package struct PEFile: Sendable, Equatable {
                   let data = try? handle.read(upToCount: count), data.count == count else { return nil }
             return data
         }
-    }
-
-    private static func offset(_ sections: [Section], _ rva: Int) -> Int? {
-        for s in sections where rva >= s.virtualAddress && rva < s.virtualAddress + max(s.virtualSize, s.rawSize) {
-            let delta = rva - s.virtualAddress
-            return delta < s.rawSize ? s.rawOffset + delta : nil
-        }
-        return nil
-    }
-
-    private static func read(_ image: Image, _ sections: [Section], _ rva: Int, _ count: Int) -> Data? {
-        offset(sections, rva).flatMap { image.read($0, count) }
-    }
-
-    private static func string(_ image: Image, _ sections: [Section], _ rva: Int) -> String? {
-        guard let o = offset(sections, rva), o < image.size else { return nil }
-        return image.read(o, min(256, image.size - o))?.cString(0)
     }
 }
 
@@ -149,17 +94,5 @@ private extension Data {
     func u32(_ o: Int) -> UInt32? {
         guard let a = u16(o), let b = u16(o + 2) else { return nil }
         return UInt32(a) | UInt32(b) << 16
-    }
-
-    /// A NUL-terminated ASCII string starting at `o`.
-    func cString(_ o: Int) -> String? {
-        guard o >= 0, o < count else { return nil }
-        var bytes: [UInt8] = []
-        var i = o
-        while i < count, let b = u8(i), b != 0 {
-            bytes.append(b)
-            i += 1
-        }
-        return String(bytes: bytes, encoding: .ascii)
     }
 }

@@ -97,13 +97,8 @@ enum Wine {
     // COFF machine and DLL flag of the actual kernel instead.
     static func intelPrefix(_ prefix: URL = Paths.prefix) -> Bool {
         let kernel = prefix.appending(path: "drive_c/windows/system32/kernel32.dll")
-        guard let input = try? FileHandle(forReadingFrom: kernel) else { return false }
-        defer { try? input.close() }
-        guard let dos = try? input.read(upToCount: 64), dos.count == 64, dos.starts(with: [0x4d, 0x5a]) else { return false }
-        let offset = dos.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 60, as: UInt32.self) }
-        guard (try? input.seek(toOffset: UInt64(offset))) != nil, let pe = try? input.read(upToCount: 26),
-              pe.count == 26 else { return false }
-        return pe.starts(with: [0x50, 0x45, 0, 0, 0x64, 0x86]) && pe[23] & 0x20 != 0 && pe[24] == 0x0b && pe[25] == 2
+        guard let pe = try? PEFile(url: kernel) else { return false }
+        return pe.machine == .x64 && pe.is64Bit && pe.isDLL
     }
 
     static func recoverBottle() throws {
