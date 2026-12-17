@@ -31,3 +31,8 @@ The app this process runs from: its version, the prebuilt files, patches and
 resources it ships, its helper, whether it is a checkout, and the environment
 it was started with. The Installer is given one beside the Locations.
 _Avoid_: Paths (for the value), payload
+
+**Launch plan**:
+A named way the Bottle starts Wine: the game setup, the launcher, booting the
+Prefix, or a registry write. Each plan knows its own environment.
+_Avoid_: command (for the plan), Wine call
