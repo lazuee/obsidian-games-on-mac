@@ -22,3 +22,32 @@ package struct EngineStatus: Sendable, CustomStringConvertible {
         return lines.joined(separator: "\n")
     }
 }
+
+/// What `Installer.status()` reads from the bottle. Deciding from it reads nothing.
+struct StatusFacts {
+    /// The ready marker and the launcher the setup registered.
+    var game: Bool
+    /// The first file showing the engine is not the expected build.
+    var engineIssue: String?
+    var intelPrefix: Bool
+    /// Engine files that are not patched yet.
+    var unpatched: [String]
+    /// Missing app bundles and registry settings.
+    var missing: [String]
+    /// Bottle resources that differ from the app's own.
+    var drift: [String]
+    var server: Bool
+}
+
+extension EngineStatus {
+    /// Only a usable engine can be synced. Anything else needs Install Engine.
+    init(title: String, name: String, facts: StatusFacts) {
+        let usable = facts.engineIssue == nil && facts.intelPrefix
+        var changes = facts.unpatched + facts.missing
+        if let issue = facts.engineIssue, !facts.unpatched.contains(issue) { changes.append(issue) }
+        if facts.game { changes += facts.drift }
+        self.init(title: title, name: name, engine: usable && facts.unpatched.isEmpty, game: facts.game,
+                  server: facts.server, patches: !usable ? .engine : changes.isEmpty ? .ok : .update,
+                  unpatched: changes)
+    }
+}

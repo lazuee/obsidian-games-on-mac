@@ -38,18 +38,16 @@ package struct Installer: Sendable {
     package func status() -> EngineStatus {
         let reg = Registry()
         let game = Paths.ready.regularFileTarget != nil && reg.launcher != nil
-        let bad = engine.unpatched().map { $0.relative(to: Paths.resources) }
-        let issue = engine.issue?.relative(to: Paths.resources)
-        let usable = issue == nil && Wine.intelPrefix()
-        let installed = usable && bad.isEmpty
-        var changes = bad + AppBundles.missing + reg.missing
-        if let issue, !bad.contains(issue) { changes.append(issue) }
-        if game { changes += ResourceSync.drift() }
-        let patches: EngineStatus.Patches
-        if !usable { patches = .engine }
-        else { patches = changes.isEmpty ? .ok : .update }
-        return EngineStatus(title: engine.descriptor.title, name: engine.descriptor.name, engine: installed, game: game,
-                            server: Wine.serverRunning(), patches: patches, unpatched: changes)
+        let facts = StatusFacts(
+            game: game,
+            engineIssue: engine.issue?.relative(to: Paths.resources),
+            intelPrefix: Wine.intelPrefix(),
+            unpatched: engine.unpatched().map { $0.relative(to: Paths.resources) },
+            missing: AppBundles.missing + reg.missing,
+            // Drift doesn't count without the game, so don't compare every resource.
+            drift: game ? ResourceSync.drift() : [],
+            server: Wine.serverRunning())
+        return EngineStatus(title: engine.descriptor.title, name: engine.descriptor.name, facts: facts)
     }
 
     private func locked<T>(_ operation: () throws -> T) throws -> T {
