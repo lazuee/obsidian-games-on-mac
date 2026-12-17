@@ -2,87 +2,82 @@ import AppKit
 import ObsidianCore
 import Observation
 
+/// Runs what InstallerWindow decides: the actions, the launch and AppKit.
 @Observable @MainActor
 final class Runner {
     private let locations = Paths.locations
     private let handoff = LaunchHandoff(helper: Paths.ogctl)
-    private(set) var status: EngineStatus?
-    private(set) var wineRunning = false
-    private(set) var setupFile: URL?
-    private(set) var setupProblem = ""
-    private(set) var checkingSetup = false
-    private var feedback = InstallerFeedback(
-        lastLaunchFailure: UserDefaults.standard.string(forKey: BundleInfo.Defaults.lastLaunchFailure) ?? "")
-    private(set) var launching = false
-    private(set) var launched = false
-    private(set) var busy = false
-    /// Busy with the engine or the game, not with logs or an uninstall.
-    private(set) var installing = false
-    private(set) var synced = false
-    private(set) var showResult = false
-    /// Set when an update opened the app to sync: launch once the sync succeeds.
-    private var launchAfterSync = false
-    var progress: InstallProgress { feedback.progress }
-    var launchFailure: String { feedback.launchFailure }
-    var failed: Bool { progress.failed }
-    var working: Bool { busy || launching || launched }
+    private(set) var window: InstallerWindow
+
+    var status: EngineStatus? { window.status }
+    var wineRunning: Bool { window.wineRunning }
+    var setupFile: URL? { window.setupFile }
+    var setupProblem: String { window.setupProblem }
+    var checkingSetup: Bool { window.checkingSetup }
+    var launching: Bool { window.phase == .launching }
+    var launched: Bool { window.phase == .launched }
+    var busy: Bool { window.busy }
+    var installing: Bool { window.installing }
+    var synced: Bool { window.synced }
+    var showResult: Bool { window.showResult }
+    var progress: InstallProgress { window.progress }
+    var launchFailure: String { window.launchFailure }
+    var failed: Bool { window.failed }
+    var working: Bool { window.working }
 
     init() {
-        // A ready installation becomes Wine before SwiftUI creates a window.
+        window = InstallerWindow(
+            lastLaunchFailure: UserDefaults.standard.string(forKey: BundleInfo.Defaults.lastLaunchFailure) ?? "")
+        // Cleared before launch(from:), which never returns. --sync-after-update
+        // comes from the old patch 028 updater (v1.0.0, v1.0.1).
+        let updated = CommandLine.arguments.contains("--sync-after-update")
+            || UserDefaults.standard.bool(forKey: BundleInfo.Defaults.syncAfterUpdate)
+        UserDefaults.standard.removeObject(forKey: BundleInfo.Defaults.syncAfterUpdate)
+        var status: EngineStatus?
         do {
-            // Cleared before launch(from:), which never returns. --sync-after-update
-            // comes from the old patch 028 updater (v1.0.0, v1.0.1).
-            let updated = CommandLine.arguments.contains("--sync-after-update")
-                || UserDefaults.standard.bool(forKey: BundleInfo.Defaults.syncAfterUpdate)
-            UserDefaults.standard.removeObject(forKey: BundleInfo.Defaults.syncAfterUpdate)
             let installer = try Installer(locations, Paths.build)
             let state = installer.status()
             status = state
-            let opening = AppOpening.decide(ready: state.ready, needsSync: state.needsSync, updated: updated)
-            if opening == .launch { try installer.launch(from: .appOpen(state)) }
-            wineRunning = installer.wineRunning
-            // Sync takes a while (it stops Wine first): run it in the Out of
-            // sync window, with progress, instead of before any window shows.
-            if opening == .syncThenLaunch {
-                launchAfterSync = true
-                start(.sync)
-            }
+            // A ready installation becomes Wine before SwiftUI creates a window.
+            if state.ready { try installer.launch(from: .appOpen(state)) }
+            send(.opened(state, updated: updated, wineRunning: installer.wineRunning))
         } catch {
-            feedback.failToOpen(error.localizedDescription, status: status)
+            send(.failedToOpen(error.localizedDescription, status: status))
         }
     }
 
-    func findDownload() async {
-        guard status?.game == false, setupFile == nil else { return }
-        let locations = locations
-        let candidate = await Task.detached { Setup.findDownload(in: locations) }.value
-        if let candidate, setupFile == nil, !working, status?.game == false { pick(candidate) }
+    func send(_ input: InstallerWindow.Input) {
+        for effect in window.handle(input) { run(effect) }
     }
 
-    func pick(_ file: URL) {
-        setupFile = file
-        feedback.clearLaunchFailure()
-        setupProblem = ""
-        checkingSetup = true
-        Task {
-            let result = await Task.detached { Setup.problem(file) }.value
-            guard setupFile == file else { return }
-            setupProblem = result
-            checkingSetup = false
+    private func run(_ effect: InstallerWindow.Effect) {
+        switch effect {
+        case .perform(let action): perform(action)
+        case .handOff:
+            Task {
+                do {
+                    try await handoff.launch()
+                    send(.handedOff)
+                } catch { send(.launchFailed(error.localizedDescription)) }
+            }
+        case .terminate: NSApp.terminate(nil)
+        case .checkSetup(let file):
+            Task {
+                let problem = await Task.detached { Setup.problem(file) }.value
+                send(.setupChecked(file, problem: problem))
+            }
+        case .findDownload:
+            let locations = locations
+            Task { send(.found(await Task.detached { Setup.findDownload(in: locations) }.value)) }
+        case .reveal(let file): NSWorkspace.shared.activateFileViewerSelecting([file])
+        case .remember(let failure):
+            if let failure { UserDefaults.standard.set(failure, forKey: BundleInfo.Defaults.lastLaunchFailure) }
+            else { UserDefaults.standard.removeObject(forKey: BundleInfo.Defaults.lastLaunchFailure) }
+        case .relaunch: relaunch()
         }
     }
 
-    func start(_ action: Action) {
-        guard !working else { return }
-        busy = true
-        switch action {
-        case .engine, .game: installing = true
-        default: installing = false
-        }
-        feedback.progress = .starting
-        showResult = false
-        if case .collectLogs = action { showResult = true }
-
+    private func perform(_ action: Action) {
         // Keep file work off the main actor. One ordered stream delivers the
         // final event after every progress update, even for very short actions.
         let (stream, events) = AsyncThrowingStream<InstallEvent, Error>.makeStream()
@@ -98,40 +93,14 @@ final class Runner {
             }
         }
         Task {
-            var logs: URL?
             do {
-                for try await event in stream {
-                    feedback.progress.apply(event)
-                    if case .collectLogs = action, case .done(let zip) = event { logs = URL(filePath: zip) }
-                }
-            } catch { feedback.progress.fail(error.localizedDescription) }
-            let fresh = await worker.value
-            switch action {
-            case .sync:
-                if !failed {
-                    synced = true
-                    let next = launchAfterSync ? "Opening Obsidian Games…" : "Relaunch to open Obsidian Games again."
-                    feedback.progress.apply(.phase("Sync finished"))
-                    feedback.progress.apply(.step(next))
-                    wineRunning = false
-                }
-            case .collectLogs:
-                if let logs { NSWorkspace.shared.activateFileViewerSelecting([logs]) }
-            default:
-                status = fresh
-                if !failed { feedback.clearLaunchFailure() }
-            }
-            busy = false
-            installing = false
-            if case .sync = action, launchAfterSync {
-                launchAfterSync = false
-                if !failed { launch() }
-            }
-            if status?.game == false { await findDownload() }
+                for try await event in stream { send(.event(event)) }
+            } catch { send(.failed(error.localizedDescription)) }
+            send(.finished(action, fresh: await worker.value))
         }
     }
 
-    func relaunch() {
+    private func relaunch() {
         let config = NSWorkspace.OpenConfiguration()
         config.createsNewApplicationInstance = true
         config.environment = ProcessInfo.processInfo.environment.filter { $0.key.hasPrefix("OG_") }
@@ -139,27 +108,7 @@ final class Runner {
             do {
                 _ = try await NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: config)
                 NSApp.terminate(nil)
-            } catch { feedback.progress.fail("Could not reopen Obsidian Games. Open the app again.") }
-        }
-    }
-
-    func launch() {
-        guard !working else { return }
-        launching = true
-        feedback.clearLaunchFailure()
-        UserDefaults.standard.removeObject(forKey: BundleInfo.Defaults.lastLaunchFailure)
-        Task {
-            do {
-                try await handoff.launch()
-                launching = false
-                launched = true
-                NSApp.terminate(nil)
-            } catch {
-                launching = false
-                let message = error.localizedDescription
-                feedback.failToOpen(message, status: status)
-                UserDefaults.standard.set(message, forKey: BundleInfo.Defaults.lastLaunchFailure)
-            }
+            } catch { send(.relaunchFailed) }
         }
     }
 }

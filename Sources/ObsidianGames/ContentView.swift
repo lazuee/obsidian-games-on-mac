@@ -17,8 +17,8 @@ struct ContentView: View {
     }
 
     private func runInstaller() {
-        if !engineOK { runner.start(.engine) }
-        else if let file = runner.setupFile { runner.start(.game(file)) }
+        if !engineOK { runner.send(.start(.engine)) }
+        else if let file = runner.setupFile { runner.send(.start(.game(file))) }
     }
 
     func choose() {
@@ -29,7 +29,7 @@ struct ContentView: View {
         panel.allowsMultipleSelection = false
         panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
         choosing = true
-        if panel.runModal() == .OK, let url = panel.url { runner.pick(url) }
+        if panel.runModal() == .OK, let url = panel.url { runner.send(.picked(url)) }
         choosing = false
     }
 
@@ -66,19 +66,19 @@ struct ContentView: View {
 
             HStack {
                 if runner.synced {
-                    Button("Relaunch") { runner.relaunch() }
+                    Button("Relaunch") { runner.send(.relaunch) }
                         .keyboardShortcut(.defaultAction)
                         .disabled(runner.working)
                 } else {
-                    Button("Sync \(changes.count) item\(changes.count == 1 ? "" : "s")") { runner.start(.sync) }
+                    Button("Sync \(changes.count) item\(changes.count == 1 ? "" : "s")") { runner.send(.start(.sync)) }
                         .keyboardShortcut(.defaultAction)
                         .disabled(runner.working)
                     if runner.failed {
-                        Button("Open Anyway") { runner.launch() }.disabled(runner.working)
+                        Button("Open Anyway") { runner.send(.launch) }.disabled(runner.working)
                     }
                 }
                 Spacer()
-                Button("Collect Logs") { runner.start(.collectLogs) }
+                Button("Collect Logs") { runner.send(.start(.collectLogs)) }
                     .disabled(runner.working)
             }
         }
@@ -101,9 +101,9 @@ struct ContentView: View {
         .padding(20)
         .frame(width: 540)
         .animation(.easeInOut(duration: 0.2), value: outOfSync)
-        .task { await runner.findDownload() }
+        .task { runner.send(.appeared) }
         .confirmationDialog("Remove everything this app installed?", isPresented: $confirmUninstall) {
-            Button("Uninstall", role: .destructive) { runner.start(.uninstall) }
+            Button("Uninstall", role: .destructive) { runner.send(.start(.uninstall)) }
         } message: {
             Text("Removes the engine, the Wine prefix and the game's files (C:\\ObsidianGames). The downloaded zip stays.")
         }
@@ -150,14 +150,14 @@ struct ContentView: View {
                         Button(choosing ? "Choosing…" : "Choose File…") { choose() }
                     }
                 } else {
-                    Button(runner.launching ? "Launching…" : (runner.launched ? "Launched" : "Launch")) { runner.launch() }
+                    Button(runner.launching ? "Launching…" : (runner.launched ? "Launched" : "Launch")) { runner.send(.launch) }
                         .keyboardShortcut(.defaultAction)
                         .disabled(runner.working)
                 }
                 Spacer()
                 Button("Uninstall…") { confirmUninstall = true }
                     .disabled(runner.working)
-                Button("Collect Logs") { runner.start(.collectLogs) }
+                Button("Collect Logs") { runner.send(.start(.collectLogs)) }
                     .disabled(runner.working)
             }
         }
