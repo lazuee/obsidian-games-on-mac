@@ -49,7 +49,7 @@ final class Runner {
 
     func findDownload() async {
         guard status?.game == false, setupFile == nil else { return }
-        let candidate = await Task.detached { Setup.findDownload() }.value
+        let candidate = await Task.detached { Setup.findDownload(in: Paths.locations) }.value
         if let candidate, setupFile == nil, !working, status?.game == false { pick(candidate) }
     }
 

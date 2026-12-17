@@ -6,7 +6,7 @@ extension Installer {
         try Wine.requireStopped()
         try engine.verifyPrebuilt()
         try verifyEngine()
-        try Setup.withInstaller(file, report: report) { setup in
+        try Setup.withInstaller(file, in: Paths.locations, report: report) { setup in
             report.step("Running the Obsidian Games setup")
             try Paths.build.makeDirectory()
             let log = Paths.build.appending(path: "game-setup.log")

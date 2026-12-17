@@ -6,8 +6,8 @@ package enum Setup {
         name.lowercased().hasPrefix(stem) && name.lowercased().hasSuffix(".exe")
     }
 
-    package static func findDownload() -> URL? {
-        let directory = Paths.path("OG_USER_DOWNLOADS", Paths.home.appending(path: "Downloads"))
+    package static func findDownload(in locations: Locations) -> URL? {
+        let directory = locations.home.appending(path: "Downloads")
         let urls = try? Files.fm.contentsOfDirectory(at: directory.resolvingSymlinksInPath(),
                                                     includingPropertiesForKeys: [.contentModificationDateKey])
         func modified(_ file: URL) -> Date {
@@ -99,14 +99,14 @@ package enum Setup {
         } catch { return error.localizedDescription }
     }
 
-    static func withInstaller(_ file: URL, report: Reporter, run: (URL) throws -> Void) throws {
+    static func withInstaller(_ file: URL, in locations: Locations, report: Reporter, run: (URL) throws -> Void) throws {
         guard file.exists else { throw Failure("\(file.path) is not there.") }
         if !file.isDirectory && file.pathExtension.lowercased() == "zip" {
             try checkSize(file)
             report.step("Extracting \(file.lastPathComponent)")
-            let scratch = Paths.path("OG_GAME_SETUP", Paths.build.appending(path: "game-setup"))
+            let scratch = locations.build.appending(path: "game-setup")
             try Files.temporary(beside: scratch) { dir in
-                try ProcessRunner.run("/usr/bin/ditto", ["-x", "-k", file.path, dir.path], log: Paths.log)
+                try ProcessRunner.run("/usr/bin/ditto", ["-x", "-k", file.path, dir.path], log: report.file)
                 try run(executable(in: dir, extracted: true))
             }
         } else {
