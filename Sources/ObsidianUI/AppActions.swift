@@ -30,12 +30,17 @@ package enum AppActions {
 
     /// Opens a new instance of the app, which reads the bottle afresh, and quits this one.
     package static func relaunch(failed: @escaping () -> Void) {
+        let app = Bundle.main.bundleURL
+        // Since macOS 14 an app opened from the background only becomes active if this one yields
+        // first. The launcher it becomes doesn't show its window until it is active.
+        if let id = Bundle(url: app)?.bundleIdentifier { NSApp.yieldActivation(toApplicationWithBundleIdentifier: id) }
         let config = NSWorkspace.OpenConfiguration()
+        config.activates = true
         config.createsNewApplicationInstance = true
         config.environment = ProcessInfo.processInfo.environment.filter { $0.key.hasPrefix("OG_") }
         Task {
             do {
-                _ = try await NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: config)
+                _ = try await NSWorkspace.shared.openApplication(at: app, configuration: config)
                 NSApp.terminate(nil)
             } catch { failed() }
         }
