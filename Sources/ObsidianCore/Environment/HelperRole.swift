@@ -59,9 +59,21 @@ package enum HelperRole: String, Sendable {
         case "configure": return .perform(.configure)
         case "collect-logs": return .perform(.collectLogs)
         case "uninstall": return .perform(.uninstall)
+        case "clear-data": return .perform(.clearData(try Self.items(args)))
         case "clear-shaders": return .perform(.clearShaders)
         default: throw Failure("Unknown command: \(command)")
         }
+    }
+
+    /// `all`, or the items by name: game, profile, settings, downloads, caches, logs.
+    private static func items(_ args: [String]) throws -> Set<DataItem> {
+        if args == ["all"] { return Set(DataItem.allCases) }
+        let names = DataItem.allCases.map(\.rawValue).joined(separator: ", ")
+        guard !args.isEmpty else { throw Failure("Name what to clear: all, or any of \(names).") }
+        return Set(try args.map { name in
+            guard let item = DataItem(argument: name) else { throw Failure("Unknown data: \(name). Choose all, or any of \(names).") }
+            return item
+        })
     }
 
     private static func renderer(_ args: [String]) -> HelperInvocation? {
