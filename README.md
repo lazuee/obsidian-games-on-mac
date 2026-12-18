@@ -55,11 +55,12 @@ open "/Applications/Obsidian Games.app"
 - [ogbuild](Sources/ObsidianBuild/) builds and archives the app, verifies the prebuilt files and
   rebuilds Wine components. It isn't included in the installed app.
 
-`swift run ogbuild app` builds release copies of the app and `ogctl` with SwiftPM, setting
+`swift run ogbuild app` builds release copies of the app, `ogctl` and the updater with SwiftPM, setting
 the version from `VERSION` and `BUILD_NUMBER`. It then assembles the bundle: an Info.plist
 written from [BundleInfo.swift](Sources/ObsidianCore/Shortcuts/BundleInfo.swift), which the
 generated game apps use too, the icons compiled with `actool`, the prebuilt Wine files,
-[Sparkle](https://sparkle-project.org) and the old updater's script. It signs the bundle, ad hoc by default, and checks the signature, the architecture and the
+[Sparkle](https://sparkle-project.org) with the updater app that runs it (in `Contents/Helpers`,
+kept out of the Dock) and the old updater's script. It signs the bundle, ad hoc by default, and checks the signature, the architecture and the
 prebuilt files.
 
 `swift test` runs the unit tests. Like the app build, it needs Xcode: point `DEVELOPER_DIR` at
