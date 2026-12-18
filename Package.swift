@@ -10,6 +10,7 @@ let package = Package(
         // The product names are the executable names inside the bundle.
         .executable(name: "ObsidianGames", targets: ["ObsidianGames"]),
         .executable(name: "ogctl", targets: ["ObsidianControl"]),
+        .executable(name: "ObsidianUpdater", targets: ["ObsidianUpdater"]),
         .executable(name: "ogbuild", targets: ["ObsidianBuild"]),
     ],
     dependencies: [
@@ -21,11 +22,12 @@ let package = Package(
         .target(name: "ObsidianCore",
                 swiftSettings: [.define("OG_DISTRIBUTION", .when(configuration: .release))]),
         // ogbuild compiles the icons with actool; they are not SwiftPM resources.
-        // ogbuild embeds Sparkle.framework in Contents/Frameworks.
-        .executableTarget(name: "ObsidianGames",
+        .executableTarget(name: "ObsidianGames", dependencies: ["ObsidianCore"], exclude: ["Resources"]),
+        // ogbuild nests it in Contents/Helpers and embeds Sparkle.framework in the app's Contents/Frameworks.
+        .executableTarget(name: "ObsidianUpdater",
                           dependencies: ["ObsidianCore", .product(name: "Sparkle", package: "Sparkle")],
-                          exclude: ["Resources"],
-                          linkerSettings: [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])]),
+                          linkerSettings: [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker",
+                                                         "@executable_path/../../../../Frameworks"])]),
         .executableTarget(name: "ObsidianControl", dependencies: ["ObsidianCore"]),
         .executableTarget(name: "ObsidianBuild", dependencies: ["ObsidianCore"]),
         .testTarget(name: "ObsidianCoreTests", dependencies: ["ObsidianCore"]),

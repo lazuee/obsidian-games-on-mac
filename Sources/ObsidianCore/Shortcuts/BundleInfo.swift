@@ -10,6 +10,8 @@ package enum BundleInfo {
     package static let gameID = "dev.lazuee.ROSOrigin"
     package static let guardID = "dev.lazuee.ObsidianGames.AlphaGuard"
     package static let launcherID = "dev.lazuee.ObsidianGames.launcher"
+    package static let updaterID = "dev.lazuee.ObsidianGames.updater"
+    package static let updaterExecutable = "ObsidianUpdater"
     package static let minimumSystem = "26.0"
     package static let copyright = "Unofficial. Not made, endorsed or supported by Obsidian Games."
     package static let downloadsUsage = "Obsidian Games looks in Downloads for the ROS: Origin installer."
@@ -26,6 +28,12 @@ package enum BundleInfo {
     /// The old patch 028 updater (v1.0.0, v1.0.1) requests this exact name
     /// from the version tag, without the `.zip` extension.
     package static func releaseZip(version: String) -> String { "Obsidian-Games-\(version)" }
+
+    /// The launcher's Check for Updates… (patch 028) opens this app. Its Info.plist keeps it out
+    /// of the Dock from launch on, which the main app cannot do for itself.
+    package static func updater(in app: URL) -> URL {
+        app.appending(path: "Contents/Helpers/\(appName) Updater.app")
+    }
 
     /// The app's UserDefaults keys.
     package enum Defaults {

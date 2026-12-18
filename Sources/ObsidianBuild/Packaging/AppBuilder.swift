@@ -42,7 +42,7 @@ struct AppBuilder {
         try output.makeDirectory()
         let options = ["build", "--configuration", "release", "--arch", "arm64",
                        "--package-path", build.source.path, "--scratch-path", output.appending(path: "swiftpm").path]
-        for product in Self.executables {
+        for product in Self.executables + [BundleInfo.updaterExecutable] {
             try tools.run("/usr/bin/xcrun", ["swift"] + options + ["--product", product],
                           log: output.appending(path: "swift-build.log"))
         }
@@ -64,6 +64,11 @@ struct AppBuilder {
                                          frameworks.appending(path: "Sparkle.framework").path])
         try Self.plist(for: build).write(to: contents.appending(path: "Info.plist"))
         try Files.write("APPL????", to: contents.appending(path: "PkgInfo"))
+        let updater = BundleInfo.updater(in: app).appending(path: "Contents")
+        try Files.copy(bin.appending(path: BundleInfo.updaterExecutable),
+                       to: updater.appending(path: "MacOS/\(BundleInfo.updaterExecutable)"), mode: 0o755)
+        try Self.updaterPlist(for: build).write(to: updater.appending(path: "Info.plist"))
+        try Files.write("APPL????", to: updater.appending(path: "PkgInfo"))
         // The app's own icon sits in Resources; the generated game and
         // AlphaGuard apps take theirs from a folder named for the icon.
         try compileIcon("obsidian-games", into: resources)
@@ -111,7 +116,7 @@ struct AppBuilder {
     /// Inside out: the bundle's seal covers the already signed helper.
     private func sign(_ app: URL) throws {
         let identity = Paths.value("OG_SIGN_IDENTITY") ?? "-"
-        for target in [HelperRole.cli.executable(in: app), app] {
+        for target in [HelperRole.cli.executable(in: app), BundleInfo.updater(in: app), app] {
             try tools.run("/usr/bin/codesign", ["--force", "--sign", identity, "--timestamp=none", target.path])
         }
     }
@@ -142,6 +147,18 @@ struct AppBuilder {
         ]
     }
 
+    /// Sparkle reads the feed, key and version from the outer app, the host bundle it updates.
+    static func updaterPlist(for build: Build) throws -> Data {
+        try PropertyListSerialization.data(fromPropertyList: [
+            "CFBundleExecutable": BundleInfo.updaterExecutable, "CFBundleIdentifier": BundleInfo.updaterID,
+            "CFBundleName": "\(name) Updater", "CFBundlePackageType": "APPL",
+            "CFBundleInfoDictionaryVersion": "6.0", "CFBundleDevelopmentRegion": "en",
+            "CFBundleShortVersionString": build.version, "CFBundleVersion": build.buildNumber,
+            "LSArchitecturePriority": ["arm64"], "LSMinimumSystemVersion": BundleInfo.minimumSystem,
+            "NSHighResolutionCapable": true, "LSUIElement": true,
+        ] as [String: Any], format: .xml, options: 0)
+    }
+
     /// The Info.plist of an app this tool built, nil for any other app.
     static func info(of app: URL) -> NSDictionary? {
         let info = NSDictionary(contentsOf: app.appending(path: "Contents/Info.plist"))
@@ -156,9 +173,10 @@ struct AppBuilder {
             try populate(stage)
             try tools.run("/usr/bin/codesign", ["--verify", "--strict", "--deep", stage.path])
             let bin = stage.appending(path: "Contents/MacOS")
-            for tool in Self.executables {
-                guard try tools.output("/usr/bin/lipo", ["-archs", bin.appending(path: tool).path]) == "arm64" else {
-                    throw Failure("Unexpected architecture for \(tool).")
+            let updater = BundleInfo.updater(in: stage).appending(path: "Contents/MacOS/\(BundleInfo.updaterExecutable)")
+            for tool in Self.executables.map({ bin.appending(path: $0) }) + [updater] {
+                guard try tools.output("/usr/bin/lipo", ["-archs", tool.path]) == "arm64" else {
+                    throw Failure("Unexpected architecture for \(tool.lastPathComponent).")
                 }
             }
             try tools.run(HelperRole.cli.executable(in: stage).path, ["verify-resources"])
