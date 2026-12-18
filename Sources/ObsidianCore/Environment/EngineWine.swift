@@ -55,7 +55,7 @@ struct EngineWine: Wine {
                 "WINEPRELOADERAPPNAME": info?["CFBundleName"] as? String ?? BundleInfo.appName,
                 "WINE_MAC_APP_BUNDLE": app.path, "WINE_MAC_MTLD3D_WRITER": locations.writer.path,
                 "WINE_MAC_LAUNCHER_CONFIG": locations.config.path, "WINE_MAC_LAUNCHER_VERSION": build.version,
-                "WINE_MAC_UPDATE_APP": BundleInfo.updater(in: build.installedApp).path,
+                "WINE_MAC_UPDATE_APP": BundleInfo.helper(in: build.installedApp).path,
                 "WINE_MAC_QUIT_SERVER": layout.server.path, "WINE_MAC_FORCE_QUIT": "1",
                 "WINE_MSGBOX_AUTO_OK": "Are you sure you want to quit the game?",
             ]) { _, new in new }

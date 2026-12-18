@@ -47,7 +47,7 @@ final class Updater: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard let app, app.bundleIdentifier == BundleInfo.installerID else {
-            NSLog("Obsidian Games Updater must run inside Obsidian Games.app.")
+            NSLog("Obsidian Games Helper must run inside Obsidian Games.app.")
             NSApp.terminate(nil)
             return
         }

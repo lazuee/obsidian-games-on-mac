@@ -9,13 +9,13 @@ enum Entry {
     }
 
     /// A launcher started before this version asks the main app to check for updates.
-    /// Hand that to the updater app instead of opening the installer.
+    /// Hand that to the helper app instead of opening the installer.
     private static func forwardToUpdater() -> Never {
         let config = NSWorkspace.OpenConfiguration()
         config.createsNewApplicationInstance = true
         config.arguments = Array(CommandLine.arguments.dropFirst())
         let opened = DispatchSemaphore(value: 0)
-        NSWorkspace.shared.openApplication(at: BundleInfo.updater(in: Bundle.main.bundleURL),
+        NSWorkspace.shared.openApplication(at: BundleInfo.helper(in: Bundle.main.bundleURL),
                                            configuration: config) { _, _ in opened.signal() }
         opened.wait()
         exit(0)

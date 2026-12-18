@@ -10,8 +10,8 @@ package enum BundleInfo {
     package static let gameID = "dev.lazuee.ROSOrigin"
     package static let guardID = "dev.lazuee.ObsidianGames.AlphaGuard"
     package static let launcherID = "dev.lazuee.ObsidianGames.launcher"
-    package static let updaterID = "dev.lazuee.ObsidianGames.updater"
-    package static let updaterExecutable = "ObsidianUpdater"
+    package static let helperID = "dev.lazuee.ObsidianGames.helper"
+    package static let helperExecutable = "ObsidianHelper"
     package static let minimumSystem = "26.0"
     package static let copyright = "Unofficial. Not made, endorsed or supported by Obsidian Games."
     package static let downloadsUsage = "Obsidian Games looks in Downloads for the ROS: Origin installer."
@@ -31,8 +31,8 @@ package enum BundleInfo {
 
     /// The launcher's Check for Updates… (patch 028) opens this app. Its Info.plist keeps it out
     /// of the Dock from launch on, which the main app cannot do for itself.
-    package static func updater(in app: URL) -> URL {
-        app.appending(path: "Contents/Helpers/\(appName) Updater.app")
+    package static func helper(in app: URL) -> URL {
+        app.appending(path: "Contents/Helpers/\(appName) Helper.app")
     }
 
     /// The app's UserDefaults keys.

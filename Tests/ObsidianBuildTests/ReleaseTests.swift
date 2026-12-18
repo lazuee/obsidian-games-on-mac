@@ -82,13 +82,13 @@ private func value(_ path: String, in document: XMLDocument) throws -> String? {
     #expect(error?.errorDescription == "Invalid workflow output: name.")
 }
 
-@Test func theUpdaterStaysOutOfTheDockFromLaunch() throws {
+@Test func theHelperStaysOutOfTheDockFromLaunch() throws {
     let folder = FileManager.default.temporaryDirectory.appending(path: "og-tests-\(UUID())")
     let build = Build(checkout: false, source: folder, prebuilt: folder, patches: folder, tool: folder,
                       engine: .current, version: "1.2.3", buildNumber: "1.2.3", installedApp: folder, environment: [:])
-    let plist = try AppBuilder.updaterPlist(for: build)
+    let plist = try AppBuilder.helperPlist(for: build)
     let info = try #require(try PropertyListSerialization.propertyList(from: plist, format: nil) as? [String: Any])
     #expect(info["LSUIElement"] as? Bool == true)
-    #expect(info["CFBundleExecutable"] as? String == BundleInfo.updaterExecutable)
+    #expect(info["CFBundleExecutable"] as? String == BundleInfo.helperExecutable)
     #expect(info["CFBundleIdentifier"] as? String != BundleInfo.installerID)
 }
