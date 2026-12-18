@@ -8,9 +8,9 @@ Obsidian Games on Mac sets up CrossOver 26 Wine (x86_64 under Rosetta) to run
 ROS: Origin through the Obsidian Games launcher on Apple silicon.
 
 `Package.swift` is the only build definition. It builds `Sources/<target>/`:
-`ObsidianCore` (shared runtime), `ObsidianUI` (SwiftUI the windows share),
-`ObsidianGames` (the SwiftUI app, with its icons in `Resources/`), `ObsidianControl` (the `ogctl` runtime CLI),
-`ObsidianHelper` (the Dockless helper app in `Contents/Helpers/` that runs Sparkle) and
+`ObsidianCore` (shared runtime), `ObsidianUI` (SwiftUI shared by the app and the
+helper), `ObsidianGames` (the SwiftUI app, with its icons in `Resources/`), `ObsidianControl` (the `ogctl` runtime CLI),
+`ObsidianHelper` (the Dockless helper app in `Contents/Helpers/`: Sparkle and Clear Data) and
 `ObsidianBuild` (the `ogbuild` build CLI). `swift run ogbuild app` compiles the
 app, `ogctl` and the helper with SwiftPM and assembles the bundle: Info.plist from
 `BundleInfo.swift`, icons via `actool`, the Wine components in `prebuilt/`

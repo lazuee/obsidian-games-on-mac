@@ -61,7 +61,13 @@ struct ExecutableLayout {
 
     init(executable: URL, checkoutRoot: @autoclosure () -> URL?, bottleResources: @autoclosure () -> URL) {
         let role = HelperRole(executable: executable)
-        let bin = executable.parent
+        var bin = executable.parent
+        // The Dockless helper app in Contents/Helpers clears data with the app's own files.
+        let helpers = bin.parent.parent.parent
+        if bin.lastPathComponent == "MacOS", bin.parent.lastPathComponent == "Contents",
+           helpers.lastPathComponent == "Helpers", helpers.parent.lastPathComponent == "Contents" {
+            bin = helpers.parent.appending(path: "MacOS")
+        }
         checkout = bin.lastPathComponent != "MacOS" || bin.parent.lastPathComponent != "Contents"
         ogctl = bin.appending(path: HelperRole.cli.rawValue)
         tool = role == .bottle ? executable : ogctl

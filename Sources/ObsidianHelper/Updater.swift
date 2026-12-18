@@ -4,6 +4,7 @@ import Sparkle
 
 /// Patch 028 opens this app with `--check-for-updates <launcher pid>`. It updates the Obsidian
 /// Games app it sits in: Sparkle checks, shows the release notes and installs, then this app quits.
+/// Patch 034 opens it with `--clear-data` instead (ClearDataHelper).
 @main
 @MainActor
 final class Updater: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
@@ -25,11 +26,24 @@ final class Updater: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         return pid
     }()
 
+    private static var clearing: ClearDataHelper?
+
     static func main() {
-        let updater = Updater()
-        shared = updater
-        NSApplication.shared.delegate = updater
         NSApplication.shared.mainMenu = menu()
+        if let request = ClearDataRequest(arguments: CommandLine.arguments) {
+            guard ClearDataHelper.claimWindow() else {
+                ClearDataHelper.showExistingWindow()
+                exit(0)
+            }
+            let helper = ClearDataHelper(request, app: Bundle.main.bundleURL.deletingLastPathComponent()
+                .deletingLastPathComponent().deletingLastPathComponent())
+            clearing = helper
+            NSApplication.shared.delegate = helper
+        } else {
+            let updater = Updater()
+            shared = updater
+            NSApplication.shared.delegate = updater
+        }
         NSApplication.shared.run()
     }
 

@@ -21,6 +21,14 @@ private func layout(_ path: String, root: URL? = checkout) -> ExecutableLayout {
     }
 }
 
+@Test func theHelperAppUsesTheAppsHelperAndResources() {
+    let helper = layout("Moved.app/Contents/Helpers/Obsidian Games Helper.app/Contents/MacOS/ObsidianHelper")
+    let contents = home.appending(path: "Moved.app/Contents")
+    #expect(!helper.checkout)
+    #expect(helper.source == contents.appending(path: "Resources"))
+    #expect(helper.ogctl == contents.appending(path: "MacOS/ogctl"))
+}
+
 @Test func theBottleCopiesItselfWhileShortcutsReadTheBottlesResources() {
     let writer = layout("Moved.app/Contents/MacOS/bottle")
     #expect(writer.tool == home.appending(path: "Moved.app/Contents/MacOS/bottle"))

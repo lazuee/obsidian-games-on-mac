@@ -1,0 +1,90 @@
+import AppKit
+import ObsidianCore
+import ObsidianUI
+import SwiftUI
+
+/// Patch 034 opens this app with `--clear-data <launcher pid>`. Unlike the main app it has no
+/// Dock icon, so the launcher's Dock icon stays the only one.
+@MainActor
+final class ClearDataHelper: NSObject, NSApplicationDelegate, NSWindowDelegate {
+    private let request: ClearDataRequest
+    private let app: URL
+    private var runner: ClearDataRunner?
+    private var window: NSWindow?
+    private var launcherActivation: (any NSObjectProtocol)?
+
+    private static let show = Notification.Name("\(BundleInfo.helperID).clear-data.show")
+
+    /// Each click on Clear Data… opens a new copy of this app. The first holds this lock for
+    /// as long as it runs; later copies bring its window forward and quit.
+    static func claimWindow() -> Bool {
+        let lock = URL(filePath: NSTemporaryDirectory()).appending(path: "\(BundleInfo.helperID).clear-data.lock")
+        let fd = open(lock.path, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0o600)
+        guard fd >= 0 else { return true }
+        if flock(fd, LOCK_EX | LOCK_NB) == 0 { return true }
+        close(fd)
+        return false
+    }
+
+    static func showExistingWindow() {
+        DistributedNotificationCenter.default().postNotificationName(show, object: nil, userInfo: nil,
+                                                                     deliverImmediately: true)
+    }
+
+    init(_ request: ClearDataRequest, app: URL) {
+        self.request = request
+        self.app = app
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        guard Bundle(url: app)?.bundleIdentifier == BundleInfo.installerID else {
+            NSLog("Obsidian Games Helper must run inside Obsidian Games.app.")
+            NSApp.terminate(nil)
+            return
+        }
+        let runner = ClearDataRunner(request, app: app)
+        self.runner = runner
+        let window = NSWindow(contentViewController: NSHostingController(rootView: ClearDataView(runner: runner)))
+        window.title = "Clear Data"
+        window.styleMask = [.titled, .closable]
+        window.delegate = self
+        window.center()
+        self.window = window
+        bringForward()
+        followLauncher()
+        DistributedNotificationCenter.default().addObserver(self, selector: #selector(showAgain),
+                                                            name: Self.show, object: nil)
+    }
+
+    // Patch 034 yields activation to this app; even if macOS declines, show the window in front.
+    private func bringForward() {
+        NSApp.activate()
+        window?.makeKeyAndOrderFront(nil)
+        window?.orderFrontRegardless()
+    }
+
+    @objc private func showAgain(_ note: Notification) { bringForward() }
+
+    /// Without a Dock icon the window could not be brought back from behind the launcher.
+    private func followLauncher() {
+        guard let launcher = request.launcher else { return }
+        launcherActivation = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+        ) { note in
+            let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            guard app?.processIdentifier == launcher else { return }
+            MainActor.assumeIsolated { self.window?.orderFrontRegardless() }
+        }
+    }
+
+    /// Closing is Cancel, but not once the launcher is asked to quit: stopping halfway would
+    /// leave some files removed and nothing open.
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        guard let runner else { return true }
+        return runner.window.choosing || runner.window.phase == .failed
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        NSApp.terminate(nil)
+    }
+}

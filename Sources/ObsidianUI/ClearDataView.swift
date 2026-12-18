@@ -36,6 +36,70 @@ struct ClearDataList: View {
     }
 }
 
+/// Opened in the helper app by the launcher's Clear Data… button. Nothing is removed until Remove.
+package struct ClearDataView: View {
+    let runner: ClearDataRunner
+
+    package init(runner: ClearDataRunner) { self.runner = runner }
+
+    package var body: some View {
+        let window = runner.window
+        VStack(alignment: .leading, spacing: 14) {
+            header("trash", "Clear Data",
+                   "Quit the game first. Remove closes Obsidian Games, then removes what you check.")
+            GroupBox {
+                ClearDataList(isOn: { item in
+                    Binding(get: { runner.window.selection.contains(item) }, set: { _ in runner.send(.toggle(item)) })
+                }, disabled: !window.choosing)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(4)
+            }
+            if window.progress.phase.isEmpty {
+                Text(window.selection.contains(.game)
+                     ? "The installer opens afterward." : "Obsidian Games opens again afterward.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+            progress(window)
+            HStack {
+                if window.phase == .failed {
+                    Button("Open Obsidian Games") { runner.send(.reopen) }.keyboardShortcut(.defaultAction)
+                    Spacer()
+                    Button("Quit") { runner.send(.cancel) }
+                } else {
+                    Button("Cancel") { runner.send(.cancel) }
+                        .keyboardShortcut(.cancelAction)
+                        .disabled(!window.choosing)
+                    Spacer()
+                    Button("Remove", role: .destructive) { runner.send(.clear) }
+                        .disabled(!window.canClear)
+                }
+            }
+        }
+        .padding(20)
+        .frame(width: 540)
+        .task { NSApp.activate() }
+    }
+
+    @ViewBuilder private func progress(_ window: ClearDataWindow) -> some View {
+        let progress = window.progress
+        if !progress.phase.isEmpty {
+            GroupBox {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(progress.phase).font(.headline)
+                    if window.phase == .closing || window.phase == .clearing {
+                        ProgressView().progressViewStyle(.linear)
+                    }
+                    if !progress.step.isEmpty { Text(progress.step).font(.callout).foregroundStyle(.secondary) }
+                    if !progress.warning.isEmpty { Notice(text: progress.warning, tint: .orange) }
+                    if progress.failed { Notice(text: progress.problem) }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(4)
+            }
+        }
+    }
+}
+
 /// The installer's Uninstall…: the same choices, starting from what Uninstall always removed.
 package struct UninstallSheet: View {
     let remove: (Set<DataItem>) -> Void

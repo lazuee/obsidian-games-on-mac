@@ -64,6 +64,8 @@ private extension Installer {
         // Check for Updates… opens the Dockless helper inside the installed app, not the app itself.
         #expect(command.environment["WINE_MAC_UPDATE_APP"]
             == installer.build.installedApp.appending(path: "Contents/Helpers/Obsidian Games Helper.app").path)
+        // So does Clear Data…, under its own name so an older helper never gets the button.
+        #expect(command.environment["WINE_MAC_CLEAR_DATA_APP"] == command.environment["WINE_MAC_UPDATE_APP"])
         #expect(command.log == installer.locations.wineLog)
         // Without the launcher's own app, Wine starts from the bottle.
         #expect(command.loader == installer.engine.layout.wine)
