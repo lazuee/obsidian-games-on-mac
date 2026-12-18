@@ -158,7 +158,7 @@ package struct Installer: Sendable {
             report.step("Removing the engine, prefix and game files")
             try Files.fm.removeItem(at: bottle)
         }
-        try removeLegacyConfig()
+        try removeLegacyFiles()
         try Files.removeFile(locations.ready)
         try Files.removeFile(locations.config)
         rmdir(locations.support.path)

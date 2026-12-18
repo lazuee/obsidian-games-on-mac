@@ -19,8 +19,7 @@ extension Installer {
                 }
                 try checkEngineDestination()
             }
-            try restoreStubs()
-            try removeLegacyConfig()
+            try removeLegacyFiles()
         }
 
         try AppBundles.writeBottle(in: locations, build: build)
@@ -49,7 +48,8 @@ extension Installer {
         }
     }
 
-    private func checkEngineDestination() throws {
+    /// Refuses to replace an engine folder this app can't recognize as one it unpacked.
+    func checkEngineDestination() throws {
         let layout = engine.layout, root = layout.root
         if locations.prefix.isDirectory { try Files.requireOutside(root, of: locations.prefix) }
         try locations.checkReplacement(of: root)
@@ -82,8 +82,15 @@ extension Installer {
         }
     }
 
+    /// Undoes what older releases left in the bottle. Only files identified by
+    /// hash as exactly what they shipped are changed; anything else is the user's.
+    func removeLegacyFiles() throws {
+        try restoreStubs()
+        let config = locations.support.appending(path: "dxvk.conf")
+        if config.regularFile, try Files.sha256(config) == engine.descriptor.legacyConfig { try Files.removeFile(config) }
+    }
+
     // Older releases installed these overrides directly into the prefix.
-    // Keep anything that cannot be identified as one of those exact files.
     private func restoreStubs() throws {
         for (name, hashes) in engine.descriptor.legacy {
             let file = locations.prefix.appending(path: "drive_c/windows/system32/\(name)")
@@ -97,10 +104,5 @@ extension Installer {
                 try Files.removeFile(backup)
             }
         }
-    }
-
-    func removeLegacyConfig() throws {
-        let file = locations.support.appending(path: "dxvk.conf")
-        if file.regularFile, try Files.sha256(file) == engine.descriptor.legacyConfig { try Files.removeFile(file) }
     }
 }
