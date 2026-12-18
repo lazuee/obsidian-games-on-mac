@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import OGBuild
+@testable import ObsidianBuild
 @testable import ObsidianCore
 
 private let signature = String(repeating: "A", count: 86) + "=="

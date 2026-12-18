@@ -9,11 +9,12 @@ ROS: Origin through the Obsidian Games launcher on Apple silicon.
 
 `Package.swift` is the only build definition. It builds `Sources/<target>/`:
 `ObsidianCore` (shared runtime), `ObsidianGames` (the SwiftUI app, with its
-icons in `Resources/`), `OGCtl` (the `ogctl` runtime CLI) and `OGBuild` (the
-`ogbuild` build CLI). `swift run ogbuild app` compiles the app and `ogctl`
-with SwiftPM and assembles the bundle: Info.plist from `BundleInfo.swift`,
-icons via `actool`, the Wine components in `prebuilt/` (built from numbered
-patches in `patches/`) and `scripts/bundle-command.sh`, the only script.
+icons in `Resources/`), `OGCtl` (the `ogctl` runtime CLI) and
+`ObsidianBuild` (the `ogbuild` build CLI). `swift run ogbuild app` compiles the
+app and `ogctl` with SwiftPM and assembles the bundle: Info.plist from
+`BundleInfo.swift`, icons via `actool`, the Wine components in `prebuilt/`
+(built from numbered patches in `patches/`) and `scripts/bundle-command.sh`,
+the only script.
 
 - Don't add an Xcode project or other build definitions; change `Package.swift`
   and `ogbuild` instead.
@@ -46,7 +47,7 @@ patches in `patches/`) and `scripts/bundle-command.sh`, the only script.
 
 ## Testing
 
-- `swift test` runs `Tests/ObsidianCoreTests` and `Tests/OGBuildTests` and must pass
+- `swift test` runs `Tests/ObsidianCoreTests` and `Tests/ObsidianBuildTests` and must pass
   before any commit.
   It needs Xcode (set `DEVELOPER_DIR`); the Command Line Tools lack the
   Testing module. Tests must never touch a real bottle, the real

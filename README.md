@@ -52,7 +52,7 @@ open "/Applications/Obsidian Games.app"
   are compiled by `ogbuild`, not by SwiftPM.
 - [ogctl](Sources/OGCtl/) runs the same installation, repair and launch commands without the UI.
   The app carries a copy in `Contents/MacOS`.
-- [ogbuild](Sources/OGBuild/) builds and archives the app, verifies the prebuilt files and
+- [ogbuild](Sources/ObsidianBuild/) builds and archives the app, verifies the prebuilt files and
   rebuilds Wine components. It isn't included in the installed app.
 
 `swift run ogbuild app` builds release copies of the app and `ogctl` with SwiftPM, setting
@@ -218,7 +218,7 @@ To install a build outside `/Applications`, set `OG_APP_INSTALL` to a temporary 
 before running `swift run ogbuild app --install`. Check for Updates… updates the app at
 that path if you also set it when launching. This changes only the app destination, not the bottle location.
 
-The [Swift workflow commands](Sources/OGBuild/CI/) select Wine components, check the SDK,
+The [Swift workflow commands](Sources/ObsidianBuild/CI/) select Wine components, check the SDK,
 stage and verify build artifacts, validate release tags and package the app. GitHub Actions
 handles scheduling, caching, uploads and publishing.
 

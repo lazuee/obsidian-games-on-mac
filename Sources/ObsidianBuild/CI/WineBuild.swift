@@ -48,10 +48,10 @@ enum WineBuild {
     static func affected(by paths: [String]) -> Set<Component> {
         var picked = Set<Component>()
         for path in paths {
-            if path.hasPrefix("Sources/OGBuild/CI/") || path == "Sources/OGBuild/Components/RendererBuilder.swift" { continue }
+            if path.hasPrefix("Sources/ObsidianBuild/CI/") || path == "Sources/ObsidianBuild/Components/RendererBuilder.swift" { continue }
             // Packaging assembles the app bundle; Wine components never use it.
-            if path.hasPrefix("Sources/OGBuild/Packaging/") { continue }
-            if path == "Package.swift" || path.hasPrefix("Sources/OGBuild/") ||
+            if path.hasPrefix("Sources/ObsidianBuild/Packaging/") { continue }
+            if path == "Package.swift" || path.hasPrefix("Sources/ObsidianBuild/") ||
                 path == "Sources/ObsidianCore/Environment/Paths.swift" ||
                 // WineToolchain builds for BundleInfo's deployment target.
                 path == "Sources/ObsidianCore/Shortcuts/BundleInfo.swift" ||
