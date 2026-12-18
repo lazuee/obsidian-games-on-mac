@@ -2,6 +2,8 @@ import Foundation
 
 package enum Action: Equatable, Sendable {
     case engine, game(URL), configure, patches, sync, uninstall
+    /// Removes what the user chose. Uninstall is the game and the settings.
+    case clearData(Set<DataItem>)
     /// Zips the logs to the Desktop. Its done event carries the zip's path,
     /// for the caller to show.
     case collectLogs
@@ -85,7 +87,10 @@ package struct Installer: Sendable {
                 try Settings.writeDefaults(locations)
                 try configure()
             }
-        case .uninstall: try run(action, owning: .removal) { try uninstall() }
+        case .uninstall: try run(action, owning: .removal) { try clear(DataItem.uninstall) }
+        case .clearData(let items):
+            let owning: AppBundles.Ownership = items.contains(.game) ? .removal : items.contains(.profile) ? .bottle : .nothing
+            try run(action, owning: owning) { try clear(items) }
         case .copyScripts(let files):
             try run(action, owning: .bottle) { try ResourceSync.copyScripts(files, in: locations) }
         case .clearShaders:
@@ -146,21 +151,5 @@ package struct Installer: Sendable {
         report.step("Configuring the bottle")
         let missing = try Registry(locations).apply(via: wine)
         guard missing.isEmpty else { throw Failure("Settings did not take: \(missing.joined(separator: ", ")).") }
-    }
-
-    private func uninstall() throws {
-        report.send(.phase("Removing"))
-        let bottle = locations.bottle
-        // A missing bottle still leaves settings behind to remove.
-        if bottle.exists {
-            try wine.requireStopped()
-            try LauncherData(locations: locations).preserveBeforeRemoval()
-            report.step("Removing the engine, prefix and game files")
-            try Files.fm.removeItem(at: bottle)
-        }
-        try removeLegacyFiles()
-        try Files.removeFile(locations.ready)
-        try Files.removeFile(locations.config)
-        rmdir(locations.support.path)
     }
 }
