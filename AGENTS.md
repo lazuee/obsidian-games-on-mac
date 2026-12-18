@@ -9,7 +9,7 @@ ROS: Origin through the Obsidian Games launcher on Apple silicon.
 
 `Package.swift` is the only build definition. It builds `Sources/<target>/`:
 `ObsidianCore` (shared runtime), `ObsidianGames` (the SwiftUI app, with its
-icons in `Resources/`), `OGCtl` (the `ogctl` runtime CLI) and
+icons in `Resources/`), `ObsidianControl` (the `ogctl` runtime CLI) and
 `ObsidianBuild` (the `ogbuild` build CLI). `swift run ogbuild app` compiles the
 app and `ogctl` with SwiftPM and assembles the bundle: Info.plist from
 `BundleInfo.swift`, icons via `actool`, the Wine components in `prebuilt/`

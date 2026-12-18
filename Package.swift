@@ -9,7 +9,7 @@ let package = Package(
     products: [
         // The product names are the executable names inside the bundle.
         .executable(name: "ObsidianGames", targets: ["ObsidianGames"]),
-        .executable(name: "ogctl", targets: ["OGCtl"]),
+        .executable(name: "ogctl", targets: ["ObsidianControl"]),
         .executable(name: "ogbuild", targets: ["ObsidianBuild"]),
     ],
     dependencies: [
@@ -26,7 +26,7 @@ let package = Package(
                           dependencies: ["ObsidianCore", .product(name: "Sparkle", package: "Sparkle")],
                           exclude: ["Resources"],
                           linkerSettings: [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])]),
-        .executableTarget(name: "OGCtl", dependencies: ["ObsidianCore"]),
+        .executableTarget(name: "ObsidianControl", dependencies: ["ObsidianCore"]),
         .executableTarget(name: "ObsidianBuild", dependencies: ["ObsidianCore"]),
         .testTarget(name: "ObsidianCoreTests", dependencies: ["ObsidianCore"]),
         .testTarget(name: "ObsidianBuildTests", dependencies: ["ObsidianBuild", "ObsidianCore"]),

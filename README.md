@@ -50,7 +50,7 @@ open "/Applications/Obsidian Games.app"
   original files. Run `swift run ogbuild describe` to inspect those values as JSON.
 - [ObsidianGames](Sources/ObsidianGames/) is the SwiftUI app. Its [icons](Sources/ObsidianGames/Resources/)
   are compiled by `ogbuild`, not by SwiftPM.
-- [ogctl](Sources/OGCtl/) runs the same installation, repair and launch commands without the UI.
+- [ogctl](Sources/ObsidianControl/) runs the same installation, repair and launch commands without the UI.
   The app carries a copy in `Contents/MacOS`.
 - [ogbuild](Sources/ObsidianBuild/) builds and archives the app, verifies the prebuilt files and
   rebuilds Wine components. It isn't included in the installed app.
