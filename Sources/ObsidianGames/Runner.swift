@@ -1,5 +1,6 @@
 import AppKit
 import ObsidianCore
+import ObsidianUI
 import Observation
 
 /// Runs what InstallerWindow decides: the actions, the launch and AppKit.
@@ -58,42 +59,12 @@ final class Runner {
         case .remember(let failure):
             if let failure { UserDefaults.standard.set(failure, forKey: BundleInfo.Defaults.lastLaunchFailure) }
             else { UserDefaults.standard.removeObject(forKey: BundleInfo.Defaults.lastLaunchFailure) }
-        case .relaunch: relaunch()
+        case .relaunch: AppActions.relaunch { self.send(.relaunchFailed) }
         }
     }
 
     private func perform(_ action: Action) {
-        // Keep file work off the main actor. One ordered stream delivers the
-        // final event after every progress update, even for very short actions.
-        let (stream, events) = AsyncThrowingStream<InstallEvent, Error>.makeStream()
-        let locations = locations
-        let worker = Task.detached(priority: .userInitiated) { () -> EngineStatus? in
-            do {
-                let status = try Installer(locations, Paths.build) { events.yield($0) }.perform(action)
-                events.finish()
-                return status
-            } catch {
-                events.finish(throwing: error)
-                return try? Installer(locations, Paths.build).status()
-            }
-        }
-        Task {
-            do {
-                for try await event in stream { send(.event(event)) }
-            } catch { send(.failed(error.localizedDescription)) }
-            send(.finished(action, fresh: await worker.value))
-        }
-    }
-
-    private func relaunch() {
-        let config = NSWorkspace.OpenConfiguration()
-        config.createsNewApplicationInstance = true
-        config.environment = ProcessInfo.processInfo.environment.filter { $0.key.hasPrefix("OG_") }
-        Task {
-            do {
-                _ = try await NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: config)
-                NSApp.terminate(nil)
-            } catch { send(.relaunchFailed) }
-        }
+        AppActions.perform(action, event: { self.send(.event($0)) }, failed: { self.send(.failed($0)) },
+                           finished: { self.send(.finished(action, fresh: $0)) })
     }
 }

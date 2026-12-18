@@ -1,4 +1,5 @@
 import ObsidianCore
+import ObsidianUI
 import SwiftUI
 import UniformTypeIdentifiers
 

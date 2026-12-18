@@ -22,7 +22,9 @@ let package = Package(
         .target(name: "ObsidianCore",
                 swiftSettings: [.define("OG_DISTRIBUTION", .when(configuration: .release))]),
         // ogbuild compiles the icons with actool; they are not SwiftPM resources.
-        .executableTarget(name: "ObsidianGames", dependencies: ["ObsidianCore"], exclude: ["Resources"]),
+        // SwiftUI the windows share.
+        .target(name: "ObsidianUI", dependencies: ["ObsidianCore"]),
+        .executableTarget(name: "ObsidianGames", dependencies: ["ObsidianCore", "ObsidianUI"], exclude: ["Resources"]),
         // ogbuild nests it in Contents/Helpers and embeds Sparkle.framework in the app's Contents/Frameworks.
         .executableTarget(name: "ObsidianHelper",
                           dependencies: ["ObsidianCore", .product(name: "Sparkle", package: "Sparkle")],
