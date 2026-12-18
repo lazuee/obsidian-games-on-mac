@@ -59,8 +59,8 @@ open "/Applications/Obsidian Games.app"
 the version from `VERSION` and `BUILD_NUMBER`. It then assembles the bundle: an Info.plist
 written from [BundleInfo.swift](Sources/ObsidianCore/Shortcuts/BundleInfo.swift), which the
 generated game apps use too, the icons compiled with `actool`, the prebuilt Wine files,
-[Sparkle](https://sparkle-project.org) with the helper app that runs it (in `Contents/Helpers`,
-kept out of the Dock) and the old updater's script. It signs the bundle, ad hoc by default, and checks the signature, the architecture and the
+[Sparkle](https://sparkle-project.org) with the helper app that runs it and the Clear Data window
+(in `Contents/Helpers`, kept out of the Dock) and the old updater's script. It signs the bundle, ad hoc by default, and checks the signature, the architecture and the
 prebuilt files.
 
 `swift test` runs the unit tests. Like the app build, it needs Xcode: point `DEVELOPER_DIR` at
@@ -147,6 +147,23 @@ If an update is available, its release notes appear. Choose **Install Update** t
 it, then close the game and choose **Install and Relaunch**: the launcher quits, the app in
 Applications is replaced and opened again. It syncs the bottle, then opens the launcher.
 Your game and settings stay. You don’t need to uninstall the game first.
+
+#### Clear data
+
+In **Settings…**, click **Clear Data…**. Check what to remove, then click **Remove**:
+
+| Item | Removes |
+|---|---|
+| Game and Wine engine | The engine, the Wine prefix and the game's files |
+| Launcher account | Your sign-in and launcher data |
+| Settings | `config.conf` and the app's preferences |
+| Downloaded engine | The Wine engine archive |
+| Caches | Compiled shaders and other caches |
+| Logs | `install.log` and `wine.log` |
+
+Quit the game first. Nothing is removed until you click **Remove**, which closes the
+launcher. If you removed the game, the installer opens afterward. Otherwise the launcher
+opens again. Removing the launcher account signs you out.
 
 #### Update or repair an installation
 
@@ -245,8 +262,9 @@ git push origin v0.0.2
 
 ### Uninstall
 
-Quit the game and launcher. In the installer, click **Uninstall…**, then **Uninstall**.
-If the app opens the launcher instead, run this in Terminal:
+Quit the game and launcher. In the installer, click **Uninstall…**, check what to remove,
+then click **Remove**. If the app opens the launcher instead, use
+**Settings… → Clear Data…** and check everything, or run this in Terminal:
 
 ```bash
 "/Applications/Obsidian Games.app/Contents/MacOS/ogctl" uninstall
@@ -256,9 +274,14 @@ From the repository root, `swift run ogctl uninstall` does the same thing. The o
 `Contents/Resources/scripts/build.sh` command still forwards to `ogctl` for compatibility
 with existing launchers.
 
-Uninstall removes the engine, Wine prefix, game files and `config.conf`. Your downloads stay
-where they are. The launcher profile stays in `~/Library/Application Support/Obsidian Games/data/`.
-Move `/Applications/Obsidian Games.app` to the Trash to remove the app itself. No restart is needed.
+`ogctl uninstall` removes the engine, Wine prefix, game files and `config.conf`.
+The launcher profile stays in `~/Library/Application Support/Obsidian Games/data/`.
+`ogctl clear-data all` removes everything the app created; name items instead of `all`
+to remove only those (`game`, `profile`, `settings`, `downloads`, `caches`, `logs`).
+The installer zips you downloaded stay where they are.
+
+Moving `/Applications/Obsidian Games.app` to the Trash removes only the app. Clear its data
+first. No restart is needed.
 
 ## License
 
