@@ -21,9 +21,20 @@ package enum AppActions {
             }
         }
         Task {
+            var succeeded = true
             do {
                 for try await item in stream { event(item) }
-            } catch { failed(error.localizedDescription) }
+            } catch {
+                succeeded = false
+                failed(error.localizedDescription)
+            }
+            // Settings include what the app and its helper keep in their defaults.
+            if succeeded, case .clearData(let items) = action, items.contains(.settings) {
+                // Earlier releases named the helper app Updater, with its own domain.
+                for domain in [BundleInfo.installerID, BundleInfo.helperID, "dev.lazuee.ObsidianGames.updater"] {
+                    UserDefaults.standard.removePersistentDomain(forName: domain)
+                }
+            }
             finished(await worker.value)
         }
     }

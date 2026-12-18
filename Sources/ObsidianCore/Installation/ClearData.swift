@@ -38,7 +38,7 @@ package enum DataItem: String, CaseIterable, Comparable, Sendable {
         switch self {
         case .game: "The engine, the Wine prefix and the game's files. You'll need to install them again."
         case .profile: "Your sign-in and launcher data. You'll need to sign in again."
-        case .settings: "The frame limit, HDR and Wine options in config.conf."
+        case .settings: "The frame limit, HDR and Wine options, and the app's preferences."
         case .downloads: "The Wine engine download. Installing the engine downloads it again."
         case .caches: "Compiled shaders and other caches. They rebuild on their own."
         case .logs: "Install and Wine logs. Collect Logs has nothing to send after this."

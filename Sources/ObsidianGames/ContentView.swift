@@ -101,10 +101,8 @@ struct ContentView: View {
         .frame(width: 540)
         .animation(.easeInOut(duration: 0.2), value: screen.kind == .outOfSync)
         .task { runner.send(.appeared) }
-        .confirmationDialog("Remove everything this app installed?", isPresented: $confirmUninstall) {
-            Button("Uninstall", role: .destructive) { runner.send(.start(.uninstall)) }
-        } message: {
-            Text("Removes the engine, the Wine prefix and the game's files (C:\\ObsidianGames). The downloaded zip stays.")
+        .sheet(isPresented: $confirmUninstall) {
+            UninstallSheet { runner.send(.start(.clearData($0))) }
         }
     }
 
