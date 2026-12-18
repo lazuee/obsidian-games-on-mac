@@ -23,3 +23,4 @@ patches, in this order:
   patches/028-winemac-check-for-updates.patch sha256 8e8007493a6cf3ddc8505db0c3cc8cffb53ac4fbb4f5ae4e8abdaf598feda94d
   patches/029-winemac-quit-wine-with-launcher.patch sha256 fad0de20c52c1af7c4cd0658dfe66f9293f30f9297554efa3748932324bb414d
   patches/034-winemac-clear-data.patch sha256 4c963b4aea3297694425a9a7ad1bf46c6668f784a029bc710b56cefa300f67bc
+  patches/035-winemac-update-focus.patch sha256 a771ee108bd5ea293dc6ae70591ca69b5f897900e61f92814f5a8b7201a6b45d
