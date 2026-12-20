@@ -123,6 +123,8 @@ click **Save**.
 
 - **Frame limit and HDR:** Take effect the next time the game starts. If it’s running,
   quit just the game and click **Play** again. The launcher can stay open.
+- **Discord Rich Presence:** Saving turns sharing on or off without restarting the game
+  or launcher.
 - **Wine synchronization and logging:** Quit both the game and launcher, then reopen the app.
 
 You can also edit `~/Library/Application Support/Obsidian Games/config.conf` manually.
@@ -144,16 +146,21 @@ the frame limit and HDR controls. Set those options in `mtld3d.conf` instead.
 
 #### Share activity with Discord or Equibop
 
-In the launcher’s **Settings…** (⌘,), check **Enable Discord Rich Presence** and
-click **Save**. Quit the game and launcher, open Discord or Equibop on your Mac,
-then reopen Obsidian Games and click **Play**. To turn it off, uncheck the box,
-save and restart the launcher. It’s off by default.
+Rich Presence is off by default. Open Discord or Equibop on your Mac. In the launcher’s
+**Settings…** (⌘,), check **Enable Discord Rich Presence** and click **Save**. You can
+do this before clicking **Play** or while the game is running.
+
+Uncheck the box and click **Save** to disconnect from Discord or Equibop immediately.
+While sharing is off, the game stays connected only to the launcher. The launcher
+keeps the game’s handshake and latest activity in memory so you can turn sharing
+back on without waiting for the game to reconnect. It doesn’t save those messages
+to disk. Quitting the game clears the activity and those messages, not your setting.
 
 The bridge forwards the game’s own messages. It doesn’t add the game to Discord’s
 **Registered Games** list. If your profile stays empty, check activity sharing in
 your client and look for `[discord-rpc]` in `~/Library/Logs/Obsidian Games/wine.log`.
-`listening` means the bridge is ready; `connected` means a Windows client reached
-the Mac app.
+`listening` means the local pipe is ready, even when sharing is off. Only
+`connected` means the launcher reached the Mac client.
 
 #### Check for app updates
 
@@ -230,7 +237,8 @@ Wine's 10 ms period at a time, so a game that queues about one period no longer 
 plays silence at 48 kHz.
 
 For Discord Rich Presence, rebuild `winemac` (patch 036). The launcher serves the
-Windows named pipe and connects directly to the Mac client’s Unix socket. This adapts
+Windows named pipe locally and connects to the Mac client’s Unix socket only while
+sharing is on. This adapts
 [mac-wine-discord-rpc](https://github.com/snipstxd/mac-wine-discord-rpc) by snipstxd
 ([MIT](prebuilt/winemac/LICENSE)) without a TCP listener, login item or separate install.
 
