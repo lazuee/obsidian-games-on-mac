@@ -83,7 +83,8 @@ struct ComponentBuilder {
                 print("[\(name)] applying \(patch.lastPathComponent)")
                 try Files.copy(patch, to: copy)
                 applied.append("  patches/\(patch.lastPathComponent) sha256 \(try Files.sha256(copy))")
-                try tools.run("/usr/bin/patch", ["-p1", "--quiet", "--posix", "-f"], in: stage, input: copy)
+                // Apple's --posix also prevents patches from adding files (patch 036).
+                try tools.run("/usr/bin/patch", ["-p1", "--quiet", "-V", "none", "-f"], in: stage, input: copy)
             }
             let actual = applied.isEmpty ? "  (none)" : applied.joined(separator: "\n")
             guard actual == manifest else { throw Failure("The patches changed while preparing the build.") }
@@ -94,7 +95,9 @@ struct ComponentBuilder {
         try Prebuilt.locked(build.prebuilt) {
             try Files.stage(destination) { stage in
                 try populate(stage)
-                try Files.copy(source.appending(path: "LICENSE"), to: stage.appending(path: "LICENSE"))
+                // Wine patches can add third-party notices to the license.
+                let tree = component == .mtld3d ? source : work.appending(path: "src-patched")
+                try Files.copy(tree.appending(path: "LICENSE"), to: stage.appending(path: "LICENSE"))
                 try Files.write(version + "patches, in this order:\n" + manifest + "\n", to: stage.appending(path: "VERSION"))
                 guard component.matches(stage, patches: build.patches) else {
                     throw Failure("The staged build no longer matches the patches.")
