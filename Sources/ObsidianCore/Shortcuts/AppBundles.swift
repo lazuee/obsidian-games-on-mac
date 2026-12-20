@@ -105,9 +105,13 @@ struct AppBundles {
             if !tool.executable || (!Files.matches(helper, tool, mode: 0o755) && !Self.signed(path)) {
                 issues.append(locations.label(tool))
             }
-            var have = stat(), want = stat()
-            if stat(macOS.appending(path: loader).path, &have) != 0 || stat(locations.engine.loader.path, &want) != 0 ||
-                have.st_ino != want.st_ino || have.st_dev != want.st_dev { issues.append("\(name): Wine loader") }
+            // A hard link can make macOS resolve ros64.exe's PID to AlphaGuard.app
+            // in the Game Overlay. Sync must also replace older, byte-identical links.
+            let entry = macOS.appending(path: loader)
+            let count = try? entry.resourceValues(forKeys: [.linkCountKey]).linkCount
+            if count != 1 || !Files.matches(locations.engine.loader, entry, mode: 0o755) {
+                issues.append("\(name): Wine loader")
+            }
             for (link, target) in links(at: path) where link.resolvingSymlinksInPath().path != target.resolvingSymlinksInPath().path {
                 issues.append(locations.label(link))
             }
@@ -153,8 +157,7 @@ struct AppBundles {
         try Files.fm.setAttributes([.modificationDate: Date()], ofItemAtPath: locations.bottle.path)
     }
 
-    // Patch 002 starts each process through a named hard link to this engine's
-    // loader. Rebuild signed apps as units rather than editing their icons in place.
+    // Rebuild signed apps as units rather than editing their icons in place.
     static func install(in locations: Locations, build: Build) throws {
         try writeBottle(in: locations, build: build)
         let wineLoader = locations.engine.loader
@@ -170,9 +173,8 @@ struct AppBundles {
                     try Files.fm.createSymbolicLink(at: link, withDestinationURL: target)
                 }
                 let executable = stage.appending(path: "Contents/MacOS/\(loader)")
-                guard link(wineLoader.path, executable.path) == 0 else { throw Failure("Could not link \(loader).") }
-                // The stock CrossOver loader is unsigned. Signing nested code
-                // would change the hard-linked engine and break its pinned hash.
+                try Files.copy(wineLoader, to: executable, mode: 0o755)
+                // Keep unsigned CrossOver copies byte-identical to the pinned loader.
                 if signed(wineLoader) {
                     try ProcessRunner.run("/usr/bin/codesign", ["--force", "--sign", "-", stage.path], log: locations.log)
                 }
