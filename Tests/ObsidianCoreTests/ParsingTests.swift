@@ -88,11 +88,14 @@ private let locations = Locations(environment: [:], home: URL(filePath: "/tmp/og
         MAX_FPS=60
         # 1 enables HDR boost; 0 keeps the game SDR.
         GAME_HDR=0
+        # 1 shares the game's Rich Presence with Discord or Equibop.
+        DISCORD_RPC=0
 
         """)
 }
 
 @Test func settingsDefaultsParseBackToThemselves() throws {
     let values = try Settings.parse(Settings.defaultText)
-    #expect(values == ["WINEMSYNC": "1", "WINEDEBUG": "-all", "MAX_FPS": "60", "GAME_HDR": "0"])
+    #expect(values == ["WINEMSYNC": "1", "WINEDEBUG": "-all", "MAX_FPS": "60", "GAME_HDR": "0",
+                       "DISCORD_RPC": "0"])
 }

@@ -10,6 +10,7 @@ package struct Settings {
         ("WINEDEBUG", "-all", "# Wine's log channels (-all = quiet)"),
         ("MAX_FPS", "60", "# The game's frame cap (frames per second; 0 for none)"),
         ("GAME_HDR", "0", "# 1 enables HDR boost; 0 keeps the game SDR."),
+        ("DISCORD_RPC", "0", "# 1 shares the game's Rich Presence with Discord or Equibop."),
     ]
 
     static var defaultText: String {
@@ -46,6 +47,7 @@ package struct Settings {
     func apply(to env: inout [String: String], engine: String) throws {
         env["WINEMSYNC"] = value("WINEMSYNC")
         env["WINEDEBUG"] = value("WINEDEBUG")
+        env["WINE_MAC_DISCORD_RPC"] = value("DISCORD_RPC") == "1" ? "1" : nil
         env["RUST_LOG"] = values["RUST_LOG"] ?? env["RUST_LOG"] ?? "error"
 
         let cache = locations.cache.appending(path: "d3dcompiler/\(engine)")
