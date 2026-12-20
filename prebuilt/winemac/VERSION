@@ -24,4 +24,4 @@ patches, in this order:
   patches/029-winemac-quit-wine-with-launcher.patch sha256 fad0de20c52c1af7c4cd0658dfe66f9293f30f9297554efa3748932324bb414d
   patches/034-winemac-clear-data.patch sha256 4c963b4aea3297694425a9a7ad1bf46c6668f784a029bc710b56cefa300f67bc
   patches/035-winemac-update-focus.patch sha256 a771ee108bd5ea293dc6ae70591ca69b5f897900e61f92814f5a8b7201a6b45d
-  patches/036-winemac-discord-rpc.patch sha256 00c9a2b67a5281fa57fa01d0cf1222effb9d8b84bbdff3a85edef3dbb1617623
+  patches/036-winemac-discord-rpc.patch sha256 483e0756cf2aae1666681e2bec89f9486581eb42c1a77be90be9e98bca3a5f65
