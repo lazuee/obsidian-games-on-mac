@@ -55,10 +55,15 @@ package struct EngineDescriptor: Encodable, Sendable {
     /// Whether the engine carries this project's Wine patches. Without them
     /// there are no launcher menu additions.
     package var patched: Bool { !files.isEmpty }
-    /// Whether processes start from per-app bundles holding a link to the loader
-    /// (patch 002). mach9's loader is signed with a provisioning profile, so a
-    /// copy in another bundle loses its entitlements.
-    package var appLoaders: Bool { patched && arch == .x86_64 }
+    /// CrossOver can run a hard link inside each app. Mach9 must run its
+    /// provisioned loader in place, after the app registers with macOS.
+    /// Don't add aliases if the engine tree itself is inside the signed app.
+    enum AppLoader { case none, linked, handoff }
+
+    var appLoader: AppLoader {
+        guard patched, tree.isEmpty else { return .none }
+        return arch == .x86_64 ? .linked : .handoff
+    }
     var marker: String { "\(sha256):\(layout)" }
 
     package func verifyPrebuilt(at directory: URL) throws {

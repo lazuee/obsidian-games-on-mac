@@ -11,9 +11,11 @@ enum CLI {
         }
     }
 
-    private static func run() throws {
+    @MainActor private static func run() throws {
         let argv = CommandLine.arguments
-        let role = HelperRole(executable: URL(filePath: argv[0]))
+        let entry = URL(filePath: argv[0])
+        if entry.pathExtension == "exe" { try handoff(entry) }
+        let role = HelperRole(executable: entry)
         let locations = Paths.locations
         func installer() throws -> Installer { try Installer(locations, Paths.build, send: event) }
 

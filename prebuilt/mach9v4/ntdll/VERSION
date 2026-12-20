@@ -1,8 +1,9 @@
 ntdll.so: Wine's ntdll (arm64 unix side) for the mach9-0.4.0 engine
 sources: athei/wine 501796b0ed15759127c2a5f415d31570cdee34f3 (codeload tar.gz sha256 64eb9d557ddc1f017517bea16a854717ea60515d3f8a5b89e410a05d0f916e29)
 configured as the engine (athei/mach9 build-wine.sh), macOS 26.5 SDK, deployment target 26.4
-unsigned sha256 89ad94e24ace079e7f691ead3fdcc4651a577248392feb99879538604b2240fc
+unsigned sha256 8e45199aac4a8c241472b310265aeef8e101390cc3f0ce3d4f9371f7f36677f3
 patches, in this order:
   patches/016-ntdll-agc-keep-parent.patch sha256 e7feca6768b16c62abce61aa58b2bd066525381f62cf1b027781fb4c67aaa1d0
   patches/023-ntdll-timed-sleep.patch sha256 add71d2e9257fa52a2afd28e6ffc372303288d17f08002773190daaeeb8ef514
   patches/030-ntdll-dualstack-ipv4-options.patch sha256 09601a151b74b2b279f5c529a0d34d90012675ef1a5313927f74513447dd0f75
+  patches/039-ntdll-bundle-exec-loader.patch sha256 86f885946b929556040dad20117471988b0eaf35512bdc1e2db48e1be353374e

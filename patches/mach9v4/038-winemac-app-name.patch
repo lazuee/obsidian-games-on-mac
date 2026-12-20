@@ -1,0 +1,44 @@
+Use the Windows program's name for the application menu, Hide and Quit.
+
+CrossOver's loader reads WINEPRELOADERAPPNAME (patch 002) and changes its
+embedded bundle name. Mach9's signed loader does not. Apply the title set by
+the native app helper before AppKit reads it. Patch 039 clears the parent's
+title for new Wine processes.
+
+For mach9 0.4.0: athei/wine 501796b0ed15759127c2a5f415d31570cdee34f3 (Wine 11.21).
+
+diff --git a/dlls/winemac.drv/cocoa_main.m b/dlls/winemac.drv/cocoa_main.m
+--- a/dlls/winemac.drv/cocoa_main.m
++++ b/dlls/winemac.drv/cocoa_main.m
+@@ -70,6 +70,23 @@
+ }
+ 
+ 
++/* AppKit ignores the first menu item's title. It reads CFBundleName from
++   the main bundle, as do Wine's Hide and Quit items. Only change the
++   process-local dictionary, and only before AppKit creates the application. */
++static void set_application_name(void)
++{
++    const char *title = getenv("WINEPRELOADERAPPNAME");
++    NSString *name = title ? [NSString stringWithUTF8String:title] : nil;
++    NSDictionary *info;
++
++    if (!name.length) return;
++    info = [[NSBundle mainBundle] infoDictionary];
++    if (![info isKindOfClass:[NSMutableDictionary class]]) return;
++    [(NSMutableDictionary *)info setObject:name forKey:(NSString *)kCFBundleNameKey];
++    [(NSMutableDictionary *)info setObject:name forKey:@"CFBundleDisplayName"];
++}
++
++
+ /***********************************************************************
+  *              run_cocoa_app
+  *
+@@ -112,6 +129,7 @@
+         {
+             if (!NSApp)
+             {
++                set_application_name();
+                 [WineApplication sharedApplication];
+                 created_app = TRUE;
+             }

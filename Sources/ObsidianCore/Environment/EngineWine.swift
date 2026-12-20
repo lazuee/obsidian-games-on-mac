@@ -9,11 +9,11 @@ struct EngineWine: Wine {
 
     /// What every Wine process of this bottle inherits, for `prefix`.
     private func environment(_ prefix: URL) -> [String: String] {
-        var values = build.environment.filter { !$0.key.hasPrefix("DOTNET_") }
+        var values = build.environment.filter { !$0.key.hasPrefix("DOTNET_") && !$0.key.hasPrefix("WINE_MAC_RUN_") }
         values.merge(locations.exported) { _, new in new }
         // Older releases read OG_ENGINE_MANIFEST; an inherited one stays out of Wine.
         for key in ["WINELOADER", "WINESERVER", "WINEDLLPATH", "DYLD_FALLBACK_LIBRARY_PATH", "WINEARCH",
-                    "OG_ENGINE_MANIFEST", "WINE_MAC_CUSTOM_MTLD3D", "ARCHPREFERENCE", "WINE_COMPATDB",
+                    "WINEPRELOADERAPPNAME", "OG_ENGINE_MANIFEST", "WINE_MAC_CUSTOM_MTLD3D", "ARCHPREFERENCE", "WINE_COMPATDB",
                     "WINE_MAC_MTLD3D_WRITER", "WINE_MAC_ENGINES", "WINE_MAC_ENGINE"] {
             values.removeValue(forKey: key)
         }
@@ -56,7 +56,11 @@ struct EngineWine: Wine {
         case .launcher(let exe):
             // Open Anyway can bypass bundle sync. Don't run a replaced stand-in.
             let named = locations.launcher.appending(path: "Contents/MacOS/obs_launcher.exe")
-            let useBundle = engine.descriptor.validLoader(named)
+            let entries = AppBundles.handoffs(in: locations, build: build, engine: engine.descriptor)
+            env.merge(entries) { _, new in new }
+            let useBundle = engine.descriptor.appLoader == .linked
+                ? engine.descriptor.validLoader(named)
+                : entries["WINE_MAC_RUN_" + named.lastPathComponent] == named.path
             let app = useBundle ? locations.launcher : locations.bottle
             let info = NSDictionary(contentsOf: app.appending(path: "Contents/Info.plist"))
             try Settings(locations).apply(to: &env, engine: engine.descriptor)

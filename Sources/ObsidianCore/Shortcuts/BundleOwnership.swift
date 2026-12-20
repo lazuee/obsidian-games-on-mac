@@ -52,10 +52,11 @@ extension AppBundles {
         if try Files.fm.contentsOfDirectory(atPath: path.path).isEmpty { return }
         let helper = helperRole.executable(in: path)
         if let loader {
-            guard contents.appending(path: "MacOS/\(loader)").executable,
-                  helper.executable,
-                  contents.appending(path: "MacOS/ntdll.so").isLink,
-                  contents.appending(path: "Resources/prefix").isLink else { throw conflict }
+            let entry = contents.appending(path: "MacOS/\(loader)")
+            guard entry.executable, helper.regularFile, helper.executable else { throw conflict }
+            let linked = contents.appending(path: "MacOS/ntdll.so").isLink &&
+                contents.appending(path: "Resources/prefix").isLink
+            guard linked || Self.linksToHelper(entry) else { throw conflict }
         } else {
             // Staging the very first engine creates Contents/Resources
             // before wineboot or the bottle helper exists.

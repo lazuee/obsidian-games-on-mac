@@ -43,9 +43,9 @@ Bottles from older releases move their game, registry and account into `data/` o
 next sync or engine install.
 
 `mach9v040` carries this project's Wine patches (launcher Settings menu, Clear Data, Check for
-Updates, window and input fixes). It has no per-app bundles, though: macOS names the game,
-AlphaGuard and the launcher after the bottle, since Mach9's signed loader can't be copied into
-another app. `mach9v081` runs as shipped, without the project's launcher menu additions.
+Updates, window and input fixes). The launcher, AlphaGuard and the game each have their
+own Mac app, Dock icon and menu name. They share Mach9's original signed loader.
+`mach9v081` runs as shipped, without the project's launcher menu additions.
 
 The CrossOver engine needs Rosetta 2. If setup reports `Rosetta is not installed.`, this
 Terminal command installs Rosetta and accepts Apple's license:
@@ -243,8 +243,9 @@ macOS 26.5 SDK from the Command Line Tools. `win32u` also needs Homebrew's `free
 Each engine keeps its patches in `patches/<engine>/` and its components in `prebuilt/<engine>/`:
 `cx26` for CrossOver, `mach9v4` and `mach9v8` for Mach9 (`mach9v8` is empty: its files sit inside
 the signed loader bundle). `patches/mach9v4/` holds the CrossOver patches ported to Mach9 0.4.0
-under the same numbers. Mach9 already has 005, 014 and 031. It skips 002 (the per-app loader
-bundles), 022 (written for CrossOver's msync, which Mach9 rewrote) and 033 (mtld3d).
+under the same numbers. Mach9 already has 005, 014 and 031. Patches 038 and 039 replace
+CrossOver's 002: each app registers with macOS before handing off to Mach9's signed loader
+in place. Mach9 skips 022 (written for CrossOver's msync, which Mach9 rewrote) and 033 (mtld3d).
 After editing a patch, rebuild its component before packaging the app. For example, run
 `swift run ogbuild component cx26 ntdll`. Packaging checks the patch order and SHA-256 hashes
 against each component's `VERSION` file.

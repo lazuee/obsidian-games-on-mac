@@ -1,10 +1,10 @@
 winemac.so: Wine's Mac driver (arm64 unix side) for the mach9-0.4.0 engine
 sources: athei/wine 501796b0ed15759127c2a5f415d31570cdee34f3 (codeload tar.gz sha256 64eb9d557ddc1f017517bea16a854717ea60515d3f8a5b89e410a05d0f916e29)
 configured as the engine (athei/mach9 build-wine.sh), macOS 26.5 SDK, deployment target 26.4
-unsigned sha256 43fe9cededc3f60bd790aa4e2ce99bbfee9d86aa5e66c3e5955f54f2a74476a7
+unsigned sha256 9ba245cbff1d03559f904655c85a4b350353f4d34a2bb5d148fa9352abc955ef
 aarch64-windows/winemac.drv, i386-windows/winemac.drv: its PE sides, from the same build
 patches, in this order:
-  patches/001-winemac-app-icon.patch sha256 9e984b50b39cbf39890803b80966032465169b3ae6a162da5b211bb62d6c5102
+  patches/001-winemac-app-icon.patch sha256 7e477b5a7b4f328bb94d1092957d04d03c7bb6a076043d876fde05d98773b47b
   patches/003-winemac-borderless-win.patch sha256 de585e7b2851fc889788f087123d4e4baa94f9c5f79357f4189f4057a920db09
   patches/004-winemac-native-win-size.patch sha256 5360ea024501230d787abf7bf5a89f3a9ff7c81c73c2517ed6af9ad5cf748d98
   patches/006-winemac-gl-relative-mouse.patch sha256 218f49c77841c4d910fa5e3cae06393fccb3814e372588bd6968566ada69dd03
@@ -28,3 +28,4 @@ patches, in this order:
   patches/035-winemac-update-focus.patch sha256 55a0d82602c92c37e39b987e6af037f912712f96474c4a0856d474533722c1b8
   patches/036-winemac-launcher-engine.patch sha256 ff20544a1434d99b32e08c1b47452d1ad95f681c1b8b70fd6945500be91d1903
   patches/037-winemac-settings-without-mtld3d.patch sha256 31f85545b8179ee2a2f603a2f23e2bfe186f8c3442cf728d79f63cbf13722f8c
+  patches/038-winemac-app-name.patch sha256 e42904786333f84089a8789ab6a6856f64e0ad9a30c9bf5c52979dba34495344

@@ -140,9 +140,8 @@ private func catalog(_ major: Int, _ minor: Int, rosetta: Bool) -> EngineCatalog
     #expect(untested.warning && untested.text.contains("experimental") && !untested.text.contains("AlphaGuard"))
 }
 
-@Test func onlyCrossOverStartsAppsFromLoaderBundles() {
-    #expect(EngineDescriptor.cx26v030.appLoaders)
-    // mach9's signed loader can't be linked into another bundle, patched or not.
-    #expect(EngineDescriptor.mach9v040.patched && !EngineDescriptor.mach9v040.appLoaders)
-    #expect(!EngineDescriptor.mach9v081.patched && !EngineDescriptor.mach9v081.appLoaders)
+@Test func onlyCrossOverLinksItsLoaderIntoTheApps() {
+    #expect(EngineDescriptor.cx26v030.appLoader == .linked)
+    #expect(EngineDescriptor.mach9v040.appLoader == .handoff)
+    #expect(EngineDescriptor.mach9v081.appLoader == .none)
 }
