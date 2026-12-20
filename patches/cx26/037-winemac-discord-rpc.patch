@@ -1,14 +1,11 @@
 Bridge Discord Rich Presence in the Obsidian Games launcher.
 
 Adapted from https://github.com/snipstxd/mac-wine-discord-rpc
-(cf1b837fbc8e9330e4753b728834a5098f4fc035, MIT). Run the Windows pipe
-server on a Wine thread in the launcher, before Play. The Mac driver
-can hand the connected Unix socket directly to that thread, so there's
-no need for the standalone relay, a TCP port or a login item. Both
-directions end with the session and the pipe dies with the launcher.
-
-The Settings checkbox opts in on the next launch. Children inherit
-the setting, but only the launcher serves the pipe.
+(cf1b837fbc8e9330e4753b728834a5098f4fc035, MIT). Keep the game's pipe
+local to the launcher so toggling sharing doesn't trigger the SDK's
+reconnect backoff. Only connect to a same-user Mac client while enabled.
+Reuse the game's own handshake and last activity in memory until the
+pipe closes or the game exits. No TCP listener, service or login item.
 
 --- a/LICENSE
 +++ b/LICENSE
@@ -43,18 +40,27 @@ the setting, but only the launcher serves the pipe.
 +SOFTWARE.
 --- a/dlls/winemac.drv/Makefile.in
 +++ b/dlls/winemac.drv/Makefile.in
-@@ -28,6 +28,8 @@ SOURCES = \
+@@ -28,6 +28,9 @@ SOURCES = \
  	cocoa_window.m \
  	d3dmetal.c \
  	d3dmetal_objc.m \
 +	discord.c \
 +	discord_pipe.c \
++	discord_relay.m \
  	display.c \
  	dllmain.c \
  	event.c \
 --- a/dlls/winemac.drv/cocoa_app.m
 +++ b/dlls/winemac.drv/cocoa_app.m
-@@ -248,7 +248,7 @@ @interface WineLauncherSettings : NSWindow <NSComboBoxDelegate>
+@@ -28,6 +28,7 @@
+ #import <GameController/GameController.h>
+ 
+ #import "cocoa_app.h"
++#include "discord_relay.h"
+ #import "cocoa_cursorclipping.h"
+ #import "cocoa_event.h"
+ #import "cocoa_window.h"
+@@ -248,7 +249,7 @@ @interface WineLauncherSettings : NSWindow <NSComboBoxDelegate>
      NSString *path, *original;
      NSDictionary *initialValues;
      NSComboBox *fps;
@@ -63,7 +69,7 @@ the setting, but only the launcher serves the pipe.
      NSPopUpButton *logging, *engine;
      NSTextField *notice;
  }
-@@ -309,6 +309,7 @@ - (NSDictionary *)values
+@@ -309,6 +310,7 @@ - (NSDictionary *)values
  {
      NSMutableDictionary *values = [NSMutableDictionary dictionaryWithDictionary:@{
          @"MAX_FPS": fps.stringValue, @"GAME_HDR": hdr.state ? @"1" : @"0",
@@ -71,21 +77,17 @@ the setting, but only the launcher serves the pipe.
          @"WINEMSYNC": msync.state ? @"1" : @"0", @"WINEDEBUG": logging.selectedItem.representedObject}];
      if (engine) values[@"WINE_ENGINE"] = engine.selectedItem.representedObject;
      return values;
-@@ -343,9 +344,10 @@ - (void)updateNotice:(id)sender
-     /* The app sets up an engine before it starts the launcher, so a new one waits for the next start. */
-     if (engine && ![values[@"WINE_ENGINE"] isEqual:initialValues[@"WINE_ENGINE"]])
-         notice.stringValue = @"Quit and reopen Obsidian Games to set up the new engine.";
--    else if (![values[@"WINEMSYNC"] isEqual:initialValues[@"WINEMSYNC"]] ||
--        ![values[@"WINEDEBUG"] isEqual:initialValues[@"WINEDEBUG"]])
--        notice.stringValue = @"Restart the launcher and game to apply Wine changes.";
-+    else if (![values[@"DISCORD_RPC"] isEqual:initialValues[@"DISCORD_RPC"]] ||
-+             ![values[@"WINEMSYNC"] isEqual:initialValues[@"WINEMSYNC"]] ||
-+             ![values[@"WINEDEBUG"] isEqual:initialValues[@"WINEDEBUG"]])
-+        notice.stringValue = @"Restart the launcher and game to apply these changes.";
+@@ -348,6 +350,9 @@ - (void)updateNotice:(id)sender
+         notice.stringValue = @"Restart the launcher and game to apply Wine changes.";
      else if ([self displayChanged:values])
          notice.stringValue = @"Restart only the game if it’s running. The launcher can stay open.";
++    else if (![values[@"DISCORD_RPC"] isEqual:initialValues[@"DISCORD_RPC"]])
++        notice.stringValue = discord.state ? @"Saving enables Rich Presence immediately."
++                                           : @"Saving disconnects Rich Presence immediately.";
      else if (!fps.enabled)
-@@ -388,6 +390,8 @@ - (instancetype)initWithPath:(NSString *)file contents:(NSString *)text
+         notice.stringValue = @"Your mtld3d.conf controls the frame limit and HDR.";
+     else
+@@ -388,6 +393,8 @@ - (instancetype)initWithPath:(NSString *)file contents:(NSString *)text
      hdr.state = [@[@"1", @"y", @"yes", @"true", @"on"] containsObject:[self setting:@"GAME_HDR" fallback:@"0"]];
      msync = [NSButton checkboxWithTitle:@"Use MSync for thread synchronization" target:self action:@selector(updateNotice:)];
      msync.state = [[self setting:@"WINEMSYNC" fallback:@"1"] intValue] != 0;
@@ -94,7 +96,7 @@ the setting, but only the launcher serves the pipe.
  
      logging = [[[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO] autorelease];
      logging.target = self;
-@@ -433,7 +437,8 @@ - (instancetype)initWithPath:(NSString *)file contents:(NSString *)text
+@@ -433,7 +440,8 @@ - (instancetype)initWithPath:(NSString *)file contents:(NSString *)text
      }
      [rows addObjectsFromArray:@[
          @[[NSTextField labelWithString:@"Wine:"], msync],
@@ -104,22 +106,54 @@ the setting, but only the launcher serves the pipe.
      ]];
      NSGridView *grid = [NSGridView gridViewWithViews:rows];
      grid.rowSpacing = 10;
-@@ -643,6 +648,12 @@ - (void)saveSettings:(id)sender
+@@ -622,6 +630,8 @@ - (void)saveSettings:(id)sender
+             [NSApp presentError:error];
+             return;
+         }
++        if (![values[@"DISCORD_RPC"] isEqual:initialValues[@"DISCORD_RPC"]])
++            macdrv_set_discord_enabled(discord.state != 0);
+         if ([self displayChanged:values])
+         {
+             NSString *warning = [self applyDisplaySettings:values];
+@@ -643,6 +653,14 @@ - (void)saveSettings:(id)sender
  @end
  
  
-+bool macdrv_discord_enabled(void)
++bool macdrv_init_discord(void)
 +{
 +    const char *value = getenv("WINE_MAC_DISCORD_RPC");
-+    return value && !strcmp(value, "1") && [WineLauncherSettings configPath];
++    if (![WineLauncherSettings configPath]) return false;
++    macdrv_set_discord_enabled(value && !strcmp(value, "1"));
++    return true;
 +}
 +
  @implementation WineApplication
  
  @synthesize wineController;
+@@ -3251,12 +3269,20 @@ - (void) observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object change:(
+         {
+             NSString *name = app.executableURL.lastPathComponent;
+             if (name && [restoreAfterNames containsObject:name.lowercaseString])
++            {
+                 [restoreAfterApps addObject:app];
++                /* Only this bottle's game, not AlphaGuard or another launcher. */
++                if ([name.lowercaseString isEqual:@"ros64.exe"] &&
++                    [app.bundleURL.URLByDeletingLastPathComponent isEqual:
++                        NSRunningApplication.currentApplication.bundleURL.URLByDeletingLastPathComponent])
++                    macdrv_discord_game(app.processIdentifier, true);
++            }
+         }
+         for (NSRunningApplication *app in change[NSKeyValueChangeOldKey])
+         {
+             if (![restoreAfterApps containsObject:app] || !app.terminated) continue;
+             [restoreAfterApps removeObject:app];
++            macdrv_discord_game(app.processIdentifier, false);
+             [self unminimizeWindowIfNoneVisible];
+         }
+     }
 --- /dev/null
 +++ b/dlls/winemac.drv/discord.c
-@@ -0,0 +1,89 @@
+@@ -0,0 +1,106 @@
 +/*
 + * Native half of the launcher bridge. Adapted from snipstxd's
 + * mac-wine-discord-rpc, src/discord-relay.c (MIT, see LICENSE).
@@ -140,6 +174,7 @@ the setting, but only the launcher serves the pipe.
 +#define WIN32_NO_STATUS
 +#include "macdrv.h"
 +#include "wine/server.h"
++#include "discord_relay.h"
 +
 +/* A crashed client can leave a socket behind. Try connecting, not just
 +   finding a name, and don't forward to another user in a shared directory. */
@@ -159,23 +194,21 @@ the setting, but only the launcher serves the pipe.
 +    if ((fd = socket(AF_UNIX, SOCK_STREAM, 0)) == -1) return -1;
 +    if (!fcntl(fd, F_SETFD, FD_CLOEXEC) &&
 +        !setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one)) &&
++        !fcntl(fd, F_SETFL, O_NONBLOCK) &&
 +        !connect(fd, (struct sockaddr *)&addr, sizeof(addr)) &&
-+        !getpeereid(fd, &uid, &gid) && uid == getuid() &&
-+        !fcntl(fd, F_SETFL, O_NONBLOCK)) return fd;
++        !getpeereid(fd, &uid, &gid) && uid == getuid()) return fd;
 +
 +    close(fd);
 +    return -1;
 +}
 +
-+NTSTATUS macdrv_discord_connect(void *arg)
++int macdrv_open_discord(void)
 +{
 +    char temp[PATH_MAX];
 +    size_t len = confstr(_CS_DARWIN_USER_TEMP_DIR, temp, sizeof(temp));
 +    const char *dirs[] = { getenv("TMPDIR"), len && len <= sizeof(temp) ? temp : NULL,
 +                           getenv("XDG_RUNTIME_DIR"), "/tmp" };
 +    unsigned int i, slot;
-+    NTSTATUS status;
-+    HANDLE handle;
 +    int fd;
 +
 +    for (i = 0; i < ARRAY_SIZE(dirs); i++)
@@ -184,17 +217,35 @@ the setting, but only the launcher serves the pipe.
 +        for (slot = 0; slot < 10; slot++)
 +        {
 +            if ((fd = connect_discord(dirs[i], slot)) == -1) continue;
-+            /* Wine can read and write this descriptor as a synchronous file.
-+               No TCP listener, port reservation or separate relay is needed. */
-+            status = wine_server_fd_to_handle(fd, GENERIC_READ | GENERIC_WRITE | SYNCHRONIZE, 0, &handle);
-+            close(fd);
-+            if (status) return status;
-+            *(UINT32 *)arg = HandleToULong(handle);
-+            MESSAGE("[discord-rpc] connected to discord-ipc-%u\n", slot);
-+            return STATUS_SUCCESS;
++            fprintf(stderr, "[discord-rpc] connected to discord-ipc-%u\n", slot);
++            return fd;
 +        }
 +    }
-+    return STATUS_OBJECT_NAME_NOT_FOUND;
++    return -1;
++}
++
++/* Only this local stream stays open when sharing is off. Wine reads and
++   writes one end; the serial relay queue owns the other. */
++NTSTATUS macdrv_discord_connect(void *arg)
++{
++    int pair[2], one = 1;
++    NTSTATUS status = STATUS_UNSUCCESSFUL;
++    HANDLE handle;
++
++    if (socketpair(AF_UNIX, SOCK_STREAM, 0, pair)) return status;
++    if (!fcntl(pair[0], F_SETFD, FD_CLOEXEC) && !fcntl(pair[1], F_SETFD, FD_CLOEXEC) &&
++        !fcntl(pair[0], F_SETFL, O_NONBLOCK) &&
++        !setsockopt(pair[0], SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one)) &&
++        !setsockopt(pair[1], SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one)))
++        status = wine_server_fd_to_handle(pair[0], GENERIC_READ | GENERIC_WRITE | SYNCHRONIZE, 0, &handle);
++    close(pair[0]);
++    if (status) close(pair[1]);
++    else
++    {
++        *(UINT32 *)arg = HandleToULong(handle);
++        macdrv_discord_attach(pair[1]);
++    }
++    return status;
 +}
 +
 +/* Closing a handle alone can't wake a read or write on another thread. */
@@ -211,7 +262,7 @@ the setting, but only the launcher serves the pipe.
 +}
 --- /dev/null
 +++ b/dlls/winemac.drv/discord_pipe.c
-@@ -0,0 +1,113 @@
+@@ -0,0 +1,109 @@
 +/*
 + * Windows half of the launcher bridge. Adapted from snipstxd's
 + * mac-wine-discord-rpc, src/pipebridge.c (MIT, see LICENSE).
@@ -273,7 +324,6 @@ the setting, but only the launcher serves the pipe.
 +    OVERLAPPED io = {0};
 +    DWORD count;
 +    HANDLE thread;
-+    BOOL unavailable = FALSE;
 +
 +    SetThreadDescription(GetCurrentThread(), L"wine_macdrv_discord_rpc");
 +    session.pipe = CreateNamedPipeW(L"\\\\.\\pipe\\discord-ipc-0",
@@ -299,13 +349,10 @@ the setting, but only the launcher serves the pipe.
 +            }
 +            if (MACDRV_CALL(discord_connect, &session.socket))
 +            {
-+                /* Some SDKs keep retrying while Discord isn't running. */
-+                if (!unavailable) MESSAGE("[discord-rpc] no Discord or Equibop socket available\n");
-+                unavailable = TRUE;
++                MESSAGE("[discord-rpc] could not attach game pipe\n");
 +                DisconnectNamedPipe(session.pipe);
 +                continue;
 +            }
-+            unavailable = FALSE;
 +            thread = CreateThread(NULL, 0, pipe_to_discord, &session, 0, NULL);
 +            if (thread) forward(ULongToHandle(session.socket), session.pipe, FALSE);
 +
@@ -318,12 +365,256 @@ the setting, but only the launcher serves the pipe.
 +                CloseHandle(thread);
 +            }
 +            CloseHandle(ULongToHandle(session.socket));
-+            MESSAGE("[discord-rpc] disconnected\n");
++            MESSAGE("[discord-rpc] game pipe closed\n");
 +        }
 +        CloseHandle(io.hEvent);
 +    }
 +    CloseHandle(session.pipe);
 +    return 0;
++}
+--- /dev/null
++++ b/dlls/winemac.drv/discord_relay.h
+@@ -0,0 +1,12 @@
++#ifndef __WINE_MACDRV_DISCORD_RELAY_H
++#define __WINE_MACDRV_DISCORD_RELAY_H
++
++#include <stdbool.h>
++#include <sys/types.h>
++
++extern void macdrv_set_discord_enabled(bool enabled);
++extern void macdrv_discord_game(pid_t pid, bool started);
++extern void macdrv_discord_attach(int fd);
++extern int macdrv_open_discord(void);
++
++#endif
+--- /dev/null
++++ b/dlls/winemac.drv/discord_relay.m
+@@ -0,0 +1,226 @@
++/* Keep the game's IPC session local. Closing its pipe makes the SDK
++   back off for minutes, even after the player turns sharing back on. */
++#import <Foundation/Foundation.h>
++#include <sys/socket.h>
++#include <unistd.h>
++#include "discord_relay.h"
++
++enum { HANDSHAKE, FRAME, CLOSE, PING, PONG };
++enum { MAX_PAYLOAD = 1024 * 1024 };
++
++struct stream
++{
++    dispatch_io_t io;
++    NSMutableData *input;
++    uint64_t generation;
++    size_t queued;
++};
++
++static struct stream game, client;
++static NSData *handshake, *activity;
++static bool enabled, game_ready, client_ready, unavailable;
++static pid_t game_pid;
++
++static void connect_client(void);
++static void receive_frame(struct stream *stream, uint32_t op, NSData *frame);
++
++/* Settings, exits and I/O completions must agree on the current pair.
++   In particular, a late callback cannot close a replacement connection. */
++static dispatch_queue_t relay_queue(void)
++{
++    static dispatch_queue_t queue;
++    static dispatch_once_t once;
++    dispatch_once(&once, ^{
++        queue = dispatch_queue_create("wine.macdrv.discord", DISPATCH_QUEUE_SERIAL);
++    });
++    return queue;
++}
++
++static void close_stream(struct stream *stream)
++{
++    stream->generation++;
++    if (!stream->io) return;
++    shutdown(dispatch_io_get_descriptor(stream->io), SHUT_RDWR);
++    dispatch_io_close(stream->io, DISPATCH_IO_STOP);
++    dispatch_release(stream->io);
++    stream->io = NULL;
++    [stream->input release];
++    stream->input = nil;
++    stream->queued = 0;
++    if (stream == &client)
++    {
++        client_ready = false;
++        fprintf(stderr, "[discord-rpc] disconnected\n");
++    }
++}
++
++static void end_game(void)
++{
++    close_stream(&game);
++    close_stream(&client);
++    [handshake release];
++    handshake = nil;
++    [activity release];
++    activity = nil;
++    game_ready = unavailable = false;
++}
++
++static void retry_client(void)
++{
++    uint64_t generation;
++    close_stream(&client);
++    generation = client.generation;
++    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC), relay_queue(), ^{
++        if (generation == client.generation) connect_client();
++    });
++}
++
++static void failed(struct stream *stream)
++{
++    if (stream == &game) end_game();
++    else retry_client();
++}
++
++static void send_frame(struct stream *stream, NSData *frame)
++{
++    uint64_t generation = stream->generation;
++    size_t len = frame.length;
++    dispatch_data_t data;
++
++    if (!stream->io || !len) return;
++    if (stream->queued + len > 2 * (MAX_PAYLOAD + 8)) return failed(stream);
++    stream->queued += len;
++    data = dispatch_data_create(frame.bytes, len, NULL, DISPATCH_DATA_DESTRUCTOR_DEFAULT);
++    dispatch_io_write(stream->io, 0, data, relay_queue(), ^(bool done, dispatch_data_t left, int error) {
++        if (generation != stream->generation) return;
++        if (error) failed(stream);
++        else if (done) stream->queued -= len;
++    });
++    dispatch_release(data);
++}
++
++static void open_stream(struct stream *stream, int fd)
++{
++    uint64_t generation = ++stream->generation;
++    dispatch_queue_t queue = relay_queue();
++
++    stream->input = [NSMutableData new];
++    stream->io = dispatch_io_create(DISPATCH_IO_STREAM, fd, queue, ^(int error) { close(fd); });
++    dispatch_io_set_low_water(stream->io, 1);
++    dispatch_io_set_high_water(stream->io, 16384);
++    dispatch_io_read(stream->io, 0, SIZE_MAX, queue, ^(bool done, dispatch_data_t data, int error) {
++        if (generation != stream->generation) return;
++        @autoreleasepool
++        {
++            if (data) dispatch_data_apply(data, ^bool(dispatch_data_t region, size_t offset, const void *bytes, size_t len) {
++                [stream->input appendBytes:bytes length:len];
++                return true;
++            });
++            /* Discord IPC uses two little-endian uint32s. Pipe reads can
++               split a header, split a payload or contain several frames. */
++            while (generation == stream->generation && stream->input.length >= 8)
++            {
++                uint32_t header[2];
++                NSData *frame;
++                [stream->input getBytes:header length:8];
++                if (header[1] > MAX_PAYLOAD) return failed(stream);
++                if (stream->input.length < 8 + header[1]) break;
++                frame = [stream->input subdataWithRange:NSMakeRange(0, 8 + header[1])];
++                [stream->input replaceBytesInRange:NSMakeRange(0, frame.length) withBytes:NULL length:0];
++                receive_frame(stream, header[0], frame);
++            }
++            if (generation == stream->generation && (done || error)) failed(stream);
++        }
++    });
++}
++
++static void connect_client(void)
++{
++    int fd;
++    if (!enabled || !handshake || client.io) return;
++    if ((fd = macdrv_open_discord()) < 0)
++    {
++        if (!unavailable) fprintf(stderr, "[discord-rpc] no Discord or Equibop socket available\n");
++        unavailable = true;
++        return retry_client();
++    }
++    unavailable = false;
++    open_stream(&client, fd);
++    send_frame(&client, handshake);
++}
++
++static void receive_frame(struct stream *stream, uint32_t op, NSData *frame)
++{
++    NSData *payload = [frame subdataWithRange:NSMakeRange(8, frame.length - 8)];
++    NSDictionary *message = nil;
++    if (op == HANDSHAKE || op == FRAME)
++    {
++        id json = [NSJSONSerialization JSONObjectWithData:payload options:0 error:NULL];
++        if ([json isKindOfClass:[NSDictionary class]]) message = json;
++    }
++    if (stream == &client)
++    {
++        if ([message[@"evt"] isEqual:@"READY"])
++        {
++            /* Only the first real READY belongs to the game. Never cache
++               Discord's response or replay unrelated commands. */
++            client_ready = true;
++            send_frame(&client, activity);
++            if (game_ready) return;
++            game_ready = true;
++        }
++        send_frame(&game, frame);
++        return;
++    }
++    if (op == HANDSHAKE)
++    {
++        if (handshake || !message[@"client_id"]) return end_game();
++        handshake = [frame retain];
++        fprintf(stderr, "[discord-rpc] game handshake\n");
++        return connect_client();
++    }
++    if (!handshake) return end_game();
++    if ([message[@"cmd"] isEqual:@"SET_ACTIVITY"])
++    {
++        [activity release];
++        activity = [frame retain];
++        if (!client_ready) return;
++    }
++    if (client.io) send_frame(&client, frame);
++    else if (op == PING)
++    {
++        uint32_t pong = PONG;
++        NSMutableData *reply = [NSMutableData dataWithData:frame];
++        [reply replaceBytesInRange:NSMakeRange(0, 4) withBytes:&pong];
++        send_frame(&game, reply);
++    }
++}
++
++void macdrv_discord_attach(int fd)
++{
++    dispatch_async(relay_queue(), ^{
++        end_game();
++        open_stream(&game, fd);
++    });
++}
++
++void macdrv_set_discord_enabled(bool value)
++{
++    dispatch_async(relay_queue(), ^{
++        enabled = value;
++        if (enabled) connect_client();
++        else close_stream(&client);
++    });
++}
++
++void macdrv_discord_game(pid_t pid, bool started)
++{
++    dispatch_async(relay_queue(), ^{
++        if (started) game_pid = pid;
++        else if (game_pid == pid)
++        {
++            game_pid = 0;
++            end_game();
++        }
++    });
 +}
 --- a/dlls/winemac.drv/dllmain.c
 +++ b/dlls/winemac.drv/dllmain.c
@@ -340,7 +631,7 @@ the setting, but only the launcher serves the pipe.
      /* One per process; it starts running once the loader lock is released. */
      if (params.app_icon_callback == MACDRV_HAS_RAW_INPUT_THREAD)
          CloseHandle(CreateThread(NULL, 0, raw_input_thread, NULL, 0, NULL));
-+    if (params.app_quit_request_callback == MACDRV_START_DISCORD_RPC)
++    if (params.app_quit_request_callback == MACDRV_DISCORD_RELAY)
 +        CloseHandle(CreateThread(NULL, 0, discord_pipe_thread, NULL, 0, NULL));
  
      return TRUE;
@@ -362,7 +653,7 @@ the setting, but only the launcher serves the pipe.
  extern bool retina_on;       /* Whether Retina mode is currently active (enabled and display is in default mode). */
  extern bool enable_app_nap;
  extern bool quit_with_launcher;
-+extern bool macdrv_discord_enabled(void);
++extern bool macdrv_init_discord(void);
  
  static inline CGRect cgrect_mac_from_win(CGRect rect)
  {
@@ -372,7 +663,7 @@ the setting, but only the launcher serves the pipe.
  
      init_user_driver();
      params->app_icon_callback = MACDRV_HAS_RAW_INPUT_THREAD;  /* see unixlib.h */
-+    if (macdrv_discord_enabled()) params->app_quit_request_callback = MACDRV_START_DISCORD_RPC;
++    if (macdrv_init_discord()) params->app_quit_request_callback = MACDRV_DISCORD_RELAY;
      return STATUS_SUCCESS;
  }
  
@@ -419,7 +710,7 @@ the setting, but only the launcher serves the pipe.
  
 +/* As above, don't issue new unix calls against an older winemac.so.
 +   Only the launcher gets this back in app_quit_request_callback. */
-+#define MACDRV_START_DISCORD_RPC 0x444953434f524452ull
++#define MACDRV_DISCORD_RELAY 0x444953434f524453ull
 +
  /* macdrv_quit_result params */
  struct quit_result_params
