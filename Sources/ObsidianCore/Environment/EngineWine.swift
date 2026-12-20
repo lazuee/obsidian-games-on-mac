@@ -14,7 +14,7 @@ struct EngineWine: Wine {
         // Older releases read OG_ENGINE_MANIFEST; an inherited one stays out of Wine.
         for key in ["WINELOADER", "WINESERVER", "WINEDLLPATH", "DYLD_FALLBACK_LIBRARY_PATH", "WINEARCH",
                     "WINEPRELOADERAPPNAME", "OG_ENGINE_MANIFEST", "WINE_MAC_CUSTOM_MTLD3D", "ARCHPREFERENCE", "WINE_COMPATDB",
-                    "WINE_MAC_MTLD3D_WRITER", "WINE_MAC_ENGINES", "WINE_MAC_ENGINE"] {
+                    "WINE_MAC_MTLD3D_WRITER", "WINE_MAC_ENGINES", "WINE_MAC_ENGINE", "WINE_MAC_DISCORD_RPC"] {
             values.removeValue(forKey: key)
         }
         values.merge([

@@ -88,6 +88,8 @@ private let locations = Locations(environment: [:], home: URL(filePath: "/tmp/og
         MAX_FPS=60
         # CrossOver: 1 enables HDR boost; 0 keeps the game in SDR.
         GAME_HDR=0
+        # CrossOver: 1 shares the game's Rich Presence with Discord or Equibop.
+        DISCORD_RPC=0
         # The Wine engine's id (ogctl engine list); empty picks one for this Mac
         WINE_ENGINE=
 
@@ -97,5 +99,5 @@ private let locations = Locations(environment: [:], home: URL(filePath: "/tmp/og
 @Test func settingsDefaultsParseBackToThemselves() throws {
     let values = try Settings.parse(Settings.defaultText)
     #expect(values == ["WINEMSYNC": "1", "WINEDEBUG": "-all", "MAX_FPS": "60", "GAME_HDR": "0",
-                       "WINE_ENGINE": ""])
+                       "DISCORD_RPC": "0", "WINE_ENGINE": ""])
 }

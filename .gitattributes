@@ -8,8 +8,8 @@
 *.yml text
 *.md text linguist-documentation
 
-# Blank context lines in a patch contain a space, even at EOF.
-*.patch text whitespace=-trailing-space
+# Patch context starts with a space, even on blank or tab-indented lines.
+*.patch text whitespace=-trailing-space,-space-before-tab
 
 # Third-party components, licenses, and build metadata.
 prebuilt/** linguist-vendored

@@ -10,6 +10,7 @@ package struct Settings {
         ("WINEDEBUG", "-all", "# Wine's log channels (-all = quiet)"),
         ("MAX_FPS", "60", "# CrossOver: frame limit in frames per second (0 for no limit)"),
         ("GAME_HDR", "0", "# CrossOver: 1 enables HDR boost; 0 keeps the game in SDR."),
+        ("DISCORD_RPC", "0", "# CrossOver: 1 shares the game's Rich Presence with Discord or Equibop."),
         ("WINE_ENGINE", "", "# The Wine engine's id (ogctl engine list); empty picks one for this Mac"),
     ]
 
@@ -47,6 +48,7 @@ package struct Settings {
     func apply(to env: inout [String: String], engine: EngineDescriptor) throws {
         env["WINEMSYNC"] = value("WINEMSYNC")
         env["WINEDEBUG"] = value("WINEDEBUG")
+        env["WINE_MAC_DISCORD_RPC"] = engine.supportsDiscordRPC && value("DISCORD_RPC") == "1" ? "1" : nil
         env["RUST_LOG"] = values["RUST_LOG"] ?? env["RUST_LOG"] ?? "error"
 
         let cache = locations.cache.appending(path: "d3dcompiler/\(engine.name)")
