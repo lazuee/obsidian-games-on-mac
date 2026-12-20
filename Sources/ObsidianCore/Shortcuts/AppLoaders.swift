@@ -18,10 +18,13 @@ extension AppBundles {
         var issues: [String] = []
         switch engine.appLoader {
         case .none: break
-        case .linked:
-            var have = stat(), want = stat()
-            if stat(entry.path, &have) != 0 || stat(layout.loader.path, &want) != 0 ||
-                have.st_ino != want.st_ino || have.st_dev != want.st_dev { issues.append("\(name): Wine loader") }
+        case .copied:
+            // A hard link can make macOS resolve ros64.exe's PID to AlphaGuard.app
+            // in the Game Overlay. Sync must also replace older, byte-identical links.
+            let count = try? entry.resourceValues(forKeys: [.linkCountKey]).linkCount
+            if count != 1 || !Files.matches(layout.loader, entry, mode: 0o755) {
+                issues.append("\(name): Wine loader")
+            }
             for (link, target) in links(at: path) where link.resolvingSymlinksInPath().path != target.resolvingSymlinksInPath().path {
                 issues.append(locations.label(link))
             }
@@ -36,11 +39,11 @@ extension AppBundles {
         let entry = stage.appending(path: "Contents/MacOS/\(loader)")
         switch engine.appLoader {
         case .none: break
-        case .linked:
+        case .copied:
             for (link, target) in links(at: stage) {
                 try Files.fm.createSymbolicLink(at: link, withDestinationURL: target)
             }
-            guard link(layout.loader.path, entry.path) == 0 else { throw Failure("Could not link \(loader).") }
+            try Files.copy(layout.loader, to: entry, mode: 0o755)
         case .handoff:
             // The app can seal a relative link to its own helper, not to
             // another bundle's loader. Keep both sides named for patch 017.

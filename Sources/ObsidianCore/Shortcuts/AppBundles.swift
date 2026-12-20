@@ -163,8 +163,7 @@ struct AppBundles {
                 try app.write(to: stage)
                 try Files.write("APPL????", to: stage.appending(path: "Contents/PkgInfo"))
                 try app.installLoader(loader, in: stage)
-                // The stock CrossOver loader is unsigned. Signing nested code
-                // would change the hard-linked engine and break its pinned hash.
+                // Keep unsigned CrossOver copies byte-identical to the pinned loader.
                 if signed(wineLoader) {
                     try ProcessRunner.run("/usr/bin/codesign", ["--force", "--sign", "-", stage.path], log: locations.log)
                 }

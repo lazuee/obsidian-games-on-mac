@@ -54,6 +54,30 @@ private func withGame(_ body: (Installer, FakeWine) throws -> Void) throws {
     }
 }
 
+@Test func syncGivesEachCrossOverAppItsOwnLoaderForGameMode() throws {
+    try withGame { installer, _ in
+        let locations = installer.locations
+        let entries = [locations.gameApp.appending(path: "Contents/MacOS/ros64.exe"),
+                       locations.guardApp.appending(path: "Contents/MacOS/agc.exe"),
+                       locations.launcher.appending(path: "Contents/MacOS/obs_launcher.exe")]
+        let loader = installer.engine.layout.loader
+        // Earlier installs put the same inode behind all three executable paths.
+        for entry in entries {
+            try Files.removeFile(entry)
+            try Files.fm.linkItem(at: loader, to: entry)
+        }
+        let status = installer.status()
+        #expect(status.needsSync)
+        #expect(status.unpatched.count == entries.count)
+
+        #expect(try installer.perform(.sync).ready)
+        for entry in entries {
+            #expect(try entry.resourceValues(forKeys: [.linkCountKey]).linkCount == 1)
+            #expect(Files.matches(loader, entry, mode: 0o755))
+        }
+    }
+}
+
 @Test func aDriftedAppIsListedThenRepairedBySync() throws {
     try withGame { installer, _ in
         let plist = installer.locations.gameApp.appending(path: "Contents/Info.plist")

@@ -58,14 +58,14 @@ package struct EngineDescriptor: Encodable, Sendable {
     /// Whether the engine carries this project's Wine patches. Without them
     /// there are no launcher menu additions.
     package var patched: Bool { !files.isEmpty }
-    /// CrossOver can run a hard link inside each app. Mach9 must run its
+    /// CrossOver can run a copy inside each app. Mach9 must run its
     /// provisioned loader in place, after the app registers with macOS.
     /// Don't add aliases if the engine tree itself is inside the signed app.
-    enum AppLoader { case none, linked, handoff }
+    enum AppLoader { case none, copied, handoff }
 
     var appLoader: AppLoader {
         guard patched, tree.isEmpty else { return .none }
-        return arch == .x86_64 ? .linked : .handoff
+        return arch == .x86_64 ? .copied : .handoff
     }
     var marker: String { "\(sha256):\(layout)" }
 

@@ -58,7 +58,7 @@ struct EngineWine: Wine {
             let named = locations.launcher.appending(path: "Contents/MacOS/obs_launcher.exe")
             let entries = AppBundles.handoffs(in: locations, build: build, engine: engine.descriptor)
             env.merge(entries) { _, new in new }
-            let useBundle = engine.descriptor.appLoader == .linked
+            let useBundle = engine.descriptor.appLoader == .copied
                 ? engine.descriptor.validLoader(named)
                 : entries["WINE_MAC_RUN_" + named.lastPathComponent] == named.path
             let app = useBundle ? locations.launcher : locations.bottle

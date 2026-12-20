@@ -144,6 +144,10 @@ After setup, `Obsidian Games.app` opens the launcher directly unless the bottle 
 | The game quits (⌘Q) or AlphaGuard exits | The launcher reappears if it was minimized. |
 | Quit the launcher | The game closes, then Wine shuts down the entire Obsidian Games bottle, including AlphaGuard and background processes. |
 
+On CrossOver, the macOS Game Overlay shows **ROS: Origin** under **Now Playing**.
+If it still shows AlphaGuard after an update, quit the game and launcher, reopen
+Obsidian Games and sync when prompted.
+
 Minimizing or hiding the launcher keeps the game running. If the launcher exits,
 even after a crash or Force Quit, the game has up to 5 seconds to close normally
 before Wine shuts down. Other Wine bottles aren't affected.

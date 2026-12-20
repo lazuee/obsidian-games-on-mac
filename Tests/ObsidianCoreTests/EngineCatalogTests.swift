@@ -140,8 +140,8 @@ private func catalog(_ major: Int, _ minor: Int, rosetta: Bool) -> EngineCatalog
     #expect(untested.warning && untested.text.contains("experimental") && !untested.text.contains("AlphaGuard"))
 }
 
-@Test func onlyCrossOverLinksItsLoaderIntoTheApps() {
-    #expect(EngineDescriptor.cx26v030.appLoader == .linked)
+@Test func onlyCrossOverCopiesItsLoaderIntoTheApps() {
+    #expect(EngineDescriptor.cx26v030.appLoader == .copied)
     #expect(EngineDescriptor.mach9v040.appLoader == .handoff)
     #expect(EngineDescriptor.mach9v081.appLoader == .none)
 }
