@@ -22,7 +22,7 @@ private func window(_ status: EngineStatus, wineRunning: Bool = false, lastLaunc
     var screen = window(windowStatus(game: false, .engine)).screen
     #expect(screen.kind == .installer)
     #expect(screen.steps.map(\.current) == [true, false])
-    #expect(screen.steps[0].detail == "Test, Test\nDownloads, unpacks and patches Wine.")
+    #expect(screen.steps[0].detail == "Test\nDownloads and sets up Wine.")
     #expect(screen.primary == Button(title: "Install Engine", enabled: true, command: .start(.engine)))
     #expect(screen.secondary == nil)
     #expect(screen.trailing.map(\.title) == ["Uninstall…", "Collect Logs"])
@@ -48,18 +48,18 @@ private func window(_ status: EngineStatus, wineRunning: Bool = false, lastLaunc
     _ = engine.handle(.start(.game(setup)))
     screen = engine.screen
     #expect(screen.primary == Button(title: "Installing…", enabled: false, command: .start(.game(setup))))
-    #expect(screen.secondary == nil && screen.busy)
+    #expect(screen.secondary == nil && screen.busy && !screen.canChooseEngine)
     #expect(screen.trailing.allSatisfy { !$0.enabled })
 
     var ready = window(windowStatus(.ok), lastLaunchFailure: "Could not launch.")
     screen = ready.screen
-    #expect(screen.steps[0].detail == "Test, Test — Installed")
+    #expect(screen.steps[0].detail == "Test — Installed")
     #expect(screen.steps[1].detail == "Installed in C:\\ObsidianGames\\RosOrigin.")
     #expect(screen.notices == [.init(text: "Could not launch.", warning: false)])
     #expect(screen.primary == Button(title: "Launch", enabled: true, command: .launch))
     _ = ready.handle(.launch)
     #expect(ready.screen.primary == Button(title: "Launching…", enabled: false, command: .launch))
-    #expect(ready.screen.notices.isEmpty)
+    #expect(ready.screen.notices.isEmpty && !ready.screen.canChooseEngine)
     _ = ready.handle(.handedOff)
     #expect(ready.screen.primary == Button(title: "Launched", enabled: false, command: .launch))
 }
@@ -115,8 +115,34 @@ private func window(_ status: EngineStatus, wineRunning: Bool = false, lastLaunc
     #expect(screen.secondary == nil)
 }
 
+@Test func changingEnginesDoesNotCarryOverAFailedInstallOrLaunch() {
+    let missing = windowStatus(.engine)
+    var installer = window(missing, lastLaunchFailure: "Could not launch.")
+    _ = installer.handle(.start(.engine))
+    _ = installer.handle(.failed("Rosetta is not installed."))
+    _ = installer.handle(.finished(.engine, fresh: missing))
+    let other = EngineStatus(id: "other", title: "Other", name: "other", engine: true, game: true,
+                             server: false, patches: .update, unpatched: ["one"])
+    #expect(installer.handle(.engineChosen(other)) == [.remember(launchFailure: nil)])
+    #expect(installer.launchFailure.isEmpty)
+    #expect(installer.screen.progress == nil)
+    #expect(installer.screen.engineID == other.id && !installer.screen.canChooseEngine)
+    #expect(installer.screen.primary?.command == .start(.sync))
+    #expect(installer.screen.secondary == nil)
+}
+
+@Test func anExperimentalEngineKeepsTheSyncWarningAndAction() throws {
+    var status = windowStatus(.update)
+    let warning = try #require(EngineDescriptor.mach9v040.experimentalWarning)
+    status.experimentalWarning = warning
+    let screen = window(status, wineRunning: true).screen
+    #expect(screen.notices.count == 2)
+    #expect(screen.notices.last == .init(text: "\(status.title) is experimental. \(warning)", warning: true))
+    #expect(screen.primary?.command == .start(.sync))
+}
+
 @Test func theSyncButtonCountsItsItems() {
-    let status = EngineStatus(title: "Test", name: "Test", engine: true, game: true, server: false,
+    let status = EngineStatus(id: "test", title: "Test", name: "Test", engine: true, game: true, server: false,
                               patches: .update, unpatched: ["a", "b"])
     #expect(window(status).screen.primary?.title == "Sync 2 items")
 }

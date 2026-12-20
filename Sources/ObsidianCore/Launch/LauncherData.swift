@@ -3,7 +3,7 @@ import Foundation
 struct LauncherData {
     let locations: Locations
     private static let profile = "Origin Games/Origin Games Launcher"
-    var mac: URL { locations.support.appending(path: "data") }
+    var mac: URL { locations.data.appending(path: "launcher") }
     var windows: URL { locations.roaming.appending(path: Self.profile) }
 
     func preserveBeforeRemoval() throws {
@@ -31,11 +31,12 @@ struct LauncherData {
     // A previous installation can have data on either side. Only empty
     // directories may be discarded; never merge two profiles automatically.
     private func migrate() throws {
+        try moveIntoOwnFolder()
         // A link holds no data itself; link() points it at the current folder.
         if windows.isLink { return }
         guard windows.exists else { return }
         guard windows.isDirectory else { throw Failure("Expected a launcher data folder at \(windows.path).") }
-        try locations.support.makeDirectory()
+        try locations.data.makeDirectory()
         if mac.exists {
             if rmdir(windows.path) == 0 { return }
             guard rmdir(mac.path) == 0 else {
@@ -43,6 +44,26 @@ struct LauncherData {
             }
         }
         try Files.fm.moveItem(at: windows, to: mac)
+    }
+
+    /// Older releases kept the account in data/ itself, which now also holds
+    /// what the engines share. Moves it into data/launcher, entry by entry, so
+    /// an interrupted move resumes. Nothing else writes to data/'s top level.
+    func moveIntoOwnFolder() throws {
+        let data = locations.data
+        guard data.isDirectory, !data.isLink else { return }
+        let reserved = Set([mac.lastPathComponent, "game", ".DS_Store"] + SharedData.registry)
+        let entries = try Files.fm.contentsOfDirectory(atPath: data.path).filter { !reserved.contains($0) }.sorted()
+        guard !entries.isEmpty else { return }
+        guard !mac.isLink else { throw Failure("Expected a launcher data folder at \(mac.path).") }
+        try mac.makeDirectory()
+        for name in entries {
+            let target = mac.appending(path: name)
+            guard !target.exists, !target.isLink else {
+                throw Failure("\(name) exists in both \(data.path) and \(mac.path). Keep one and move the other away.")
+            }
+            try Files.fm.moveItem(at: data.appending(path: name), to: target)
+        }
     }
 
     func link() throws {

@@ -3,7 +3,7 @@ import Testing
 @testable import ObsidianCore
 
 private func status(engine: Bool, game: Bool, patches: EngineStatus.Patches, unpatched: [String] = []) -> EngineStatus {
-    EngineStatus(title: "T", name: "N", engine: engine, game: game, server: false, patches: patches, unpatched: unpatched)
+    EngineStatus(id: "test", title: "T", name: "N", engine: engine, game: game, server: false, patches: patches, unpatched: unpatched)
 }
 
 @Test func statusKeepsTheShellContract() {
@@ -19,6 +19,7 @@ private func status(engine: Bool, game: Bool, patches: EngineStatus.Patches, unp
         game=ok
         ready=yes
         wineserver=stopped
+        engine_id=test
         """)
 }
 
@@ -34,7 +35,7 @@ private func status(engine: Bool, game: Bool, patches: EngineStatus.Patches, unp
 
 private func decide(game: Bool = true, issue: String? = nil, intel: Bool = true, unpatched: [String] = [],
                     missing: [String] = [], drift: [String] = []) -> EngineStatus {
-    EngineStatus(title: "T", name: "N", facts: StatusFacts(game: game, engineIssue: issue, intelPrefix: intel,
+    EngineStatus(id: "test", title: "T", name: "N", facts: StatusFacts(game: game, engineIssue: issue, prefixMatches: intel,
                                                            unpatched: unpatched, missing: missing, drift: drift,
                                                            server: false))
 }

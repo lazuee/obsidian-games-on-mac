@@ -7,9 +7,11 @@ struct AppBundles {
                    name: BundleInfo.appName, icon: "obsidian-games", loader: nil)
     }
 
-    /// The game, AlphaGuard and the launcher, which Wine starts by their loader names.
+    /// The game, AlphaGuard and the launcher, which Wine starts by their loader
+    /// names. Only an engine with patch 002 starts them that way.
     static func apps(in locations: Locations, build: Build) -> [AppBundles] {
-        [AppBundles(locations: locations, build: build, path: locations.gameApp, id: BundleInfo.gameID,
+        guard build.engine(for: locations).appLoaders else { return [] }
+        return [AppBundles(locations: locations, build: build, path: locations.gameApp, id: BundleInfo.gameID,
                     name: BundleInfo.gameName, icon: "ros", loader: "ros64.exe", extra: [
                         "LSApplicationCategoryType": "public.app-category.action-games",
                         "LSSupportsGameMode": true,
@@ -35,6 +37,8 @@ struct AppBundles {
     let loader: String?
     /// Info.plist keys of this bundle alone, over the shared ones.
     var extra: [String: any Sendable] = [:]
+
+    private var engineLayout: EngineLayout { locations.engine(for: build.engine(for: locations)) }
 
     // Signing embeds a different signature in every copy of run. Compare
     // the source build ID in the sealed plist and verify the signed bundle.
@@ -106,7 +110,7 @@ struct AppBundles {
                 issues.append(locations.label(tool))
             }
             var have = stat(), want = stat()
-            if stat(macOS.appending(path: loader).path, &have) != 0 || stat(locations.engine.loader.path, &want) != 0 ||
+            if stat(macOS.appending(path: loader).path, &have) != 0 || stat(engineLayout.loader.path, &want) != 0 ||
                 have.st_ino != want.st_ino || have.st_dev != want.st_dev { issues.append("\(name): Wine loader") }
             for (link, target) in links(at: path) where link.resolvingSymlinksInPath().path != target.resolvingSymlinksInPath().path {
                 issues.append(locations.label(link))
@@ -127,8 +131,8 @@ struct AppBundles {
 
     private func links(at app: URL) -> [(URL, URL)] {
         [(app.appending(path: "Contents/Resources/prefix"), locations.prefix),
-         (app.appending(path: "Contents/Resources/wine"), locations.engine.root),
-         (app.appending(path: "Contents/MacOS/ntdll.so"), locations.engine.loader.parent.appending(path: "ntdll.so"))]
+         (app.appending(path: "Contents/Resources/wine"), engineLayout.root),
+         (app.appending(path: "Contents/MacOS/ntdll.so"), engineLayout.loader.parent.appending(path: "ntdll.so"))]
     }
 
     private func write(to dest: URL) throws {
@@ -157,7 +161,7 @@ struct AppBundles {
     // loader. Rebuild signed apps as units rather than editing their icons in place.
     static func install(in locations: Locations, build: Build) throws {
         try writeBottle(in: locations, build: build)
-        let wineLoader = locations.engine.loader
+        let wineLoader = locations.engine(for: build.engine(for: locations)).loader
         guard wineLoader.executable else { throw Failure("The Wine loader is missing.") }
         for app in apps(in: locations, build: build) {
             guard let loader = app.loader else { continue }

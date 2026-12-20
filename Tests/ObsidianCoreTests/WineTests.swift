@@ -19,7 +19,10 @@ private extension Installer {
                                           log: installer.setupLog),
                                    .launcher(executable: installer.locations.prefix.appending(path: "obs_launcher.exe"))]
         for plan in plans {
-            let env = try wine.command(for: plan).environment
+            let command = try wine.command(for: plan)
+            if case .launcher = plan { #expect(command.launch != nil) }
+            else { #expect(command.launch == nil) }
+            let env = command.environment
             #expect(env["KEEP"] == "1")
             #expect(env["DOTNET_ROOT"] == nil && env["WINEARCH"] == nil && env["WINELOADER"] == nil)
             #expect(env["OG_SUPPORT"] == installer.locations.support.path)

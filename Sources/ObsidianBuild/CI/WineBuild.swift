@@ -3,17 +3,20 @@ import ObsidianCore
 
 enum WineBuild {
     // The renderer has a separate toolchain and requires license consent.
-    static let components = Component.allCases.filter { $0 != .mtld3d }
+    static let targets = EngineCatalog.known.flatMap { engine in
+        Component.all(for: engine).filter { $0 != .mtld3d }.map { BuildTarget(engine, $0) }
+    }
 
-    static func stale(in build: Build) -> [Component] {
-        components.filter {
-            !$0.matches(build.prebuilt.appending(path: $0.rawValue), patches: build.patches)
+    static func stale(in build: Build) -> [BuildTarget] {
+        targets.filter {
+            !$0.component.matches(build.prebuilt(for: $0.engine).appending(path: $0.component.rawValue),
+                                  patches: build.patches(for: $0.engine), engine: $0.engine)
         }
     }
 
-    static func selection(in build: Build) throws -> Set<Component> {
+    static func selection(in build: Build) throws -> Set<BuildTarget> {
         var picked = try requested(Paths.env["INPUT"] ?? "")
-        if picked == Set(components) { return picked }
+        if picked == Set(targets) { return picked }
         picked.formUnion(stale(in: build))
         let bases = [Paths.env["PR_BASE"], Paths.env["BEFORE"]]
         guard let base = bases.compactMap({ $0 }).first(where: { !$0.isEmpty }),
@@ -32,21 +35,21 @@ enum WineBuild {
         return picked.union(affected(by: diff.split(separator: "\0").map(String.init)))
     }
 
-    /// The components the workflow input names, separated by whitespace; "all" picks every one.
-    static func requested(_ input: String) throws -> Set<Component> {
-        let names = input.split(whereSeparator: \.isWhitespace)
-        if names.contains("all") { return Set(components) }
-        return try Set(names.map { name in
-            guard let component = Component(rawValue: String(name)), components.contains(component) else {
-                throw Failure("Not a Wine component: \(name).")
-            }
-            return component
+    /// The workflow input, separated by whitespace: `all`, a component of every
+    /// engine that has it (`ntdll`), or one engine's (`cx26/ntdll`).
+    static func requested(_ input: String) throws -> Set<BuildTarget> {
+        let names = input.split(whereSeparator: \.isWhitespace).map(String.init)
+        if names.contains("all") { return Set(targets) }
+        return try Set(names.flatMap { name in
+            let matches = targets.filter { $0.name == name || $0.component.rawValue == name }
+            guard !matches.isEmpty else { throw Failure("Not a Wine component: \(name).") }
+            return matches
         })
     }
 
-    /// The components a change to these repository paths must rebuild.
-    static func affected(by paths: [String]) -> Set<Component> {
-        var picked = Set<Component>()
+    /// The targets a change to these repository paths must rebuild.
+    static func affected(by paths: [String]) -> Set<BuildTarget> {
+        var picked = Set<BuildTarget>()
         for path in paths {
             if path.hasPrefix("Sources/ObsidianBuild/CI/") || path == "Sources/ObsidianBuild/Components/RendererBuilder.swift" { continue }
             // Packaging assembles the app bundle; Wine components never use it.
@@ -56,12 +59,11 @@ enum WineBuild {
                 // WineToolchain builds for BundleInfo's deployment target.
                 path == "Sources/ObsidianCore/Shortcuts/BundleInfo.swift" ||
                 path.hasPrefix("Sources/ObsidianCore/Engine/") || path.hasPrefix("Sources/ObsidianCore/Support/") {
-                return Set(components)
+                return Set(targets)
             }
-            let patch = path.wholeMatch(of: /patches\/[0-9]+-([a-z0-9_]+)-.*\.patch/)
-            if let name = patch?.1, let component = Component(rawValue: String(name)),
-               components.contains(component) {
-                picked.insert(component)
+            let patch = path.wholeMatch(of: /patches\/([a-z0-9]+)\/[0-9]+-([a-z0-9_]+)-.*\.patch/)
+            if let patch, let target = BuildTarget("\(patch.1)/\(patch.2)"), targets.contains(target) {
+                picked.insert(target)
             }
         }
         return picked

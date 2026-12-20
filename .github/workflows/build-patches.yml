@@ -9,7 +9,7 @@ on:
     paths:
       - 'patches/**'
       - 'prebuilt/**'
-      - '!prebuilt/mtld3d/**'
+      - '!prebuilt/*/mtld3d/**'
       - 'Package.swift'
       - 'Sources/ObsidianBuild/**'
       - '!Sources/ObsidianBuild/Packaging/**'
@@ -22,7 +22,7 @@ on:
     paths:
       - 'patches/**'
       - 'prebuilt/**'
-      - '!prebuilt/mtld3d/**'
+      - '!prebuilt/*/mtld3d/**'
       - 'Package.swift'
       - 'Sources/ObsidianBuild/**'
       - '!Sources/ObsidianBuild/Packaging/**'
@@ -34,7 +34,7 @@ on:
   workflow_dispatch:
     inputs:
       components:
-        description: 'Also rebuild these, space-separated (ntdll win32u winemac winecoreaudio advapi32 user32 d3dcompiler ws2_32), or "all"'
+        description: 'Also rebuild these, space-separated: a component of every engine (ntdll), one engine''s (cx26/ntdll), or "all"'
         default: ''
 
 permissions:
@@ -68,7 +68,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        component: ${{ fromJson(needs.stale.outputs.components) }}
+        include: ${{ fromJson(needs.stale.outputs.components) }}
     env:
       # actions/cache takes no '..' in a path, and Wine's makefiles no spaces.
       OG_ENGINE_WORK: ${{ github.workspace }}-work
@@ -81,7 +81,7 @@ jobs:
 
       - name: Check the SDK and resolve pinned archives
         id: archives
-        run: swift run --quiet ogbuild ci inputs "${{ matrix.component }}"
+        run: swift run --quiet ogbuild ci inputs "${{ matrix.target }}"
 
       # Cache only the pinned directories. No pruning of a shared cache.
       - name: Restore downloaded sources
@@ -93,16 +93,16 @@ jobs:
             ${{ steps.archives.outputs.engine }}
           key: ${{ steps.archives.outputs.key }}
 
-      - name: Build ${{ matrix.component }}
-        run: swift run --quiet ogbuild component "${{ matrix.component }}"
+      - name: Build ${{ matrix.target }}
+        run: swift run --quiet ogbuild component "${{ matrix.target }}"
 
-      - name: Stage ${{ matrix.component }}
-        run: swift run --quiet ogbuild ci stage "${{ matrix.component }}"
+      - name: Stage ${{ matrix.target }}
+        run: swift run --quiet ogbuild ci stage "${{ matrix.target }}"
 
-      - name: Upload ${{ matrix.component }}
+      - name: Upload ${{ matrix.target }}
         uses: actions/upload-artifact@v7
         with:
-          name: prebuilt-${{ matrix.component }}
+          name: prebuilt-${{ matrix.artifact }}
           path: ${{ runner.temp }}/out
           if-no-files-found: error
 
@@ -110,10 +110,10 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: logs-${{ matrix.component }}
+          name: logs-${{ matrix.artifact }}
           path: |
-            ${{ env.OG_ENGINE_WORK }}/${{ matrix.component }}/build-*/configure.log
-            ${{ env.OG_ENGINE_WORK }}/${{ matrix.component }}/build-*/make.log
+            ${{ env.OG_ENGINE_WORK }}/${{ matrix.target }}/build-*/configure.log
+            ${{ env.OG_ENGINE_WORK }}/${{ matrix.target }}/build-*/make.log
           if-no-files-found: ignore
 
   commit:

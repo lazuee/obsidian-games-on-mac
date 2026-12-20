@@ -10,7 +10,7 @@ package struct Engine: Sendable {
 
     package init(_ descriptor: EngineDescriptor, root: URL, prebuilt: URL) {
         self.descriptor = descriptor
-        layout = EngineLayout(root: root)
+        layout = EngineLayout(root: root, for: descriptor)
         self.prebuilt = prebuilt
     }
 
@@ -30,7 +30,12 @@ package struct Engine: Sendable {
 
     // The stamp is written last, so a freshly unpacked tree has none yet.
     private var invalidOriginal: URL? {
-        for tool in [layout.wine, layout.server] where !tool.regularFile || !tool.executable { return tool }
+        // mach9's bin/wine is a link to the loader in its signed bundle.
+        let root = layout.root.resolvingSymlinksInPath().path + "/"
+        for tool in [layout.wine, layout.server] {
+            guard let target = tool.regularFileTarget, target.executable,
+                  target.resolvingSymlinksInPath().path.hasPrefix(root) else { return tool }
+        }
         guard descriptor.validLoader(layout.loader) else { return layout.loader }
         for file in descriptor.files {
             let dest = layout.libraries.appending(path: file.target)
@@ -72,7 +77,8 @@ package struct Engine: Sendable {
     package func unpack(_ archive: URL, log: URL? = nil, beforePatch: () -> Void = {}) throws {
         try ProcessRunner.run("/usr/bin/tar", ["-xJf", archive.path, "-C", layout.root.path,
                                               "--strip-components", "1", "wine"], log: log)
-        for name in ["include", "lib/wine/tests", "share/man"] {
+        // Removing files from a signed loader bundle would break its seal.
+        for name in ["include", "lib/wine/tests", "share/man"] where descriptor.tree.isEmpty {
             let dir = layout.root.appending(path: name)
             if dir.exists { try Files.fm.removeItem(at: dir) }
         }

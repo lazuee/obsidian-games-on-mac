@@ -1,0 +1,115 @@
+Stop the Windows frame from showing while a borderless window loads or closes.
+
+A borderless process (patch 003) has its Cocoa title bar removed, and its client view is
+stretched over the whole Cocoa window so Wine's own non-client painting (the white frame and
+the blue caption of the Windows window) stays hidden behind it.  Until the app creates its
+first client view, and again when that view goes away on close, the left, bottom and right
+frame lines show through.
+
+Add an opaque black view under all the client views, filling the content view.  It is now
+created together with the Cocoa window (and again, harmlessly, on client view update), and it
+is added synchronously on the main thread so it exists before the window is first shown.  It
+hides the window's own surface for good.  Only borderless windows get it; it takes no mouse
+events.
+
+Ported to mach9 0.4.0: athei/wine 501796b0ed15759127c2a5f415d31570cdee34f3 (Wine 11.21).
+
+diff --git a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
+--- a/dlls/winemac.drv/cocoa_window.m
++++ b/dlls/winemac.drv/cocoa_window.m
+@@ -3879,6 +3879,59 @@ int macdrv_fit_cocoa_window_frame(WineWindow *window, const CGRect *new_frame, d
+     return fitted;
+ }
+ 
++/***********************************************************************
++ *              WineBorderlessCoverView
++ *
++ * An opaque black view under a borderless window's client views.  It
++ * covers the window's own surface, where Windows paints its frame.
++ */
++@interface WineBorderlessCoverView : NSView
++@end
++
++@implementation WineBorderlessCoverView
++
++- (BOOL) isOpaque { return YES; }
++- (BOOL) acceptsFirstResponder { return NO; }
++- (NSView*) hitTest:(NSPoint)point { return nil; }
++
++- (void) drawRect:(NSRect)dirtyRect
++{
++    [[NSColor blackColor] setFill];
++    NSRectFill(dirtyRect);
++}
++
++@end
++
++/***********************************************************************
++ *              macdrv_ensure_borderless_cover
++ *
++ * Adds the black cover view to the window's content view, below all of
++ * its other views, unless it is there already.  Runs synchronously on the
++ * main thread so the cover exists before the window is first shown.
++ */
++void macdrv_ensure_borderless_cover(WineWindow *window)
++{
++@autoreleasepool
++{
++
++    OnMainThread(^{
++        NSView* content = [window contentView];
++        WineBorderlessCoverView* cover;
++
++        if (!content) return;
++        for (NSView* subview in [content subviews])
++            if ([subview isKindOfClass:[WineBorderlessCoverView class]]) return;
++
++        cover = [[WineBorderlessCoverView alloc] initWithFrame:[content bounds]];
++        [cover setAutoresizingMask:NSViewWidthSizable | NSViewHeightSizable];
++        [cover setWantsLayer:YES];
++        [[cover layer] setBackgroundColor:CGColorGetConstantColor(kCGColorBlack)];
++        [content addSubview:cover positioned:NSWindowBelow relativeTo:nil];
++        [cover release];
++    });
++}
++}
++
+ /***********************************************************************
+  *              macdrv_get_cocoa_window_frame
+  *
+diff --git a/dlls/winemac.drv/macdrv_cocoa.h b/dlls/winemac.drv/macdrv_cocoa.h
+--- a/dlls/winemac.drv/macdrv_cocoa.h
++++ b/dlls/winemac.drv/macdrv_cocoa.h
+@@ -511,6 +511,7 @@ extern void macdrv_order_cocoa_window(WineWindow *window, WineWindow *prev,
+         WineWindow *next, bool activate);
+ extern void macdrv_hide_cocoa_window(WineWindow *window);
+ extern void macdrv_set_cocoa_window_frame(WineWindow *window, const CGRect* new_frame);
++extern void macdrv_ensure_borderless_cover(WineWindow *window);
+ extern int macdrv_fit_cocoa_window_frame(WineWindow *window, const CGRect *new_frame, double max_width, double max_height);
+ extern int macdrv_get_cocoa_window_frame(WineWindow *window, CGRect* out_frame);
+ extern void macdrv_set_cocoa_parent_window(WineWindow *window, WineWindow *parent);
+diff --git a/dlls/winemac.drv/window.c b/dlls/winemac.drv/window.c
+--- a/dlls/winemac.drv/window.c
++++ b/dlls/winemac.drv/window.c
+@@ -604,6 +604,11 @@ static void create_cocoa_window(struct macdrv_win_data *data)
+     if (!data->cocoa_window) goto done;
+     if (data->shaped) set_shape_pending(data, TRUE);
+ 
++    /* Hide the Windows frame from the moment the window exists, not only once the
++     * app's client view has been created (which can take a long time). */
++    if (is_borderless_process() && (style & WS_CAPTION) == WS_CAPTION)
++        macdrv_ensure_borderless_cover(data->cocoa_window);
++
+     fit_cocoa_window_frame(data, &frame);
+     set_cocoa_window_properties(data);
+ 
+@@ -2067,6 +2072,9 @@ static void macdrv_client_surface_update(struct client_surface *client)
+     rect = client->monitor_rect;
+     if (is_borderless_process() && toplevel == hwnd)
+     {
++        /* Keep the Windows frame, painted into the window's own surface, hidden for good. */
++        if (data->cocoa_window) macdrv_ensure_borderless_cover(data->cocoa_window);
++
+         /* The Windows caption remains in the style, but its Cocoa counterpart is absent. */
+         SetRect(&rect, 0, 0, data->rects.visible.right - data->rects.visible.left,
+                 data->rects.visible.bottom - data->rects.visible.top);

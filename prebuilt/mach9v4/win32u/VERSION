@@ -1,0 +1,6 @@
+win32u.so: Wine's win32u (arm64 unix side) for the mach9-0.4.0 engine
+sources: athei/wine 501796b0ed15759127c2a5f415d31570cdee34f3 (codeload tar.gz sha256 64eb9d557ddc1f017517bea16a854717ea60515d3f8a5b89e410a05d0f916e29)
+configured as the engine (athei/mach9 build-wine.sh), macOS 26.5 SDK, deployment target 26.4
+unsigned sha256 50bfe1eac99210703c03fa1be2f50cc9cb5c18d58854c6f28fa906fb811b7aca
+patches, in this order:
+  patches/015-win32u-getwindowband.patch sha256 2aebd75bb99392a3fea2412e4e15887e8f08ecabeca0ce4f4008b7be5e76f64b

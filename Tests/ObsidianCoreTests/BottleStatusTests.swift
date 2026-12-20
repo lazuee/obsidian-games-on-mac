@@ -23,7 +23,7 @@ private extension Installer {
 
 @Test func aNewerPrebuiltFileNeedsASync() throws {
     try withBottle { installer in
-        try put("MZ newer dll", installer.build.prebuilt.appending(path: "a/a.dll"))
+        try put("MZ newer dll", installer.build.prebuilt(for: installer.engine.descriptor).appending(path: "a/a.dll"))
         let status = installer.status()
         #expect(!status.engine)
         #expect(status.patches == .update)

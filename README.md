@@ -6,12 +6,49 @@ This project is unofficial. Obsidian Games does not endorse or support it.
 
 ### Installation
 
-The app requires macOS 26 or later and Rosetta 2. You need 3 GiB free for the engine,
+The app requires macOS 26 or later. You need 3 GiB free for the engine,
 plus room to download, extract and install the game. The app indexes game files itself;
 Python is not required.
 
-If setup reports `Rosetta is not installed.`, this Terminal command installs Rosetta and
-accepts Apple's license:
+#### Choose a Wine engine
+
+| Engine | Offered on | Preselected |
+|---|---|---|
+| `cx26v030`: CrossOver 26.3 (Wine 11.0), x86_64 under Rosetta | macOS 26 | When Rosetta is installed or macOS is earlier than 26.4 |
+| `mach9v040`: [Mach9](https://github.com/athei/mach9) 0.4.0 (Wine 11.21), native ARM64 | macOS 26.4 and later 26.x | When Rosetta isn't installed |
+| `mach9v081`: Mach9 0.8.1 (Wine 12.0-rc2), native ARM64 | macOS 27 and later | Always: it's the only engine offered |
+
+**Mach9 is experimental.** On macOS 26, the launcher opened with Mach9 0.4.0, but clicking
+**Play** showed AlphaGuard’s “Suspicious Tool Found (2)” and the game didn’t start.
+The game ran with CrossOver 26.3 on the same Mac. Gameplay with Mach9 0.8.1 on macOS 27
+hasn’t been verified.
+
+To switch, pick an engine in the app's window before you click **Install Engine** or in the
+launcher's **Settings…**, run `ogctl engine use <id>` (or `auto`), or set `WINE_ENGINE` in
+`config.conf`. A new engine is set up the next time you open the app: click
+**Install Engine**. `ogctl engine list` marks the default engine and the one selected for
+the next launch.
+
+Each engine has its own folder and its own Wine prefix in the bottle, so switching back
+needs no download or new prefix. What the engines share lives in
+`~/Library/Application Support/Obsidian Games/data/`, and each prefix links to it:
+
+| In `data/` | Linked from each prefix as |
+|---|---|
+| `game/` | `drive_c/ObsidianGames` (`C:\ObsidianGames`) |
+| `system.reg`, `user.reg`, `userdef.reg` | The prefix's registry files |
+| `launcher/` | The launcher account in the prefix's `crossover` profile |
+
+Bottles from older releases move their game, registry and account into `data/` on the
+next sync or engine install.
+
+`mach9v040` carries this project's Wine patches (launcher Settings menu, Clear Data, Check for
+Updates, window and input fixes). It has no per-app bundles, though: macOS names the game,
+AlphaGuard and the launcher after the bottle, since Mach9's signed loader can't be copied into
+another app. `mach9v081` runs as shipped, without the project's launcher menu additions.
+
+The CrossOver engine needs Rosetta 2. If setup reports `Rosetta is not installed.`, this
+Terminal command installs Rosetta and accepts Apple's license:
 
 ```bash
 softwareupdate --install-rosetta --agree-to-license
@@ -46,8 +83,9 @@ open "/Applications/Obsidian Games.app"
 [Sources/](Sources/):
 
 - [ObsidianCore](Sources/ObsidianCore/) owns the engine, prefix, settings, shortcuts and launch commands.
-  [CrossOver.swift](Sources/ObsidianCore/Engine/CrossOver.swift) defines the pinned engine and its
-  original files. Run `swift run ogbuild describe` to inspect those values as JSON.
+  [CrossOver.swift](Sources/ObsidianCore/Engine/CrossOver.swift) and [Mach9.swift](Sources/ObsidianCore/Engine/Mach9.swift)
+  define the pinned engines, and [EngineCatalog.swift](Sources/ObsidianCore/Engine/EngineCatalog.swift)
+  picks one for the Mac. Run `swift run ogbuild describe` to inspect CrossOver's values as JSON.
 - [ObsidianGames](Sources/ObsidianGames/) is the SwiftUI app. Its [icons](Sources/ObsidianGames/Resources/)
   are compiled by `ogbuild`, not by SwiftPM.
 - [ogctl](Sources/ObsidianControl/) runs the same installation, repair and launch commands without the UI.
@@ -89,7 +127,7 @@ Wine, which is slower.
 1. [Download the full ROS: Origin installer ZIP](https://dl.rosorigin.com/mediafire) to `~/Downloads`.
    MediaFire lists the 9.62 GB installer as `8.96GB`. It passes the 9,000,000,000-byte check.
 2. Click **Install Engine** in `Obsidian Games.app`. The app downloads and verifies the
-   CrossOver 26.3 engine (Wine 11.0), then creates a Wine environment called a bottle.
+   selected engine, then creates a Wine environment called a bottle.
 3. The app looks in `~/Downloads`. If it misses your ZIP, click **Choose File…**.
    You can also select the extracted folder or `ROSOrigin-Full-Setup*.exe` with all its
    numbered `.bin` files beside it.
@@ -112,13 +150,12 @@ before Wine shuts down. Other Wine bottles aren't affected.
 
 #### Change settings
 
-With the launcher in front, choose **Obsidian Games → Settings…** (⌘,). This menu item
-is only in the launcher, not the installer or the game. Choose a game frame limit or
-type one (`0` for unlimited), adjust HDR boost, Wine synchronization or logging, and
-click **Save**.
+On macOS 26, bring the launcher to the front, choose **Obsidian Games → Settings…** (⌘,),
+make your changes and click **Save**. If more than one engine is available, **Engine**
+picks the one the app sets up the next time it opens.
 
-- **Frame limit and HDR:** Take effect the next time the game starts. If it’s running,
-  quit just the game and click **Play** again. The launcher can stay open.
+- **Frame limit and HDR (CrossOver only):** Take effect the next time the game starts.
+  If it’s running, quit just the game and click **Play** again. The launcher can stay open.
 - **Wine synchronization and logging:** Quit both the game and launcher, then reopen the app.
 
 You can also edit `~/Library/Application Support/Obsidian Games/config.conf` manually.
@@ -129,13 +166,19 @@ comments are supported. The last assignment wins. The app also accepts `RUST_LOG
 
 | Default in `config.conf` | Effect |
 |---|---|
-| `MAX_FPS=60` | Caps the game at 60 frames per second. Set it to `0` for no cap. |
-| `GAME_HDR=0` | Keeps the game in SDR. Set it to `1` for HDR boost. |
+| `MAX_FPS=60` | CrossOver: caps the game at 60 frames per second. Set it to `0` for no cap. |
+| `GAME_HDR=0` | CrossOver: keeps the game in SDR. Set it to `1` for HDR boost. |
 | `WINEMSYNC=1` | Enables Wine's macOS thread synchronization. |
 | `WINEDEBUG=-all` | Disables Wine debug output. |
+| `WINE_ENGINE=` | Picks the engine for this Mac. Set it to an id from `ogctl engine list`. |
 
-If you put your own `mtld3d.conf` beside `ros64.exe`, the app leaves it alone and disables
-the frame limit and HDR controls. Set those options in `mtld3d.conf` instead.
+On CrossOver, the app writes the frame limit and HDR settings to `mtld3d.conf` beside
+`ros64.exe`. If you supply your own file, the app leaves it alone and disables those controls.
+
+Mach9 0.4.0 ships its own mtld3d. With that engine, the launcher's **Settings…** omits
+the frame limit and HDR controls. The app doesn't create or update `mtld3d.conf` when
+launching Mach9. A file left by CrossOver stays in the shared game folder. We haven't
+verified whether Mach9 reads it.
 
 #### Check for app updates
 
@@ -154,7 +197,7 @@ In **Settings…**, click **Clear Data…**. Check what to remove, then click **
 
 | Item | Removes |
 |---|---|
-| Game and Wine engine | The engine, the Wine prefix and the game's files |
+| Game and Wine engine | The engines, their Wine prefixes, the game's files and the registry in `data/` |
 | Launcher account | Your sign-in and launcher data |
 | Settings | `config.conf` and the app's preferences |
 | Downloaded engine | The Wine engine archive |
@@ -175,28 +218,39 @@ opens again. Removing the launcher account signs you out.
 | **Out of sync** | Quit the game, click **Sync**, then **Relaunch**. Sync closes Wine and updates the bottle without downloading or reinstalling the game. |
 | **The bottle is busy** above **Launch** | Wait for the other operation to finish, then click **Launch**. The previous message clears while the app retries. |
 | Setup or launch fails | Check `install.log` and `wine.log` in `~/Library/Logs/Obsidian Games/`. Click **Collect Logs** to save a ZIP to your Desktop. It replaces your home folder with `~` and your account name in paths with `<user>`. Review it before sharing, as it can include settings and crash reports. |
-| Wrong or missing graphics after a game or engine update | Quit the game and launcher, then run `"/Applications/Obsidian Games.app/Contents/MacOS/ogctl" clear-shaders` in Terminal. It deletes the compiled shader caches of mtld3d, d3dcompiler and Metal, which the game rebuilds, so the first frames are slower. The Metal cache is shared with CrossOver.app's bottles, if you have it. |
+| Wrong or missing graphics after a game or engine update | Quit the game and launcher, then run `"/Applications/Obsidian Games.app/Contents/MacOS/ogctl" clear-shaders` in Terminal. It deletes the compiled shader caches of mtld3d, d3dcompiler and Metal, which the game rebuilds, so the first frames are slower. This also clears the Metal caches shared with CrossOver.app and Mach9.app. |
+
+Each launcher start adds a header to `wine.log` with the UTC time, engine ID, Wine version,
+app version and build number. **Collect Logs** includes the last 20 MB of `wine.log` in
+the ZIP. In `system.txt`, findings cover up to the last 2 MB of the latest launch. If its
+engine differs from the one now selected, the report says so instead of listing errors.
+If the excerpt has no launch header, findings are marked **Unscoped**.
 
 #### Rebuild Wine components
 
-[Prebuilt.swift](Sources/ObsidianCore/Engine/Prebuilt.swift) pins [athei/wine at `d23b397`](https://github.com/athei/wine/tree/d23b39774528237cafe49f9a073286f854b779c0)
+[CrossOver.swift](Sources/ObsidianCore/Engine/CrossOver.swift) pins [athei/wine at `d23b397`](https://github.com/athei/wine/tree/d23b39774528237cafe49f9a073286f854b779c0)
 and [mtld3d at `3cbdd7f`](https://github.com/athei/mtld3d/tree/3cbdd7f7b0ec8401db5d308b37a447b8ca8fe214)
 (v0.15.5 plus nine commits, the last before it dropped Intel Wine, and
-[patch 033](patches/033-mtld3d-vb-diff-upload.patch)), which translates
-Direct3D 9 to Metal. The project stays on CrossOver's x86_64 Wine under Rosetta. AlphaGuard,
-the game's anti-cheat, flags native ARM64 Wine as a suspicious tool in its anti-VM check but
-accepts CrossOver 26 under Rosetta. [mtld3d v0.16.0](https://github.com/athei/mtld3d/releases/tag/v0.16.0)
-dropped support for x86_64 Wine.
+[patch 033](patches/cx26/033-mtld3d-vb-diff-upload.patch)), which translates
+Direct3D 9 to Metal. These components are for CrossOver's x86_64 Wine under Rosetta.
+[mtld3d v0.16.0](https://github.com/athei/mtld3d/releases/tag/v0.16.0) dropped support
+for x86_64 Wine.
 
 Rebuilding Wine components requires Homebrew's `bison`. Both `ntdll` and `win32u` need the
-macOS 26.5 SDK from the Command Line Tools. `win32u` also needs Homebrew's `freetype`.
+macOS 26.5 SDK from the Command Line Tools. `win32u` also needs Homebrew's `freetype`. Every
+`mach9v4` component needs both, since it is configured as Mach9 configures its Wine.
 
+Each engine keeps its patches in `patches/<engine>/` and its components in `prebuilt/<engine>/`:
+`cx26` for CrossOver, `mach9v4` and `mach9v8` for Mach9 (`mach9v8` is empty: its files sit inside
+the signed loader bundle). `patches/mach9v4/` holds the CrossOver patches ported to Mach9 0.4.0
+under the same numbers. Mach9 already has 005, 014 and 031. It skips 002 (the per-app loader
+bundles), 022 (written for CrossOver's msync, which Mach9 rewrote) and 033 (mtld3d).
 After editing a patch, rebuild its component before packaging the app. For example, run
-`swift run ogbuild component ntdll`. Packaging checks the patch order and SHA-256 hashes
+`swift run ogbuild component cx26 ntdll`. Packaging checks the patch order and SHA-256 hashes
 against each component's `VERSION` file.
 
-`swift run ogbuild component mtld3d` rebuilds `prebuilt/mtld3d/` from the pinned mtld3d source with
-patches named `patches/0NN-mtld3d-*.patch`. It needs [rustup](https://rustup.rs). The first run also
+`swift run ogbuild component cx26 mtld3d` rebuilds `prebuilt/cx26/mtld3d/` from the pinned mtld3d source with
+patches named `patches/cx26/0NN-mtld3d-*.patch`. It needs [rustup](https://rustup.rs). The first run also
 needs `MTLD3D_ACCEPT_MSVC_LICENSE=1`, which accepts Microsoft's license for the Windows SDK
 and MSVC runtime that `xwin` downloads (about 1 GB). A rebuilt set changes `SHA256SUMS`, so the
 builder prints the new `rendererHash` to put in `CrossOver.swift`.
@@ -214,9 +268,9 @@ plays silence at 48 kHz.
 | Command | Purpose |
 |---|---|
 | `swift run ogctl status` | Reports the installed bottle's state without changing it. Look for `ready=yes` and `patches=ok`. `wineserver=running` means this bottle's Wine is still up. |
-| `swift run ogbuild stale` | Lists Wine components that no longer match the patches, engine or Wine source. |
-| `swift run ogbuild verify` | Checks the prebuilt files and patch manifests, including mtld3d. |
-| `swift run ogbuild extract [--mingw] <new-directory> [--offline]` | Extracts a verified, patched engine or the pinned MinGW toolchain. Use `--offline` for cached archives only. |
+| `swift run ogbuild stale` | Lists Wine components (`<engine>/<component>`) that no longer match the patches, engine or Wine source. |
+| `swift run ogbuild verify` | Checks every engine's prebuilt files and patch manifests, including mtld3d. |
+| `swift run ogbuild extract <engine> <new-directory> [--offline]` | Extracts a verified, patched engine. `extract --mingw <engine> <new-directory>` extracts the MinGW toolchain pinned for that engine's components. Use `--offline` for cached archives only. |
 
 #### Build and publish a release
 
@@ -274,8 +328,8 @@ From the repository root, `swift run ogctl uninstall` does the same thing. The o
 `Contents/Resources/scripts/build.sh` command still forwards to `ogctl` for compatibility
 with existing launchers.
 
-`ogctl uninstall` removes the engine, Wine prefix, game files and `config.conf`.
-The launcher profile stays in `~/Library/Application Support/Obsidian Games/data/`.
+`ogctl uninstall` removes the engines, Wine prefixes, game files, registry and `config.conf`.
+The launcher profile stays in `~/Library/Application Support/Obsidian Games/data/launcher/`.
 `ogctl clear-data all` removes everything the app created; name items instead of `all`
 to remove only those (`game`, `profile`, `settings`, `downloads`, `caches`, `logs`).
 The installer zips you downloaded stay where they are.
@@ -287,6 +341,6 @@ first. No restart is needed.
 
 The app and scripts use the [MIT License](LICENSE.md). The Wine patches in `patches/` and the
 Wine components in `prebuilt/` use the GNU LGPL 2.1 or later. mtld3d uses the
-[zlib License](prebuilt/mtld3d/LICENSE). Each component in `prebuilt/` includes its license.
+[zlib License](prebuilt/cx26/mtld3d/LICENSE). Each component in `prebuilt/` includes its license.
 
 Copyright © `2026` `lazuee`

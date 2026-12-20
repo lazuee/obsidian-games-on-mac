@@ -10,7 +10,7 @@ extension ComponentBuilder {
         let cross = work.appending(path: "cross-bin")
         try Files.stage(cross) { stage in
             for item in try Files.fm.contentsOfDirectory(atPath: mingw.path)
-            where item.hasPrefix("i686-w64-mingw32-") || item.hasPrefix("x86_64-w64-mingw32-") {
+            where crossPrefixes.contains(where: { item.hasPrefix($0 + "-w64-mingw32-") }) {
                 try Files.fm.createSymbolicLink(at: stage.appending(path: item), withDestinationURL: mingw.appending(path: item))
             }
         }
@@ -18,11 +18,13 @@ extension ComponentBuilder {
         tools.environment["PATH"] = "\(cross.path):\(bison)/bin:\(path):\(mingw.path)"
         tools.environment["ZERO_AR_DATE"] = "1"
         tools.environment["SOURCE_DATE_EPOCH"] = "0"
-        if component.outputs.contains(where: { $0.mode == 0o755 }) {
+        if target.arch == .arm64 {
+            tools.environment["MACOSX_DEPLOYMENT_TARGET"] = deploymentTarget
+        } else if outputs.contains(where: { $0.mode == 0o755 }) {
             tools.environment["MACOSX_DEPLOYMENT_TARGET"] = BundleInfo.minimumSystem
         }
         if usesPinnedSDK { tools.environment["SDKROOT"] = Self.sdk }
-        if component == .win32u {
+        if usesFreetype {
             try Files.stage(work.appending(path: "ft-lib")) { stage in
                 try Files.fm.createSymbolicLink(at: stage.appending(path: "libfreetype.dylib"),
                     withDestinationURL: engine.root.appending(path: "lib/external/libfreetype.6.dylib"))
@@ -30,7 +32,12 @@ extension ComponentBuilder {
         }
     }
 
+    private var crossPrefixes: [String] {
+        target.arch == .x86_64 ? ["i686", "x86_64"] : ["aarch64", "arm64ec", "i686", "x86_64"]
+    }
+
     func configure(source: URL, in folder: URL) throws {
+        if target.arch == .arm64 { return try configureArm64(source: source, in: folder) }
         let disabled = [
             "gnutls", "sdl", "alsa", "capi", "cups", "dbus", "ffmpeg", "fontconfig", "gettext",
             "gphoto", "gssapi", "gstreamer", "hwloc", "inotify", "krb5", "netapi", "oss", "pcap",

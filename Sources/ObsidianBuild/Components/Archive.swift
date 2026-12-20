@@ -6,14 +6,24 @@ struct Archive: Sendable {
     let url: URL
     let hash: String
 
-    static let mingw = Self(
-        url: URL(string: "https://github.com/mstorsjo/llvm-mingw/releases/download/20261006/llvm-mingw-20261006-ucrt-macos-universal.tar.xz")!,
-        hash: "a7a19b11048e89372637d26279cdb7c430ed3cf8c1e224310421312bf986ebf6")
-    static let engine = Self(url: EngineDescriptor.current.url, hash: EngineDescriptor.current.sha256)
+    /// The llvm-mingw `engine`'s components are built with: CrossOver's the release
+    /// they were first built with, mach9's the one its build pins (pins/redist.env).
+    static func mingw(for engine: EngineDescriptor) -> Self {
+        let (release, hash) = engine.arch == .x86_64
+            ? ("20261006", "a7a19b11048e89372637d26279cdb7c430ed3cf8c1e224310421312bf986ebf6")
+            : ("20261104", "66cbd5178c4a71b0d473e68ede172f8eb7d15d023e67f39201d0a69e21f6bf3c")
+        let name = "llvm-mingw-\(release)-ucrt-macos-universal.tar.xz"
+        return Self(url: URL(string: "https://github.com/mstorsjo/llvm-mingw/releases/download/\(release)/\(name)")!, hash: hash)
+    }
+    static func engine(_ engine: EngineDescriptor) -> Self { Self(url: engine.url, hash: engine.sha256) }
 
-    static let wineInputs = [SourceArchive.wine.hash, mingw.hash, engine.hash]
-    static var cacheKey: String {
-        let data = Data((wineInputs.joined(separator: "\n") + "\n").utf8)
+    /// What a component build of `engine` downloads: its Wine sources, llvm-mingw and the engine.
+    static func wineInputs(for engine: EngineDescriptor) -> [String] {
+        [engine.wineSource?.hash ?? "", mingw(for: engine).hash, engine.sha256]
+    }
+
+    static func cacheKey(for engine: EngineDescriptor) -> String {
+        let data = Data((wineInputs(for: engine).joined(separator: "\n") + "\n").utf8)
         return "og-downloads-" + SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 

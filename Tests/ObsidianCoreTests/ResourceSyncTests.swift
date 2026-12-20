@@ -8,7 +8,7 @@ private func withMirror(_ body: (Locations, Build) throws -> Void) throws {
     try scratch.makeDirectory()
     defer { try? FileManager.default.removeItem(at: scratch) }
     let root = scratch.resolvingSymlinksInPath()
-    let locations = Locations(environment: [:], home: root.appending(path: "home"), userCache: nil)
+    let locations = Locations(environment: [:], home: root.appending(path: "home"), userCache: nil, engines: .fixed)
     let build = Build.release(in: root)
     try Files.write("patched", to: build.prebuilt.appending(path: "ntdll/ntdll.so"))
     try Files.write("#!/bin/bash\n", to: build.source.appending(path: "scripts/bundle-command.sh"))
@@ -55,7 +55,7 @@ private func withMirror(_ body: (Locations, Build) throws -> Void) throws {
 @Test func theBottlesOwnHelperHasNothingToMirror() throws {
     try withMirror { locations, release in
         let bottle = Build(checkout: false, source: locations.resources, prebuilt: release.prebuilt,
-                           patches: release.patches, tool: locations.writer, engine: release.engine,
+                           patches: release.patches, tool: locations.writer, engines: release.engines,
                            version: release.version, buildNumber: release.buildNumber,
                            installedApp: release.installedApp, environment: [:])
         try Files.write("stock", to: locations.resources.appending(path: "prebuilt/ntdll/ntdll.so"))

@@ -8,6 +8,10 @@ package enum HelperInvocation: Equatable, Sendable {
     case copyScripts
     case launch
     case render(fps: String, hdr: String)
+    /// Lists the engines this Mac runs.
+    case engines
+    /// Chooses an engine by id, or the automatic one for nil.
+    case useEngine(String?)
     case ignore
 }
 
@@ -53,7 +57,16 @@ package enum HelperRole: String, Sendable {
         case "status": return .status
         case "verify-resources": return .verifyResources
         case "copy-scripts": return .copyScripts
-        case "engine": return .perform(.engine)
+        case "engine":
+            switch args.first {
+            case nil: return .perform(.engine)
+            case "list": return .engines
+            case "use":
+                args.removeFirst()
+                let id = try argument()
+                return .useEngine(id == "auto" ? nil : id)
+            default: throw Failure("Use: engine, engine list, or engine use <id|auto>.")
+            }
         case "game": return .perform(.game(URL(filePath: try argument()).standardizedFileURL))
         case "patches": return .perform(.patches)
         case "configure": return .perform(.configure)

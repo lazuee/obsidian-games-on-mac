@@ -1,0 +1,106 @@
+Choose the Wine engine in the launcher's Settings.
+
+On a Mac that runs more than one engine, the app passes them as
+WINE_MAC_ENGINES ("id=Title" lines) and the one in use as
+WINE_MAC_ENGINE. Settings then shows an Engine menu and saves the
+choice as WINE_ENGINE in config.conf, like its other settings.
+
+The app sets up an engine before it starts the launcher, so the new one
+takes effect the next time Obsidian Games opens. A saved choice that
+isn't set up yet shows over the engine that runs now. With one engine
+there's nothing to choose, so the row is left out.
+
+--- a/dlls/winemac.drv/cocoa_app.m
++++ b/dlls/winemac.drv/cocoa_app.m
+@@ -249,7 +249,7 @@
+     NSDictionary *initialValues;
+     NSComboBox *fps;
+     NSButton *hdr, *msync;
+-    NSPopUpButton *logging;
++    NSPopUpButton *logging, *engine;
+     NSTextField *notice;
+ }
+ @end
+@@ -307,8 +307,28 @@
+ 
+ - (NSDictionary *)values
+ {
+-    return @{@"MAX_FPS": fps.stringValue, @"GAME_HDR": hdr.state ? @"1" : @"0",
+-             @"WINEMSYNC": msync.state ? @"1" : @"0", @"WINEDEBUG": logging.selectedItem.representedObject};
++    NSMutableDictionary *values = [NSMutableDictionary dictionaryWithDictionary:@{
++        @"MAX_FPS": fps.stringValue, @"GAME_HDR": hdr.state ? @"1" : @"0",
++        @"WINEMSYNC": msync.state ? @"1" : @"0", @"WINEDEBUG": logging.selectedItem.representedObject}];
++    if (engine) values[@"WINE_ENGINE"] = engine.selectedItem.representedObject;
++    return values;
++}
++
++/* The engines this Mac runs, as "id=Title" lines from the app. One engine
++   offers no choice, so it gets no row. */
++static NSArray *launcher_engines(void)
++{
++    const char *list = getenv("WINE_MAC_ENGINES");
++    NSMutableArray *engines = [NSMutableArray array];
++
++    if (!list || !*list) return engines;
++    for (NSString *line in [[NSString stringWithUTF8String:list] componentsSeparatedByString:@"\n"])
++    {
++        NSRange split = [line rangeOfString:@"="];
++        if (split.location == NSNotFound || !split.location || NSMaxRange(split) == line.length) continue;
++        [engines addObject:@[[line substringToIndex:split.location], [line substringFromIndex:NSMaxRange(split)]]];
++    }
++    return engines.count > 1 ? engines : @[];
+ }
+ 
+ - (BOOL)displayChanged:(NSDictionary *)values
+@@ -320,7 +340,10 @@
+ - (void)updateNotice:(id)sender
+ {
+     NSDictionary *values = [self values];
+-    if (![values[@"WINEMSYNC"] isEqual:initialValues[@"WINEMSYNC"]] ||
++    /* The app sets up an engine before it starts the launcher, so a new one waits for the next start. */
++    if (engine && ![values[@"WINE_ENGINE"] isEqual:initialValues[@"WINE_ENGINE"]])
++        notice.stringValue = @"Quit and reopen Obsidian Games to set up the new engine.";
++    else if (![values[@"WINEMSYNC"] isEqual:initialValues[@"WINEMSYNC"]] ||
+         ![values[@"WINEDEBUG"] isEqual:initialValues[@"WINEDEBUG"]])
+         notice.stringValue = @"Restart the launcher and game to apply Wine changes.";
+     else if ([self displayChanged:values])
+@@ -382,12 +405,37 @@
+     }
+     [logging selectItemAtIndex:[logging indexOfItemWithRepresentedObject:debug]];
+ 
+-    NSGridView *grid = [NSGridView gridViewWithViews:@[
++    NSMutableArray *rows = [NSMutableArray arrayWithArray:@[
+         @[[NSTextField labelWithString:@"Game frame limit:"], limit],
+-        @[[NSGridCell emptyContentView], hdr],
++        @[[NSGridCell emptyContentView], hdr]
++    ]];
++    NSArray *engines = launcher_engines();
++    if (engines.count)
++    {
++        /* A saved choice not yet set up shows over the engine that runs now. */
++        const char *running = getenv("WINE_MAC_ENGINE");
++        NSInteger index;
++
++        engine = [[[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO] autorelease];
++        engine.target = self;
++        engine.action = @selector(updateNotice:);
++        [engine setAccessibilityLabel:@"Wine engine"];
++        for (NSArray *pair in engines)
++        {
++            [engine addItemWithTitle:pair[1]];
++            engine.lastItem.representedObject = pair[0];
++        }
++        index = [engine indexOfItemWithRepresentedObject:[self setting:@"WINE_ENGINE" fallback:@""]];
++        if (index < 0 && running)
++            index = [engine indexOfItemWithRepresentedObject:[NSString stringWithUTF8String:running]];
++        [engine selectItemAtIndex:MAX(index, 0)];
++        [rows addObject:@[[NSTextField labelWithString:@"Engine:"], engine]];
++    }
++    [rows addObjectsFromArray:@[
+         @[[NSTextField labelWithString:@"Wine:"], msync],
+         @[[NSTextField labelWithString:@"Logging:"], logging]
+     ]];
++    NSGridView *grid = [NSGridView gridViewWithViews:rows];
+     grid.rowSpacing = 10;
+     grid.columnSpacing = 12;
+     [grid rowAtIndex:1].bottomPadding = 10;

@@ -13,12 +13,20 @@ package struct Build: Sendable {
     package let patches: URL
     /// The helper copied into the bottle and the game's Wine apps.
     package let tool: URL
-    /// The engine this build installs and patches.
-    package let engine: EngineDescriptor
+    /// The engines this build can install, and how it picks one.
+    package let engines: EngineCatalog
     package let version: String
     package let buildNumber: String
     /// The app the launcher's updater replaces.
     package let installedApp: URL
     /// The environment Wine inherits.
     package let environment: [String: String]
+}
+
+extension Build {
+    /// The engine this bottle uses: the one config.conf names, if this Mac runs it.
+    package func engine(for locations: Locations) -> EngineDescriptor { engines.engine(for: locations) }
+
+    package func prebuilt(for engine: EngineDescriptor) -> URL { prebuilt.appending(path: engine.folder) }
+    package func patches(for engine: EngineDescriptor) -> URL { patches.appending(path: engine.folder) }
 }

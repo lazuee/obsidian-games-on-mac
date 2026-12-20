@@ -15,7 +15,7 @@ private func withIndex(_ body: (GameIndex, URL, Warnings) throws -> Void) throws
     let scratch = FileManager.default.temporaryDirectory.appending(path: "og-tests-\(UUID())")
     try scratch.makeDirectory()
     defer { try? FileManager.default.removeItem(at: scratch) }
-    let locations = Locations(environment: [:], home: scratch.resolvingSymlinksInPath(), userCache: nil)
+    let locations = Locations(environment: [:], home: scratch.resolvingSymlinksInPath(), userCache: nil, engines: .fixed)
     let root = locations.game.appending(path: "RosOrigin")
     try Files.write("game", to: root.appending(path: "x64/ros64.exe"))
     try Files.write("data", to: root.appending(path: "data/pak0"))

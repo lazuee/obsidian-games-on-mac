@@ -3,7 +3,7 @@ import Foundation
 package enum ProcessRunner {
     @discardableResult
     package static func run(_ path: String, _ arguments: [String], environment: [String: String]? = nil,
-                            log: URL? = nil, requireSuccess: Bool = true, directory: URL? = nil,
+                            log: URL? = nil, logHeader: String? = nil, requireSuccess: Bool = true, directory: URL? = nil,
                             input: URL? = nil, inheritOutput: Bool = false) throws -> Int32 {
         let process = make(path, arguments, environment: environment, directory: directory)
         let stdin = try input.map(FileHandle.init(forReadingFrom:))
@@ -12,7 +12,7 @@ package enum ProcessRunner {
 
         // do use a file for Wine. Its services can
         // inherit the output descriptors and keep a pipe open after the tool exits.
-        let handle = try log.map(appendHandle)
+        let handle = try log.map { try appendHandle($0, header: logHeader) }
         defer { try? handle?.close() }
         if let handle {
             process.standardOutput = handle
@@ -62,11 +62,17 @@ package enum ProcessRunner {
         return process
     }
 
-    static func appendHandle(_ file: URL) throws -> FileHandle {
+    static func appendHandle(_ file: URL, header: String? = nil) throws -> FileHandle {
         try file.parent.makeDirectory()
         let fd = open(file.path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC | O_NOFOLLOW, 0o600)
         guard fd >= 0 else { throw Failure("Could not open \(file.path).") }
-        return FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        if let header {
+            // The previous process may have exited mid-line.
+            let separator = file.size == 0 ? "" : "\n"
+            try handle.write(contentsOf: Data("\(separator)\(header)\n".utf8))
+        }
+        return handle
     }
 }
 

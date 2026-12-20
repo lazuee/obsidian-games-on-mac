@@ -1,0 +1,67 @@
+Drop the Dock icon of a process that no longer shows a window.
+
+A process becomes a Dock app the first time it shows a window and never goes back, so a helper
+that showed a window once keeps its Dock icon: ROS Origin's anti-cheat (agc.exe) stays in the
+Dock beside the game after its splash window is gone.  Two seconds after a window is hidden, a
+process with no window shown becomes an accessory app again (no Dock icon, no menu bar); it
+becomes a Dock app again on its next window.  Minimized windows count as shown, and so does a
+hidden app (Cmd-H).  The process keeps running as a Dock app does (out of App Nap); that
+activity is begun only once, however often the process comes back to the Dock.
+
+After harbor's 0004-winemac-drop-dock-icon-without-windows.patch (maxweilbuchner/harbor).
+
+Ported to mach9 0.4.0: athei/wine 501796b0ed15759127c2a5f415d31570cdee34f3 (Wine 11.21).
+
+diff --git a/dlls/winemac.drv/cocoa_app.m b/dlls/winemac.drv/cocoa_app.m
+--- a/dlls/winemac.drv/cocoa_app.m
++++ b/dlls/winemac.drv/cocoa_app.m
+@@ -384,8 +384,13 @@ - (void) transformProcessToForeground:(BOOL)activateIfTransformed
+ 
+             if (!enable_app_nap)
+             {
+-                [[[NSProcessInfo processInfo] beginActivityWithOptions:NSActivityUserInitiatedAllowingIdleSystemSleep
+-                                                                reason:@"Running Windows program"] retain]; // intentional leak
++                /* Once: a process that dropped its Dock icon (-dropDockIconIfNoWindows) comes back
++                   here on its next window, and keeps running as it did meanwhile. */
++                static dispatch_once_t activityOnce;
++                dispatch_once(&activityOnce, ^{
++                    [[[NSProcessInfo processInfo] beginActivityWithOptions:NSActivityUserInitiatedAllowingIdleSystemSleep
++                                                                    reason:@"Running Windows program"] retain]; // intentional leak
++                });
+             }
+ 
+             mainMenu = [[[NSMenu alloc] init] autorelease];
+@@ -2072,6 +2077,33 @@ - (void) windowWillOrderOut:(WineWindow*)window
+             [window.queue postEvent:event];
+             macdrv_release_event(event);
+         }
++
++        [self scheduleDockIconCheck];
++    }
++
++    /* A process becomes a Dock app the first time it shows a window and stays one, so a helper
++       that showed a window once kept its Dock icon: AlphaGuard (agc.exe) beside the game, after
++       its splash window is gone.  Two seconds after a window is hidden (so swapping one window
++       for another does not flicker), a process with no window shown becomes an accessory app
++       again, with no Dock icon and no menu bar; -transformProcessToForeground: makes it a Dock
++       app on its next window.  Minimized windows count as shown, and so does every window of a
++       hidden app (Cmd-H), whose Dock icon is the way back. */
++    - (void) scheduleDockIconCheck
++    {
++        [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(dropDockIconIfNoWindows) object:nil];
++        [self performSelector:@selector(dropDockIconIfNoWindows) withObject:nil afterDelay:2.0];
++    }
++
++    - (void) dropDockIconIfNoWindows
++    {
++        if ([NSApp activationPolicy] != NSApplicationActivationPolicyRegular || [NSApp isHidden])
++            return;
++        for (NSWindow* window in [NSApp windows])
++        {
++            if ([window isKindOfClass:[WineWindow class]] && ([window isVisible] || [window isMiniaturized]))
++                return;
++        }
++        [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+     }
+ 
+     - (BOOL) isAnyWineWindowVisible

@@ -13,14 +13,24 @@ struct EngineWine: Wine {
         values.merge(locations.exported) { _, new in new }
         // Older releases read OG_ENGINE_MANIFEST; an inherited one stays out of Wine.
         for key in ["WINELOADER", "WINESERVER", "WINEDLLPATH", "DYLD_FALLBACK_LIBRARY_PATH", "WINEARCH",
-                    "OG_ENGINE_MANIFEST", "WINE_MAC_CUSTOM_MTLD3D"] {
+                    "OG_ENGINE_MANIFEST", "WINE_MAC_CUSTOM_MTLD3D", "ARCHPREFERENCE", "WINE_COMPATDB",
+                    "WINE_MAC_MTLD3D_WRITER", "WINE_MAC_ENGINES", "WINE_MAC_ENGINE"] {
             values.removeValue(forKey: key)
         }
         values.merge([
             "WINEPREFIX": prefix.path, "WINEDEBUG": "-all", "WINEMSYNC": "1", "WINEDLLOVERRIDES": "mscoree,mshtml=",
-            "WINE_COMPATDB": "v=5\nname=obsidian-games;exe=*;dxgi=wined3d",
-            "ARCHPREFERENCE": "x86_64", "WINE_MAC_APP_BUNDLE": locations.bottle.path,
+            "WINE_MAC_APP_BUNDLE": locations.bottle.path,
         ]) { _, new in new }
+        // CrossOver's compatibility database and its universal loader. mach9
+        // picks its own Direct3D and has one arch.
+        if engine.descriptor.needsRosetta {
+            values["WINE_COMPATDB"] = "v=5\nname=obsidian-games;exe=*;dxgi=wined3d"
+            values["ARCHPREFERENCE"] = "x86_64"
+        } else {
+            // Mach9 takes $USER. Match CrossOver's name so both prefixes link
+            // the same launcher profile (Locations.roaming).
+            values["USER"] = "crossover"
+        }
         return values
     }
 
@@ -49,19 +59,26 @@ struct EngineWine: Wine {
             let useBundle = engine.descriptor.validLoader(named)
             let app = useBundle ? locations.launcher : locations.bottle
             let info = NSDictionary(contentsOf: app.appending(path: "Contents/Info.plist"))
-            try Settings(locations).apply(to: &env, engine: engine.descriptor.name)
+            try Settings(locations).apply(to: &env, engine: engine.descriptor)
             env.merge([
                 "PATH": layout.wine.parent.path + ":" + (env["PATH"] ?? "/usr/bin:/bin"),
                 "WINEPRELOADERAPPNAME": info?["CFBundleName"] as? String ?? BundleInfo.appName,
-                "WINE_MAC_APP_BUNDLE": app.path, "WINE_MAC_MTLD3D_WRITER": locations.writer.path,
+                "WINE_MAC_APP_BUNDLE": app.path,
                 "WINE_MAC_LAUNCHER_CONFIG": locations.config.path, "WINE_MAC_LAUNCHER_VERSION": build.version,
                 "WINE_MAC_UPDATE_APP": BundleInfo.helper(in: build.installedApp).path,
                 "WINE_MAC_CLEAR_DATA_APP": BundleInfo.helper(in: build.installedApp).path,
                 "WINE_MAC_QUIT_SERVER": layout.server.path, "WINE_MAC_FORCE_QUIT": "1",
                 "WINE_MSGBOX_AUTO_OK": "Are you sure you want to quit the game?",
             ]) { _, new in new }
+            // Patch 036: Settings… saves the engine to config.conf for the next start.
+            let engines = build.engines.available
+            if engines.count > 1 {
+                env["WINE_MAC_ENGINES"] = engines.map { "\($0.id)=\($0.choiceTitle)" }.joined(separator: "\n")
+                env["WINE_MAC_ENGINE"] = engine.descriptor.id
+            }
             return LaunchCommand(loader: useBundle ? named : layout.wine, arguments: [exe.path],
-                                 workingDirectory: exe.parent, environment: env, log: locations.wineLog)
+                                 workingDirectory: exe.parent, environment: env, log: locations.wineLog,
+                                 launch: WineLog(engine: engine.descriptor, build: build))
         }
     }
 

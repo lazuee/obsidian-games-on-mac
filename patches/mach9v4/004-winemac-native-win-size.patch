@@ -1,0 +1,230 @@
+Fit oversized configured windows to the visible area of the screen they occupy.
+
+The fitted frame is computed before it is written and applied once through
+setFrameFromWine:, so the Cocoa frame never passes through the unfitted size
+and Wine's stored frame is never rewritten behind its back.  The frame is left
+alone while Windows is minimizing the window, because data->minimized is only
+set after sync_window_position() has run, so AppKit captures its Dock snapshot
+from the frame the window is actually displayed at.
+
+A frame within 2 points of the limit is not fitted again: Wine's integer window rect is
+under a pixel larger than the fitted Cocoa frame, so every sync of a window already at the
+limit (each step of a drag) re-centered it and shrank it a little, and it never moved.
+
+Ported to mach9 0.4.0: athei/wine 501796b0ed15759127c2a5f415d31570cdee34f3 (Wine 11.21).
+
+diff --git a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
+--- a/dlls/winemac.drv/cocoa_window.m
++++ b/dlls/winemac.drv/cocoa_window.m
+@@ -3762,6 +3762,85 @@ void macdrv_set_cocoa_window_frame(WineWindow *window, const CGRect* new_frame)
+     });
+ }
+ 
++/***********************************************************************
++ *              macdrv_fit_cocoa_window_frame
++ *
++ * Moves a Cocoa window to new_frame (Windows coordinates, as for
++ * macdrv_set_cocoa_window_frame), shrunk to max_width/max_height of the visible
++ * area of the screen it is on and centered there, if it is larger than that.
++ * Non-resizable windows keep their aspect ratio.  The frame is applied in one
++ * step through -setFrameFromWine:.  Returns 0, changing nothing, if
++ * new_frame already fits.
++ */
++int macdrv_fit_cocoa_window_frame(WineWindow *window, const CGRect *new_frame, double max_width, double max_height)
++{
++    __block int fitted = 0;
++
++    OnMainThread(^{
++        WineApplicationController* controller = [WineApplicationController sharedController];
++        NSRect content = NSRectFromCGRect(cgrect_mac_from_win(*new_frame));
++        NSRect frame, visible;
++        NSScreen *screen = nil;
++        CGFloat width, height, best_area = 0;
++        BOOL resizable = ([window styleMask] & NSWindowStyleMaskResizable) != 0;
++
++        [controller flipRect:&content];
++        frame = [window frameRectForContentRect:content];
++
++        /* Use the screen the window is going to be on, not the one it was on. */
++        for (NSScreen *candidate in [NSScreen screens])
++        {
++            NSRect overlap = NSIntersectionRect(frame, [candidate frame]);
++            CGFloat area = overlap.size.width * overlap.size.height;
++            if (area > best_area)
++            {
++                best_area = area;
++                screen = candidate;
++            }
++        }
++        if (!screen) screen = [window screen];
++        if (!screen) screen = [NSScreen mainScreen];
++        if (!screen) return;
++
++        visible = [screen visibleFrame];
++        width = visible.size.width * max_width;
++        height = visible.size.height * max_height;
++        /* A frame this close to the limit already is the fitted one: Wine's integer
++           window rect differs from the fitted Cocoa frame by under a pixel, and refitting
++           that on every sync re-centered the window and shrank it a little each time
++           (a drag never moved it).  Leave it to the normal frame update. */
++        if (frame.size.width <= width + 2.0 && frame.size.height <= height + 2.0) return;
++
++        if (resizable)
++        {
++            if (frame.size.width > width) frame.size.width = width;
++            if (frame.size.height > height) frame.size.height = height;
++        }
++        else
++        {
++            CGFloat scale = MIN(width / frame.size.width, height / frame.size.height);
++            frame.size.width *= scale;
++            frame.size.height *= scale;
++        }
++        frame.origin.x = visible.origin.x + (visible.size.width - frame.size.width) / 2;
++        frame.origin.y = visible.origin.y + (visible.size.height - frame.size.height) / 2;
++
++        content = [window contentRectForFrameRect:frame];
++        [controller flipRect:&content];
++        [window setFrameFromWine:content];
++
++        /* The Win32 window still has the unfitted size.  Have the back end adopt
++           the fitted frame, as it does after any other Cocoa-side adjustment.
++           It ignores the event if nothing changed. */
++        if ([window isOrderedIn])
++            [window windowDidResize:nil skipSizeMove:TRUE];
++
++        fitted = 1;
++    });
++
++    return fitted;
++}
++
+ /***********************************************************************
+  *              macdrv_get_cocoa_window_frame
+  *
+diff --git a/dlls/winemac.drv/macdrv_cocoa.h b/dlls/winemac.drv/macdrv_cocoa.h
+--- a/dlls/winemac.drv/macdrv_cocoa.h
++++ b/dlls/winemac.drv/macdrv_cocoa.h
+@@ -492,6 +492,7 @@ extern void macdrv_order_cocoa_window(WineWindow *window, WineWindow *prev,
+         WineWindow *next, bool activate);
+ extern void macdrv_hide_cocoa_window(WineWindow *window);
+ extern void macdrv_set_cocoa_window_frame(WineWindow *window, const CGRect* new_frame);
++extern int macdrv_fit_cocoa_window_frame(WineWindow *window, const CGRect *new_frame, double max_width, double max_height);
+ extern int macdrv_get_cocoa_window_frame(WineWindow *window, CGRect* out_frame);
+ extern void macdrv_set_cocoa_parent_window(WineWindow *window, WineWindow *parent);
+ extern void macdrv_window_set_color_image(WineWindow *window, CGImageRef image, CGRect rect, CGRect dirty);
+diff --git a/dlls/winemac.drv/window.c b/dlls/winemac.drv/window.c
+--- a/dlls/winemac.drv/window.c
++++ b/dlls/winemac.drv/window.c
+@@ -83,6 +83,69 @@ static BOOL is_borderless_process(void)
+ static pthread_mutex_t win_data_mutex;
+ static CFMutableDictionaryRef win_datas;
+ 
++static double registry_fraction(const WCHAR *value)
++{
++    double result = 0;
++    double divisor = 1;
++    BOOL fraction = FALSE;
++
++    while (*value)
++    {
++        if (*value == '.')
++        {
++            fraction = TRUE;
++            value++;
++            continue;
++        }
++        if (*value < '0' || *value > '9') return 0;
++        if (fraction) divisor *= 10;
++        result = result * 10 + (*value - '0');
++        value++;
++    }
++    return fraction ? result / divisor : result;
++}
++
++static BOOL get_window_size_limit(double *width, double *height)
++{
++    static const WCHAR max_widthW[] = {'M','a','x','W','i','d','t','h',0};
++    static const WCHAR max_heightW[] = {'M','a','x','H','e','i','g','h','t',0};
++    char buffer[256];
++    KEY_VALUE_PARTIAL_INFORMATION *info = (void *)buffer;
++    HKEY key;
++
++    /* MaxWidth and MaxHeight (fractions of the visible area) in the process's own
++     * HKCU\Software\Wine\AppDefaults\<exe>\Mac Driver key */
++    if (!(key = open_app_mac_driver_key())) return FALSE;
++    if (!query_reg_value(key, max_widthW, info, sizeof(buffer)) ||
++        info->Type != REG_SZ || info->DataLength < sizeof(WCHAR))
++    {
++        NtClose(key);
++        return FALSE;
++    }
++    *width = registry_fraction((WCHAR *)info->Data);
++    if (!query_reg_value(key, max_heightW, info, sizeof(buffer)) ||
++        info->Type != REG_SZ || info->DataLength < sizeof(WCHAR))
++    {
++        NtClose(key);
++        return FALSE;
++    }
++    *height = registry_fraction((WCHAR *)info->Data);
++    NtClose(key);
++    return *width > 0 && *width <= 1 && *height > 0 && *height <= 1;
++}
++
++/* Fit the frame Windows asked for to the configured share of the visible area
++ * of its screen.  Returns TRUE if the fitted frame was applied to the Cocoa
++ * window; the frame is then written exactly once, so neither the Cocoa frame
++ * nor Wine's stored frame ever passes through the unfitted size. */
++static BOOL fit_cocoa_window_frame(struct macdrv_win_data *data, const CGRect *frame)
++{
++    double max_width, max_height;
++
++    if (!get_window_size_limit(&max_width, &max_height)) return FALSE;
++    return macdrv_fit_cocoa_window_frame(data->cocoa_window, frame, max_width, max_height) != 0;
++}
++
+ static unsigned int activate_on_focus_time;
+ 
+ 
+@@ -541,6 +604,7 @@ static void create_cocoa_window(struct macdrv_win_data *data)
+     if (!data->cocoa_window) goto done;
+     if (data->shaped) set_shape_pending(data, TRUE);
+ 
++    fit_cocoa_window_frame(data, &frame);
+     set_cocoa_window_properties(data);
+ 
+     /* set the window text */
+@@ -814,12 +878,18 @@ static void sync_window_position(struct macdrv_win_data *data, UINT swp_flags, c
+     if (data->cocoa_window)
+     {
+         if (data->minimized) return;
++        /* data->minimized is only set once set_cocoa_window_properties() has asked
++         * Cocoa to miniaturize, which is after this function runs.  While Windows
++         * minimizes, its rect is the iconic one at -32000,-32000.  Leave the Cocoa
++         * frame alone so AppKit animates the window as it is actually displayed. */
++        if (NtUserGetWindowLongW(data->hwnd, GWL_STYLE) & WS_MINIMIZE) return;
+ 
+         constrain_window_frame(&frame.origin, &frame.size);
+         if (frame.size.width < 1 || frame.size.height < 1)
+             frame.size.width = frame.size.height = 1;
+ 
+-        macdrv_set_cocoa_window_frame(data->cocoa_window, &frame);
++        if (!fit_cocoa_window_frame(data, &frame))
++            macdrv_set_cocoa_window_frame(data->cocoa_window, &frame);
+     }
+ 
+     if (old_rects &&
+@@ -1972,6 +2042,13 @@ static void macdrv_client_surface_update(struct client_surface *client)
+     update_client_view_hidden(hwnd, surface, false);
+ 
+     if (!(data = get_win_data(toplevel))) return;
++    /* While Windows minimizes the window, its rects shrink to the iconic ones.
++     * Keep the view at the size it was displayed at until the window is restored. */
++    if (data->minimized || (NtUserGetWindowLongW(toplevel, GWL_STYLE) & WS_MINIMIZE))
++    {
++        release_win_data(data);
++        return;
++    }
+ 
+     /* The view may have been replaced or detached since it was found. Keep
+      * holding the window data until the view is passed on, so it stays alive. */

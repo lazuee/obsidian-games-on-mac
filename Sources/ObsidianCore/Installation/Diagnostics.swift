@@ -17,11 +17,16 @@ extension Installer {
                 do { try copy() } catch { skipped.append("\(file.path): \(error.localizedDescription)") }
             }
             report.send(.step("Copying logs"))
+            var findings = "no wine.log"
             for file in (try? Files.fm.contentsOfDirectory(at: locations.logs, includingPropertiesForKeys: nil)) ?? [] {
                 guard file.regularFile else { continue }
                 attempt(file) {
-                    try redaction.write(Files.tail(file, bytes: 20_000_000),
-                                        to: folder.appending(path: file.lastPathComponent))
+                    let log = String(decoding: try Files.tail(file, bytes: 20_000_000), as: UTF8.self)
+                    try Files.write(redaction.apply(log), to: folder.appending(path: file.lastPathComponent))
+                    // Wine can still be writing. Summarize exactly the snapshot going into the ZIP.
+                    if file.lastPathComponent == locations.wineLog.lastPathComponent {
+                        findings = WineLog.summary(in: log, for: engine.descriptor.id)
+                    }
                 }
             }
             for file in [locations.config, locations.ready] where file.regularFile {
@@ -38,7 +43,7 @@ extension Installer {
             }
             report.send(.step("Describing the system"))
             let notes = skipped.isEmpty ? "" : "\n== files that could not be copied\n" + skipped.joined(separator: "\n")
-            try Files.write(redaction.apply(systemInfo() + notes), to: folder.appending(path: "system.txt"))
+            try Files.write(redaction.apply(systemInfo(findings: findings) + notes), to: folder.appending(path: "system.txt"))
             report.send(.step("Zipping"))
             try Files.publishFile(output, mode: 0o600) { tmp in
                 try ProcessRunner.run("/usr/bin/ditto", ["-c", "-k", "--keepParent", folder.path, tmp.path])
@@ -47,7 +52,7 @@ extension Installer {
         return output
     }
 
-    private func systemInfo() -> String {
+    private func systemInfo(findings: String) -> String {
         let system = ProcessInfo.processInfo.operatingSystemVersionString
         let arch = try? ProcessRunner.capture("/usr/bin/uname", ["-m"])
         let renderer = engine.descriptor.files.filter { $0.source.hasPrefix("mtld3d/") }.map { file in
@@ -55,9 +60,10 @@ extension Installer {
             return "\(file.target): \(live.exists ? "\(live.size) bytes" : "missing")"
         }
         let marker = try? String(contentsOf: engine.layout.stamp, encoding: .utf8)
-        let components = (try? Files.fm.contentsOfDirectory(atPath: build.prebuilt.path)) ?? []
+        let prebuilt = build.prebuilt(for: engine.descriptor)
+        let components = (try? Files.fm.contentsOfDirectory(atPath: prebuilt.path)) ?? []
         let versions = components.sorted().compactMap {
-            try? String(contentsOf: build.prebuilt.appending(path: "\($0)/VERSION"), encoding: .utf8)
+            try? String(contentsOf: prebuilt.appending(path: "\($0)/VERSION"), encoding: .utf8)
         }
         return """
         == macOS
@@ -70,8 +76,8 @@ extension Installer {
         \(marker ?? "missing")
         == game
         \(Registry(locations).launcher?.path ?? "missing")
-        == mtld3d in the engine
-        \(renderer.joined(separator: "\n"))
+        == app-managed mtld3d files
+        \(renderer.isEmpty ? "none" : renderer.joined(separator: "\n"))
         == prebuilt
         \(versions.joined(separator: "\n"))
         == shader caches
@@ -79,19 +85,12 @@ extension Installer {
         == wineserver
         \(wine.serverRunning() ? "running" : "stopped")
         == findings in wine.log
-        \(logFindings())
+        \(findings)
         == executables
         \(executableFacts())
         == Wine processes
         \((try? wine.processes()) ?? [])
         """
-    }
-
-    /// The end of the log is where a failure shows, so only the last 2 MB are read.
-    private func logFindings() -> String {
-        guard let log = try? Files.tail(locations.wineLog, bytes: 2_000_000) else { return "no wine.log" }
-        let found = LogExplainer.findings(in: String(decoding: log, as: UTF8.self))
-        return found.isEmpty ? "none" : found.map(\.text).joined(separator: "\n")
     }
 
     private func executableFacts() -> String {

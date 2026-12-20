@@ -49,7 +49,7 @@ package enum DataItem: String, CaseIterable, Comparable, Sendable {
     package func targets(in locations: Locations) -> [URL] {
         let found: [URL]
         switch self {
-        case .game: found = [locations.bottle]
+        case .game: found = [locations.bottle] + SharedData(locations: locations).files
         case .profile: found = [LauncherData(locations: locations).mac]
         case .settings: found = [locations.config]
         case .downloads: found = Self.ownsDownloads(locations) ? [locations.downloads] : []
@@ -88,6 +88,9 @@ extension Installer {
                 report.step("Removing the engine, prefix and game files")
                 try Files.fm.removeItem(at: locations.bottle)
             }
+            for file in SharedData(locations: locations).files where file.exists || file.isLink {
+                try Files.fm.removeItem(at: file)
+            }
             try removeLegacyFiles()
             try Files.removeFile(locations.ready)
         }
@@ -101,6 +104,7 @@ extension Installer {
         if items.contains(.downloads) && !DataItem.ownsDownloads(locations) && locations.downloads.exists {
             report.warn("Kept \(locations.downloads.path): it isn't in the app's cache folder.")
         }
+        rmdir(locations.data.path)
         rmdir(locations.cache.path)
         // Last, and without writing to the log again.
         if items.contains(.logs) && locations.logs.exists {

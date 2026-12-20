@@ -4,13 +4,14 @@ import Testing
 
 extension Build {
     /// A release whose app sits under `root`, so nothing comes from the test process.
-    static func release(in root: URL, checkout: Bool = false, engine: EngineDescriptor = .current,
+    static func release(in root: URL, checkout: Bool = false, engine: EngineDescriptor = .cx26v030,
                         environment: [String: String] = [:]) -> Build {
         let app = root.appending(path: "Obsidian Games.app/Contents")
         let source = app.appending(path: "Resources")
         return Build(checkout: checkout, source: source, prebuilt: source.appending(path: "prebuilt"),
                      patches: source.appending(path: "patches"), tool: app.appending(path: "MacOS/ogctl"),
-                     engine: engine, version: "1.2.3", buildNumber: "1.2.3", installedApp: root.appending(path: "Installed.app"),
+                     engines: EngineCatalog(engines: [engine], system: engine.systems.from, rosetta: true),
+                     version: "1.2.3", buildNumber: "1.2.3", installedApp: root.appending(path: "Installed.app"),
                      environment: environment)
     }
 }
@@ -20,7 +21,7 @@ private func withRoot(_ body: (URL, Locations) throws -> Void) throws {
     try scratch.makeDirectory()
     defer { try? FileManager.default.removeItem(at: scratch) }
     let root = scratch.resolvingSymlinksInPath()
-    try body(root, Locations(environment: [:], home: root.appending(path: "home"), userCache: nil))
+    try body(root, Locations(environment: [:], home: root.appending(path: "home"), userCache: nil, engines: .fixed))
 }
 
 @Test func aReleaseMirrorsItsResourcesIntoTheBottle() throws {
@@ -48,4 +49,9 @@ private func withRoot(_ body: (URL, Locations) throws -> Void) throws {
         try ResourceSync.apply(in: locations, from: build)
         #expect(!locations.resources.exists)
     }
+}
+
+extension EngineCatalog {
+    /// CrossOver alone, so a test's paths don't depend on the Mac running it.
+    static let fixed = EngineCatalog(engines: [.cx26v030], system: MacOS(26, 0), rosetta: true)
 }

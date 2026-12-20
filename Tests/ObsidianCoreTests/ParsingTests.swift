@@ -21,7 +21,7 @@ import Testing
     #expect(try Settings.parse("MAX_FPS=60 extra\nWINEMSYNC = 1\n").isEmpty)
 }
 
-private let locations = Locations(environment: [:], home: URL(filePath: "/tmp/og-home"), userCache: nil)
+private let locations = Locations(environment: [:], home: URL(filePath: "/tmp/og-home"), userCache: nil, engines: .fixed)
 
 @Test func registryReadsSectionsAndReportsMissingSettings() {
     let reg = Registry(contents: Data(#"""
@@ -84,15 +84,18 @@ private let locations = Locations(environment: [:], home: URL(filePath: "/tmp/og
         WINEMSYNC=1
         # Wine's log channels (-all = quiet)
         WINEDEBUG=-all
-        # The game's frame cap (frames per second; 0 for none)
+        # CrossOver: frame limit in frames per second (0 for no limit)
         MAX_FPS=60
-        # 1 enables HDR boost; 0 keeps the game SDR.
+        # CrossOver: 1 enables HDR boost; 0 keeps the game in SDR.
         GAME_HDR=0
+        # The Wine engine's id (ogctl engine list); empty picks one for this Mac
+        WINE_ENGINE=
 
         """)
 }
 
 @Test func settingsDefaultsParseBackToThemselves() throws {
     let values = try Settings.parse(Settings.defaultText)
-    #expect(values == ["WINEMSYNC": "1", "WINEDEBUG": "-all", "MAX_FPS": "60", "GAME_HDR": "0"])
+    #expect(values == ["WINEMSYNC": "1", "WINEDEBUG": "-all", "MAX_FPS": "60", "GAME_HDR": "0",
+                       "WINE_ENGINE": ""])
 }

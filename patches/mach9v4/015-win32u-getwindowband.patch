@@ -1,0 +1,121 @@
+Ported to mach9 0.4.0: athei/wine 501796b0ed15759127c2a5f415d31570cdee34f3 (Wine 11.21).
+
+diff --git a/dlls/win32u/main.c b/dlls/win32u/main.c
+--- a/dlls/win32u/main.c
++++ b/dlls/win32u/main.c
+@@ -1858,6 +1858,11 @@ BOOL SYSCALL_API NtUserGetUpdatedClipboardFormats( UINT *formats, UINT size, UIN
+     SYSCALL_FUNC( NtUserGetUpdatedClipboardFormats );
+ }
+ 
++BOOL SYSCALL_API NtUserGetWindowBand( HWND hwnd, DWORD *band )
++{
++    SYSCALL_FUNC( NtUserGetWindowBand );
++}
++
+ DWORD SYSCALL_API NtUserGetWindowContextHelpId( HWND hwnd )
+ {
+     SYSCALL_FUNC( NtUserGetWindowContextHelpId );
+diff --git a/dlls/win32u/win32syscalls.h b/dlls/win32u/win32syscalls.h
+--- a/dlls/win32u/win32syscalls.h
++++ b/dlls/win32u/win32syscalls.h
+@@ -1115,7 +1115,7 @@
+     SYSCALL_ENTRY( 0x1457, NtUserGetUpdatedClipboardFormats, 12 ) \
+     SYSCALL_ENTRY( 0x1458, NtUserGetWOWClass, 0 ) \
+     SYSCALL_ENTRY( 0x1459, NtUserGetWinStationInfo, 0 ) \
+-    SYSCALL_ENTRY( 0x145a, NtUserGetWindowBand, 0 ) \
++    SYSCALL_ENTRY( 0x145a, NtUserGetWindowBand, 8 ) \
+     SYSCALL_ENTRY( 0x145b, NtUserGetWindowCompositionAttribute, 0 ) \
+     SYSCALL_ENTRY( 0x145c, NtUserGetWindowCompositionInfo, 0 ) \
+     SYSCALL_ENTRY( 0x145d, NtUserGetWindowContextHelpId, 4 ) \
+@@ -2657,7 +2657,7 @@
+     SYSCALL_ENTRY( 0x1457, NtUserGetUpdatedClipboardFormats, 24 ) \
+     SYSCALL_ENTRY( 0x1458, NtUserGetWOWClass, 0 ) \
+     SYSCALL_ENTRY( 0x1459, NtUserGetWinStationInfo, 0 ) \
+-    SYSCALL_ENTRY( 0x145a, NtUserGetWindowBand, 0 ) \
++    SYSCALL_ENTRY( 0x145a, NtUserGetWindowBand, 16 ) \
+     SYSCALL_ENTRY( 0x145b, NtUserGetWindowCompositionAttribute, 0 ) \
+     SYSCALL_ENTRY( 0x145c, NtUserGetWindowCompositionInfo, 0 ) \
+     SYSCALL_ENTRY( 0x145d, NtUserGetWindowContextHelpId, 8 ) \
+@@ -3855,7 +3855,6 @@
+     SYSCALL_STUB( NtUserGetUnpredictedMessagePos ) \
+     SYSCALL_STUB( NtUserGetWOWClass ) \
+     SYSCALL_STUB( NtUserGetWinStationInfo ) \
+-    SYSCALL_STUB( NtUserGetWindowBand ) \
+     SYSCALL_STUB( NtUserGetWindowCompositionAttribute ) \
+     SYSCALL_STUB( NtUserGetWindowCompositionInfo ) \
+     SYSCALL_STUB( NtUserGetWindowFeedbackSetting ) \
+diff --git a/dlls/win32u/win32u.spec b/dlls/win32u/win32u.spec
+--- a/dlls/win32u/win32u.spec
++++ b/dlls/win32u/win32u.spec
+@@ -1113,7 +1113,7 @@
+ @ stdcall -syscall NtUserGetUpdatedClipboardFormats(ptr long ptr)
+ @ stub -syscall NtUserGetWOWClass
+ @ stub -syscall NtUserGetWinStationInfo
+-@ stub -syscall NtUserGetWindowBand
++@ stdcall -syscall NtUserGetWindowBand(long ptr)
+ @ stub -syscall NtUserGetWindowCompositionAttribute
+ @ stub -syscall NtUserGetWindowCompositionInfo
+ @ stdcall -syscall NtUserGetWindowContextHelpId(long)
+diff --git a/dlls/win32u/window.c b/dlls/win32u/window.c
+--- a/dlls/win32u/window.c
++++ b/dlls/win32u/window.c
+@@ -6742,6 +6742,30 @@ BOOL WINAPI NtUserIsChildWindowDpiMessageEnabled( HWND hwnd )
+     return FALSE;
+ }
+ 
++/*****************************************************************
++ *           NtUserGetWindowBand (win32u.@)
++ *
++ * Every window is in the desktop band (ZBID_DESKTOP); Wine has no other.
++ */
++BOOL WINAPI NtUserGetWindowBand( HWND hwnd, DWORD *band )
++{
++    TRACE( "%p, %p\n", hwnd, band );
++
++    if (!band)
++    {
++        RtlSetLastWin32Error( ERROR_INVALID_PARAMETER );
++        return FALSE;
++    }
++    if (!is_window( hwnd ))
++    {
++        RtlSetLastWin32Error( ERROR_INVALID_WINDOW_HANDLE );
++        return FALSE;
++    }
++
++    *band = 1; /* ZBID_DESKTOP */
++    return TRUE;
++}
++
+ /*****************************************************************
+  *           NtUserGetWindowDisplayAffinity (win32u.@)
+  */
+diff --git a/dlls/wow64win/user.c b/dlls/wow64win/user.c
+--- a/dlls/wow64win/user.c
++++ b/dlls/wow64win/user.c
+@@ -3181,6 +3181,14 @@ NTSTATUS WINAPI wow64_NtUserGetRawInputDeviceList( UINT *args )
+     }
+ }
+ 
++NTSTATUS WINAPI wow64_NtUserGetWindowBand( UINT *args )
++{
++    HWND hwnd = get_handle( &args );
++    DWORD *band = get_ptr( &args );
++
++    return NtUserGetWindowBand( hwnd, band );
++}
++
+ NTSTATUS WINAPI wow64_NtUserGetWindowDisplayAffinity( UINT *args )
+ {
+     HWND hwnd = get_handle( &args );
+diff --git a/include/ntuser.h b/include/ntuser.h
+--- a/include/ntuser.h
++++ b/include/ntuser.h
+@@ -908,6 +908,7 @@ W32KAPI BOOL    WINAPI NtUserGetUpdatedClipboardFormats( UINT *formats, UINT siz
+ W32KAPI BOOL    WINAPI NtUserGetUpdateRect( HWND hwnd, RECT *rect, BOOL erase );
+ W32KAPI DWORD   WINAPI NtUserGetWindowContextHelpId( HWND hwnd );
+ W32KAPI HDC     WINAPI NtUserGetWindowDC( HWND hwnd );
++W32KAPI BOOL    WINAPI NtUserGetWindowBand( HWND hwnd, DWORD *band );
+ W32KAPI BOOL    WINAPI NtUserGetWindowDisplayAffinity( HWND hwnd, DWORD *affinity );
+ W32KAPI BOOL    WINAPI NtUserGetWindowPlacement( HWND hwnd, WINDOWPLACEMENT *placement );
+ W32KAPI int     WINAPI NtUserGetWindowRgnEx( HWND hwnd, HRGN hrgn, UINT unk );

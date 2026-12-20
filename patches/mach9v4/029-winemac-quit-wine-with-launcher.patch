@@ -1,0 +1,165 @@
+Shut down the Obsidian Games Wine bottle when its launcher exits.
+
+QuitWithLauncher=y in the game’s Mac Driver key gives it the normal Cmd+Q
+close path (019), independent of which apps restore the launcher (017).
+Then run the bundled wineserver -k for this WINEPREFIX to close AlphaGuard
+and background Wine processes, including those with no windows. A native
+lockf waiter survives a crash or Force Quit and works without a running game.
+Only the launcher and game hold the shared session lock; quitting the game
+by itself still restores the launcher (017) and leaves Wine running.
+
+Ported to mach9 0.4.0: athei/wine 501796b0ed15759127c2a5f415d31570cdee34f3 (Wine 11.21).
+
+diff --git a/dlls/winemac.drv/cocoa_app.m b/dlls/winemac.drv/cocoa_app.m
+--- a/dlls/winemac.drv/cocoa_app.m
++++ b/dlls/winemac.drv/cocoa_app.m
+@@ -22,6 +22,9 @@
+ #import "macdrv.h"
+ 
+ #include <dlfcn.h>
++#include <errno.h>
++#include <fcntl.h>
++#include <sys/file.h>
+ #include <signal.h>
+ #include <unistd.h>
+ #include <time.h>
+@@ -3135,6 +3138,99 @@ - (void) didSendEvent:(NSEvent*)anEvent
+         }
+     }
+ 
++    /* Only launchers and games hold a shared lock. The first launcher starts
++       one native waiter for the prefix. Keep the descriptors until exit, but
++       never pass them to Wine children or the waiter itself. */
++    static int hold_wine_session(NSString *path, BOOL *first)
++    {
++        int fd = open(path.fileSystemRepresentation, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
++        if (fd < 0) return -1;
++        do
++        {
++            if (first) *first = !flock(fd, LOCK_EX | LOCK_NB);
++            if (!flock(fd, LOCK_SH | LOCK_NB)) return fd;
++
++            /* On a fast relaunch the old wineserver -k can still hold the
++               exclusive lock after the server exited. Let it finish, then
++               elect a waiter for the new session. Games never wait here. */
++        } while (first && errno == EWOULDBLOCK && !flock(fd, LOCK_SH));
++        close(fd);
++        return -1;
++    }
++
++    - (void) stopWineAfterLauncher:(NSString *)server prefix:(NSString *)prefix lock:(NSString *)lock
++    {
++        BOOL first = NO;
++        int fd = hold_wine_session(lock, &first);
++        if (fd < 0)
++        {
++            NSLog(@"Could not lock Wine session: %@", lock);
++            return;
++        }
++        if (!first) return;
++
++        /* A waiter outside Wine survives even Force Quit. lockf blocks in
++           the kernel until the last launcher and game release the lock.
++           wineserver -k then closes all remaining clients in this prefix,
++           including processes which never load the Mac driver. */
++        NSTask *waiter = [[[NSTask alloc] init] autorelease];
++        waiter.executableURL = [NSURL fileURLWithPath:@"/usr/bin/lockf"];
++        waiter.arguments = @[@"-kn", lock, server, @"-k"];
++        waiter.environment = @{@"WINEPREFIX": prefix, @"HOME": NSHomeDirectory(), @"PATH": @"/usr/bin:/bin"};
++        waiter.standardInput = [NSFileHandle fileHandleWithNullDevice];
++        NSError *error = nil;
++        if (![waiter launchAndReturnError:&error])
++        {
++            close(fd);
++            NSLog(@"Could not watch Wine session: %@", error);
++        }
++    }
++
++    - (void) watchLauncherExit:(NSString *)lock
++    {
++        const char *value = getenv("WINE_MAC_LAUNCHER_PID");
++        char *end;
++        long pid;
++
++        if (!value) return;
++        pid = strtol(value, &end, 10);
++        if (*end || pid <= 1 || pid > INT_MAX || pid == getpid()) return;
++
++        /* Give the game its normal Cmd+Q close before stopping the server.
++           Bound that grace period even if the Cocoa thread is stuck. */
++        dispatch_queue_t queue = dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0);
++        dispatch_source_t source = dispatch_source_create(DISPATCH_SOURCE_TYPE_PROC, pid, DISPATCH_PROC_EXIT, queue);
++        if (!source) return;
++        int fd = hold_wine_session(lock, NULL);
++        dispatch_source_set_event_handler(source, ^{
++            dispatch_source_cancel(source);
++            dispatch_release(source);
++            dispatch_async(dispatch_get_main_queue(), ^{ [NSApp terminate:nil]; });
++            if (fd >= 0) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC), queue, ^{
++                close(fd);
++            });
++        });
++        dispatch_resume(source);
++    }
++
++    - (void) setupWineSession:(BOOL)quitWithLauncher
++    {
++        const char *server = getenv("WINE_MAC_QUIT_SERVER");
++        const char *prefix = getenv("WINEPREFIX");
++        if (!server || *server != '/' || !prefix || *prefix != '/') return;
++
++        NSString *path = [NSString stringWithUTF8String:prefix];
++        NSString *lock = [path stringByAppendingPathComponent:@".obsidian-session.lock"];
++        if ([WineLauncherSettings configPath])
++        {
++            [self stopWineAfterLauncher:[NSString stringWithUTF8String:server] prefix:path lock:lock];
++            /* Use the actual launcher PID, even after a self-update. */
++            setenv("WINE_MAC_LAUNCHER_PID", [[NSString stringWithFormat:@"%d", getpid()] UTF8String], 1);
++        }
++        else if (quitWithLauncher && force_quit_enabled())
++            [self watchLauncherExit:lock];
++    }
++
+     /* An accessory app (e.g. AlphaGuard after its splash closes) can exit
+        without a workspace termination notification. Match the executable
+        while it is still available, then track that same running app. */
+@@ -3249,6 +3345,7 @@ - (void) setupObservations
+                      name:NSWorkspaceActiveSpaceDidChangeNotification
+                    object:nil];
+ 
++        [self setupWineSession:quit_with_launcher];
+         if (restore_after) [self observeExitsForRestore:(NSString *)restore_after];
+ 
+         [nc addObserver:self
+diff --git a/dlls/winemac.drv/macdrv_cocoa.h b/dlls/winemac.drv/macdrv_cocoa.h
+--- a/dlls/winemac.drv/macdrv_cocoa.h
++++ b/dlls/winemac.drv/macdrv_cocoa.h
+@@ -127,6 +127,7 @@
+ extern bool retina_enabled;  /* Whether Retina mode is enabled via registry setting. */
+ extern bool retina_on;       /* Whether Retina mode is currently active (enabled and display is in default mode). */
+ extern bool enable_app_nap;
++extern bool quit_with_launcher;
+ 
+ static inline CGRect cgrect_mac_from_win(CGRect rect)
+ {
+diff --git a/dlls/winemac.drv/macdrv_main.c b/dlls/winemac.drv/macdrv_main.c
+--- a/dlls/winemac.drv/macdrv_main.c
++++ b/dlls/winemac.drv/macdrv_main.c
+@@ -69,6 +69,7 @@ int ime_fallback_x, ime_fallback_y;
+ int gl_surface_mode = GL_SURFACE_IN_FRONT_OPAQUE;
+ bool retina_enabled = false;
+ bool enable_app_nap = false;
++bool quit_with_launcher = false;
+ 
+ pthread_key_t macdrv_thread_data_key = 0;
+ UINT64 app_icon_callback = 0;
+@@ -448,6 +449,9 @@ static void setup_options(void)
+             gl_surface_mode = GL_SURFACE_IN_FRONT_OPAQUE;
+     }
+ 
++    if (!get_config_key(NULL, appkey, "QuitWithLauncher", buffer, sizeof(buffer)))
++        quit_with_launcher = IS_OPTION_TRUE(buffer[0]);
++
+     if (!get_config_key(hkey, appkey, "EnableAppNap", buffer, sizeof(buffer)))
+         enable_app_nap = IS_OPTION_TRUE(buffer[0]);
+ 

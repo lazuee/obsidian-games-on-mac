@@ -25,11 +25,13 @@ package struct Installer: Sendable {
     /// `wine` stands in for the engine's Wine, which starts real processes.
     init(_ locations: Locations, _ build: Build, wine: (any Wine)?,
          send: @escaping @Sendable (InstallEvent) -> Void = { _ in }) throws {
-        self.locations = locations
+        let descriptor = build.engine(for: locations)
+        self.locations = locations.using(descriptor)
         self.build = build
-        engine = Engine(build.engine, root: locations.engine.root, prebuilt: build.prebuilt)
-        report = Reporter(send: send, file: locations.log)
-        self.wine = wine ?? EngineWine(engine: engine, locations: locations, build: build)
+        engine = Engine(descriptor, root: self.locations.engine(for: descriptor).root,
+                        prebuilt: build.prebuilt(for: descriptor))
+        report = Reporter(send: send, file: self.locations.log)
+        self.wine = wine ?? EngineWine(engine: engine, locations: self.locations, build: build)
     }
 
     package func verifyResources() throws {
@@ -54,7 +56,7 @@ package struct Installer: Sendable {
     package func launch(from entry: LaunchEntry) throws -> Never {
         try locked {
             let launcher = try LaunchGate.verdict(from: entry, launcher: Registry(locations).launcher,
-                                                  engineUsable: engine.issue == nil && Prefix.isIntel(locations.prefix)).get()
+                                                  engineUsable: engine.issue == nil && Prefix.matches(locations.prefix, engine.descriptor)).get()
             try LauncherData(locations: locations).link()
             try wine.execute(.launcher(executable: launcher))
         }
@@ -104,6 +106,10 @@ package struct Installer: Sendable {
             return status()
         }
         report.send(.done(""))
+        // Clearing settings removes WINE_ENGINE. Show the engine the next action will use.
+        if build.engine(for: locations).id != engine.descriptor.id {
+            return try Installer(locations, build).status()
+        }
         return status()
     }
 
@@ -128,15 +134,16 @@ package struct Installer: Sendable {
     private func patch() throws {
         report.send(.phase("Updating the engine"))
         report.step("Checking this Mac")
-        try wine.checkHost(mebibytes: 256)
+        try wine.checkHost(mebibytes: 256, rosetta: engine.descriptor.needsRosetta)
         try wine.recoverBottle()
         report.step("Checking the app's prebuilt files")
         try engine.verifyPrebuilt()
-        guard engine.issue == nil, Prefix.isIntel(locations.prefix) else {
+        guard engine.issue == nil, Prefix.matches(locations.prefix, engine.descriptor) else {
             throw Failure("The engine is missing or its original files do not match. Choose Install Engine.")
         }
         report.step("Patching the Wine engine")
         try updateFiles()
+        try SharedData(locations: locations).link(in: locations.prefix)
         try configure()
         report.step("Checking the engine and prefix")
         try verifyEngine()

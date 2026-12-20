@@ -1,0 +1,106 @@
+Borderless windows use the app's own title bar and controls instead of
+adding a second Cocoa title bar in Wine.
+
+A process is borderless if BorderLess is y in its own Mac Driver key,
+HKCU\Software\Wine\AppDefaults\<exe>\Mac Driver.
+
+Ported to mach9 0.4.0: athei/wine 501796b0ed15759127c2a5f415d31570cdee34f3 (Wine 11.21).
+
+diff --git a/dlls/winemac.drv/window.c b/dlls/winemac.drv/window.c
+--- a/dlls/winemac.drv/window.c
++++ b/dlls/winemac.drv/window.c
+@@ -32,6 +32,53 @@
+ 
+ WINE_DEFAULT_DEBUG_CHANNEL(macdrv);
+ 
++/* HKCU\Software\Wine\AppDefaults\<this exe>\Mac Driver, where the Mac driver's per-application
++ * options live (the same key setup_options() reads).  NULL if the process has none. */
++static HKEY open_app_mac_driver_key(void)
++{
++    static const char prefix[] = "Software\\Wine\\AppDefaults\\";
++    static const char suffix[] = "\\Mac Driver";
++    WCHAR *name, *basename;
++    char path[256];
++    size_t len = sizeof(prefix) - 1, i;
++
++    name = NtCurrentTeb()->Peb->ProcessParameters->ImagePathName.Buffer;
++    if (!name) return NULL;
++    basename = wcsrchr(name, '\\');
++    basename = basename ? basename + 1 : name;
++
++    memcpy(path, prefix, len);
++    for (i = 0; basename[i]; i++)
++    {
++        if (basename[i] >= 0x80 || len + sizeof(suffix) >= sizeof(path)) return NULL;
++        path[len++] = basename[i];
++    }
++    memcpy(path + len, suffix, sizeof(suffix));
++    return open_hkcu_key(path);
++}
++
++/* BorderLess (y or 1) in that key: the process draws its own title bar and controls. */
++static BOOL is_borderless_process(void)
++{
++    static int borderless = -1;
++    static const WCHAR borderlessW[] = {'B','o','r','d','e','r','L','e','s','s',0};
++    char buffer[256];
++    KEY_VALUE_PARTIAL_INFORMATION *info = (void *)buffer;
++    HKEY key;
++
++    if (borderless != -1) return borderless;
++    borderless = FALSE;
++    if (!(key = open_app_mac_driver_key())) return borderless;
++    if (query_reg_value(key, borderlessW, info, sizeof(buffer)) &&
++        info->Type == REG_SZ && info->DataLength >= sizeof(WCHAR))
++    {
++        WCHAR c = ((WCHAR *)info->Data)[0];
++        borderless = (c == 'y' || c == 'Y' || c == 't' || c == 'T' || c == '1');
++    }
++    NtClose(key);
++    return borderless;
++}
++
+ 
+ static pthread_mutex_t win_data_mutex;
+ static CFMutableDictionaryRef win_datas;
+@@ -58,7 +105,7 @@ static struct macdrv_window_features get_window_features_for_style(DWORD style,
+     if ((style & WS_CAPTION) == WS_CAPTION && !(ex_style & WS_EX_LAYERED))
+     {
+         wf.shadow = TRUE;
+-        if (!shaped)
++        if (!shaped && !is_borderless_process())
+         {
+             wf.title_bar = TRUE;
+             if (style & WS_SYSMENU) wf.close_button = TRUE;
+@@ -1913,6 +1960,7 @@ static void macdrv_client_surface_update(struct client_surface *client)
+     HWND hwnd = client->hwnd, toplevel = client->toplevel, above_hwnd = NULL;
+     WineContentView *above_view = NULL;
+     struct macdrv_win_data *data;
++    RECT rect;
+     bool moved;
+ 
+     TRACE("%s\n", debugstr_client_surface(client));
+@@ -1939,12 +1987,20 @@ static void macdrv_client_surface_update(struct client_surface *client)
+         release_win_data(above_data);
+     }
+ 
++    rect = client->monitor_rect;
++    if (is_borderless_process() && toplevel == hwnd)
++    {
++        /* The Windows caption remains in the style, but its Cocoa counterpart is absent. */
++        SetRect(&rect, 0, 0, data->rects.visible.right - data->rects.visible.left,
++                data->rects.visible.bottom - data->rects.visible.top);
++    }
++
+     /* DXMT updates its surface for every frame, so only a view that moves
+      * moves the client overlay. */
+-    moved = surface->presented && !EqualRect(&surface->view_rect, &client->monitor_rect);
+-    surface->view_rect = client->monitor_rect;
++    moved = surface->presented && !EqualRect(&surface->view_rect, &rect);
++    surface->view_rect = rect;
+ 
+-    macdrv_set_view_frame(surface->cocoa_view, cgrect_from_rect(client->monitor_rect));
++    macdrv_set_view_frame(surface->cocoa_view, cgrect_from_rect(rect));
+     macdrv_set_view_superview(surface->cocoa_view, toplevel == hwnd ? NULL : data->client_view, data->cocoa_window,
+                               above_view, NULL);
+     release_win_data(data);

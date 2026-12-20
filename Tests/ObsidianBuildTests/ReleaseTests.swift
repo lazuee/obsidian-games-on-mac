@@ -47,7 +47,7 @@ private func value(_ path: String, in document: XMLDocument) throws -> String? {
     try folder.makeDirectory()
     defer { try? FileManager.default.removeItem(at: folder) }
     let build = Build(checkout: false, source: folder, prebuilt: folder, patches: folder, tool: folder,
-                      engine: .current, version: "1.2.3", buildNumber: "1.2.3", installedApp: folder, environment: [:])
+                      engines: EngineCatalog(engines: [.cx26v030]), version: "1.2.3", buildNumber: "1.2.3", installedApp: folder, environment: [:])
     for (zip, version) in [("Obsidian-Games-1.2.3.zip", "1.2.4"), ("Other-1.2.3.zip", "1.2.3"), ("Obsidian-Games-v1.zip", "v1")] {
         let error = #expect(throws: Failure.self) {
             try Appcast.create(zip: folder.appending(path: zip), version: version, notes: "", key: "", in: folder, from: build)
@@ -85,7 +85,7 @@ private func value(_ path: String, in document: XMLDocument) throws -> String? {
 @Test func theHelperStaysOutOfTheDockFromLaunch() throws {
     let folder = FileManager.default.temporaryDirectory.appending(path: "og-tests-\(UUID())")
     let build = Build(checkout: false, source: folder, prebuilt: folder, patches: folder, tool: folder,
-                      engine: .current, version: "1.2.3", buildNumber: "1.2.3", installedApp: folder, environment: [:])
+                      engines: EngineCatalog(engines: [.cx26v030]), version: "1.2.3", buildNumber: "1.2.3", installedApp: folder, environment: [:])
     let plist = try AppBuilder.helperPlist(for: build)
     let info = try #require(try PropertyListSerialization.propertyList(from: plist, format: nil) as? [String: Any])
     #expect(info["LSUIElement"] as? Bool == true)

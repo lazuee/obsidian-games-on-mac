@@ -1,0 +1,30 @@
+Hide the frame limit and HDR when the app supplies no settings writer.
+
+Mach9 ships its own mtld3d. The app only manages the CrossOver build,
+so it sets no WINE_MAC_MTLD3D_WRITER on Mach9. Without a writer, saving
+these settings would report that mtld3d.conf couldn't be updated. Hide
+their rows and start keyboard focus on the first row that remains.
+
+--- a/dlls/winemac.drv/cocoa_app.m
++++ b/dlls/winemac.drv/cocoa_app.m
+@@ -439,6 +439,11 @@
+     grid.rowSpacing = 10;
+     grid.columnSpacing = 12;
+     [grid rowAtIndex:1].bottomPadding = 10;
++    /* Only the app-managed mtld3d build has a settings writer. Hide the rows rather than
++       leave them out: the grid keeps the controls alive. */
++    const char *writer = getenv("WINE_MAC_MTLD3D_WRITER");
++    BOOL display = writer && *writer;
++    [grid rowAtIndex:0].hidden = [grid rowAtIndex:1].hidden = !display;
+     grid.yPlacement = NSGridCellPlacementCenter;
+     [grid columnAtIndex:0].xPlacement = NSGridCellPlacementTrailing;
+     [grid columnAtIndex:1].xPlacement = NSGridCellPlacementLeading;
+@@ -470,7 +475,7 @@
+     stack.frame = NSMakeRect(24, 20, size.width, size.height);
+     [self setContentSize:NSInsetRect(stack.frame, -24, -20).size];
+     [self.contentView addSubview:stack];
+-    self.initialFirstResponder = fps;
++    self.initialFirstResponder = display ? (NSView *)fps : engine ? (NSView *)engine : msync;
+     return self;
+ }
+ 

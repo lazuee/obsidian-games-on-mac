@@ -87,7 +87,7 @@ private func withData(_ body: (Installer, Locations) throws -> Void) throws {
     try withData { _, base in
         let mine = base.home.appending(path: "Downloads")
         try Files.write("mine", to: mine.appending(path: "ROSOrigin.zip"))
-        let locations = Locations(environment: ["OG_DOWNLOADS": mine.path], home: base.home, userCache: nil)
+        let locations = Locations(environment: ["OG_DOWNLOADS": mine.path], home: base.home, userCache: nil, engines: .fixed)
         let events = EventLog()
         let installer = try Installer(locations, .release(in: base.home), wine: FakeWine(locations)) { events.add($0) }
         #expect(DataItem.downloads.targets(in: locations).isEmpty)

@@ -8,16 +8,17 @@ struct LaunchCommand: Sendable {
     let workingDirectory: URL?
     let environment: [String: String]
     let log: URL
+    var launch: WineLog?
 
     func run() throws -> Bool {
-        try ProcessRunner.run(loader.path, arguments, environment: environment, log: log,
+        try ProcessRunner.run(loader.path, arguments, environment: environment, log: log, logHeader: launch?.header(),
                               requireSuccess: false, directory: workingDirectory) == 0
     }
 
     // The launcher must inherit this process's identity. The bottle lock and
     // saved descriptors are close-on-exec, including on the fast launch path.
     func execute() throws -> Never {
-        let output = try ProcessRunner.appendHandle(log)
+        let output = try ProcessRunner.appendHandle(log, header: launch?.header())
         let stdout = fcntl(STDOUT_FILENO, F_DUPFD_CLOEXEC, 3)
         let stderr = fcntl(STDERR_FILENO, F_DUPFD_CLOEXEC, 3)
         let cwd = open(".", O_RDONLY | O_CLOEXEC)

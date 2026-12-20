@@ -112,6 +112,13 @@ struct ContentView: View {
             header("gamecontroller.fill", "Obsidian Games on Mac",
                    "Sets up a Wine engine and runs the Obsidian Games launcher in it. Unofficial: not made, endorsed or supported by Obsidian Games.")
 
+            if runner.engines.count > 1 {
+                Picker("Wine engine", selection: Binding(get: { runner.screen.engineID }, set: { runner.choose(engine: $0) })) {
+                    ForEach(runner.engines, id: \.id) { Text($0.choiceTitle).tag($0.id) }
+                }
+                .disabled(!screen.canChooseEngine)
+            }
+
             ForEach(screen.steps, id: \.title) {
                 StepRow(title: $0.title, detail: $0.detail, done: $0.done, current: $0.current)
             }

@@ -3,8 +3,8 @@ import Testing
 @testable import ObsidianCore
 
 private let launcher = URL(filePath: "/prefix/drive_c/ObsidianGames/RosOrigin/obs_launcher.exe")
-private let ready = EngineStatus(title: "T", name: "N", engine: true, game: true, server: false, patches: .ok, unpatched: [])
-private let outOfSync = EngineStatus(title: "T", name: "N", engine: true, game: true, server: false, patches: .update,
+private let ready = EngineStatus(id: "test", title: "T", name: "N", engine: true, game: true, server: false, patches: .ok, unpatched: [])
+private let outOfSync = EngineStatus(id: "test", title: "T", name: "N", engine: true, game: true, server: false, patches: .update,
                                      unpatched: ["wine/x.dll"])
 
 private func refusal(_ entry: LaunchEntry, launcher: URL? = launcher, usable: Bool = true) -> String? {

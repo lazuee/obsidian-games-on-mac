@@ -9,7 +9,7 @@ private func withGame(_ folders: [String] = ["x64"], _ body: (Locations, URL) th
     let scratch = FileManager.default.temporaryDirectory.appending(path: "og-tests-\(UUID())")
     try scratch.makeDirectory()
     defer { try? FileManager.default.removeItem(at: scratch) }
-    let locations = Locations(environment: [:], home: scratch.resolvingSymlinksInPath(), userCache: nil)
+    let locations = Locations(environment: [:], home: scratch.resolvingSymlinksInPath(), userCache: nil, engines: .fixed)
     let root = locations.game.appending(path: "RosOrigin")
     for folder in folders { try Files.write("game", to: root.appending(path: folder).appending(path: "ros64.exe")) }
     try body(locations, root)
@@ -101,17 +101,35 @@ private func text(_ file: URL) throws -> String { try String(contentsOf: file, e
     }
 }
 
+@Test func mach9LeavesTheSharedRendererConfigAlone() throws {
+    try withGame { locations, root in
+        let conf = root.appending(path: "x64/mtld3d.conf")
+        _ = try RendererConfig.write(fps: "120", hdr: "1", in: locations)
+        let before = try text(conf)
+        try Files.write("game", to: root.appending(path: "beta/ros64.exe"))
+        let build = Build.release(in: locations.home, engine: .mach9v040,
+                                  environment: ["WINE_MAC_MTLD3D_WRITER": "/stale"])
+        let installer = try Installer(locations, build)
+        let wine = EngineWine(engine: installer.engine, locations: installer.locations, build: build)
+        let command = try wine.command(for: .launcher(executable: root.appending(path: "obs_launcher.exe")))
+        #expect(command.environment["WINE_MAC_MTLD3D_WRITER"] == nil)
+        #expect(try text(conf) == before)
+        #expect(!root.appending(path: "beta/mtld3d.conf").exists)
+    }
+}
+
 @Test func theLauncherIsToldWhenTheRendererConfigIsTheUsers() throws {
     try withGame { locations, root in
         try Files.write("MAX_FPS=75\nGAME_HDR=yes\n", to: locations.config)
         var env: [String: String] = [:]
-        try Settings(locations).apply(to: &env, engine: "test")
+        try Settings(locations).apply(to: &env, engine: .cx26v030)
+        #expect(env["WINE_MAC_MTLD3D_WRITER"] == locations.writer.path)
         #expect(env["WINE_MAC_CUSTOM_MTLD3D"] == nil)
         let written = try text(root.appending(path: "x64/mtld3d.conf"))
         #expect(written == "\(marker)\ncolor.hdr.enable = true\npresent.maxFps = 75\n")
 
         try Files.write("mine", to: root.appending(path: "x64/mtld3d.conf"))
-        try Settings(locations).apply(to: &env, engine: "test")
+        try Settings(locations).apply(to: &env, engine: .cx26v030)
         #expect(env["WINE_MAC_CUSTOM_MTLD3D"] == "1")
     }
 }

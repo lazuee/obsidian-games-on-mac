@@ -1,0 +1,101 @@
+Keep an installer's windows under another app's Dock icon, without a minimize button, and on top.
+
+Three environment variables, set by build.sh only for the game's setup run:
+
+WINE_MAC_NO_DOCK       The process does not become a regular app: no Dock icon of its own and
+                       no menu bar.  It uses the existing path of CW HACK 24141, which leaves
+                       the activation policy alone but still activates the app, and makes the
+                       policy Accessory when the process starts as Prohibited (not in a bundle)
+                       so its windows can be shown.
+WINE_MAC_NO_MINIMIZE   Windows do not get NSWindowStyleMaskMiniaturizable, so the minimize
+                       button is disabled.  A minimize that Windows itself asks for still works
+                       (miniaturizeForWin32).
+WINE_MAC_ALWAYS_TOP    The process's windows never drop below NSFloatingWindowLevel, whether
+                       or not the app is active, so they stay above other apps' windows.  A
+                       window covering a screen still gets its higher full-screen level.
+
+Ported to mach9 0.4.0: athei/wine 501796b0ed15759127c2a5f415d31570cdee34f3 (Wine 11.21).
+
+diff --git a/dlls/winemac.drv/cocoa_app.m b/dlls/winemac.drv/cocoa_app.m
+--- a/dlls/winemac.drv/cocoa_app.m
++++ b/dlls/winemac.drv/cocoa_app.m
+@@ -338,6 +338,19 @@ - (void) dealloc
+ 
+     - (void) transformProcessToForeground:(BOOL)activateIfTransformed
+     {
++        if (getenv("WINE_MAC_NO_DOCK"))
++        {
++            /* WINE_MAC_NO_DOCK: the windows belong to an app that already has its own
++             * Dock icon (the installer's), so this process gets none and no menu bar. */
++            if ([NSApp activationPolicy] == NSApplicationActivationPolicyProhibited)
++                [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
++
++            /* Try to honor the activation request regardless. */
++            if (activateIfTransformed)
++                [self tryToActivateIgnoringOtherApps:YES];
++            return;
++        }
++
+         if ([NSApp activationPolicy] != NSApplicationActivationPolicyRegular)
+         {
+             NSMenu* mainMenu;
+diff --git a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
+--- a/dlls/winemac.drv/cocoa_window.m
++++ b/dlls/winemac.drv/cocoa_window.m
+@@ -25,6 +25,7 @@
+ #import <Metal/Metal.h>
+ #import <QuartzCore/QuartzCore.h>
+ #include <dlfcn.h>
++#include <stdlib.h>
+ 
+ #import "cocoa_window.h"
+ 
+@@ -65,6 +66,27 @@ - (void) setContextId:(CAContextID)contextId;
+ @end
+ 
+ 
++/* WINE_MAC_NO_MINIMIZE: the process's windows have no minimize button (the installer's). */
++static BOOL no_minimize_process(void)
++{
++    static int no_minimize = -1;
++
++    if (no_minimize == -1) no_minimize = getenv("WINE_MAC_NO_MINIMIZE") != NULL;
++    return no_minimize;
++}
++
++
++/* WINE_MAC_ALWAYS_TOP: the process's windows stay above other apps' windows, even when
++ * this app is not active. */
++static BOOL always_top_process(void)
++{
++    static int always_top = -1;
++
++    if (always_top == -1) always_top = getenv("WINE_MAC_ALWAYS_TOP") != NULL;
++    return always_top;
++}
++
++
+ static NSUInteger style_mask_for_features(const struct macdrv_window_features* wf)
+ {
+     NSUInteger style_mask;
+@@ -73,7 +95,7 @@ static NSUInteger style_mask_for_features(const struct macdrv_window_features* w
+     {
+         style_mask = NSWindowStyleMaskTitled;
+         if (wf->close_button) style_mask |= NSWindowStyleMaskClosable;
+-        if (wf->minimize_button) style_mask |= NSWindowStyleMaskMiniaturizable;
++        if (wf->minimize_button && !no_minimize_process()) style_mask |= NSWindowStyleMaskMiniaturizable;
+         if (wf->resizable || wf->maximize_button) style_mask |= NSWindowStyleMaskResizable;
+         if (wf->utility) style_mask |= NSWindowStyleMaskUtilityWindow;
+     }
+@@ -1387,6 +1409,11 @@ - (NSInteger) minimumLevelForActive:(BOOL)active
+         else
+             level = NSNormalWindowLevel;
+ 
++        /* WINE_MAC_ALWAYS_TOP: never drop below the floating level, active or not.  A
++           window covering a screen still gets the higher level below. */
++        if (always_top_process() && level < NSFloatingWindowLevel)
++            level = NSFloatingWindowLevel;
++
+         /* A window covering a screen keeps its level: raised above the menu
+            bar, it breaks Mission Control on macOS 27.  The controller hides
+            the Dock and menu bar instead, as native games do. */

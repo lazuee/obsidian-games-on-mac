@@ -157,6 +157,12 @@ private final class Events: @unchecked Sendable {
         let installer = try Installer(base.locations, base.build, wine: FakeWine(base.locations), send: events.send)
         let home = installer.locations.home.path
         try Files.write("opened \(home)/Library/game.cfg\n", to: installer.locations.log)
+        let previous = WineLog(engine: .mach9v040, build: base.build).header()
+        let latest = WineLog(engine: .cx26v030, build: base.build).header()
+        // The header is in the ZIP even when the launch exceeds the findings window.
+        let output = String(repeating: ".", count: 2_000_000)
+        try Files.write("\(previous)\nwine: Unhandled exception in \(home)\n\(latest)\n\(output)\n",
+                        to: installer.locations.wineLog)
 
         try installer.perform(.collectLogs)
 
@@ -168,6 +174,11 @@ private final class Events: @unchecked Sendable {
         let log = try String(contentsOf: folder.appending(path: installer.locations.log.lastPathComponent), encoding: .utf8)
         #expect(log.contains("opened ~/Library/game.cfg"))
         #expect(!log.contains(home))
-        #expect(folder.appending(path: "system.txt").regularFile)
+        let system = try String(contentsOf: folder.appending(path: "system.txt"), encoding: .utf8)
+        #expect(system.contains("\(latest)\nnone"))
+        #expect(!system.contains("Unhandled exception"))
+        let wineLog = try String(contentsOf: folder.appending(path: "wine.log"), encoding: .utf8)
+        #expect(wineLog.contains("\(previous)\nwine: Unhandled exception in ~\n\(latest)"))
+        #expect(!wineLog.contains(home))
     }
 }

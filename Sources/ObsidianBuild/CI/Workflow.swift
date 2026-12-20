@@ -29,26 +29,32 @@ enum Workflow {
                                           notes: notes, key: required("SPARKLE_ED_PRIVATE_KEY"), in: dir, from: build)
             values = ["appcast": feed.path]
         case "matrix":
-            let names = try WineBuild.selection(in: build).map(\.rawValue).sorted()
-            let json = String(decoding: try JSONEncoder().encode(names), as: UTF8.self)
-            values = ["components": json]
+            let jobs = try WineBuild.selection(in: build).sorted().map { ["target": $0.name, "artifact": $0.artifact] }
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = .sortedKeys
+            values = ["components": String(decoding: try encoder.encode(jobs), as: UTF8.self)]
         case "inputs":
-            try ComponentBuilder.checkSDK(for: component(arguments))
-            var cache = ["key": Archive.cacheKey]
-            for (key, hash) in zip(["wine", "mingw", "engine"], Archive.wineInputs) {
+            let target = try target(arguments)
+            try ComponentBuilder.checkSDK(for: target.component, of: target.engine)
+            var cache = ["key": Archive.cacheKey(for: target.engine)]
+            for (key, hash) in zip(["wine", "mingw", "engine"], Archive.wineInputs(for: target.engine)) {
                 cache[key] = locations.downloads.appending(path: hash).path
             }
             values = cache
         case "stage":
-            try ComponentArtifacts.stage(component(arguments), in: temporaryPath("out"), from: build)
+            try ComponentArtifacts.stage(target(arguments), in: temporaryPath("out"), from: build)
             return
         case "merge":
             let input = try required("COMPONENTS")
-            let expected = try JSONDecoder().decode([String].self, from: Data(input.utf8))
+            let jobs = try JSONDecoder().decode([[String: String]].self, from: Data(input.utf8))
+            let expected = try jobs.map { job in
+                guard let target = job["target"] else { throw Failure("Invalid COMPONENTS.") }
+                return target
+            }
             let changed = try ComponentArtifacts.merge(expected, from: temporaryPath("prebuilt"), into: build)
             let pathspec = try temporaryPath("prebuilt-paths")
-            try Files.write(changed.map { "prebuilt/\($0.rawValue)\n" }.joined(), to: pathspec)
-            values = ["changed": changed.map(\.rawValue).joined(separator: " "), "pathspec": pathspec.path]
+            try Files.write(changed.map { "prebuilt/\($0.name)\n" }.joined(), to: pathspec)
+            values = ["changed": changed.map(\.name).joined(separator: " "), "pathspec": pathspec.path]
         default:
             throw Failure("Unknown workflow command: \(command)")
         }
@@ -88,18 +94,19 @@ enum Workflow {
         let version = try version(fromTag: Paths.env["VERSION"] ?? "")
         let stale = WineBuild.stale(in: build)
         if !stale.isEmpty {
-            let message = "Rebuild prebuilt files for: " + stale.map(\.rawValue).joined(separator: " ")
+            let message = "Rebuild prebuilt files for: " + stale.map(\.name).joined(separator: " ")
             if !version.isEmpty || Paths.env["GITHUB_EVENT_NAME"] == "workflow_run" { throw Failure(message) }
             print("::notice::\(message). Waiting for Build patches.")
         }
         return ["ready": String(stale.isEmpty), "version": version]
     }
 
-    private static func component(_ args: [String]) throws -> Component {
-        guard args.count == 2, let component = Component(rawValue: args[1]), component != .mtld3d else {
-            throw Failure("Expected a Wine component.")
+    /// `<engine>/<component>`, a Wine component of a known engine.
+    private static func target(_ args: [String]) throws -> BuildTarget {
+        guard args.count == 2, let target = BuildTarget(args[1]), WineBuild.targets.contains(target) else {
+            throw Failure("Expected an engine's Wine component, such as cx26/ntdll.")
         }
-        return component
+        return target
     }
 
     static func required(_ name: String) throws -> String {

@@ -12,6 +12,8 @@ package struct InstallerWindow: Sendable {
         case opened(EngineStatus, updated: Bool, wineRunning: Bool)
         /// Reading the bottle or the launch the app opened with failed.
         case failedToOpen(String, status: EngineStatus?)
+        /// The user chose another engine: the bottle reads differently now.
+        case engineChosen(EngineStatus)
         /// The window showed.
         case appeared
         case start(Action)
@@ -99,6 +101,13 @@ package struct InstallerWindow: Sendable {
             self.status = status
             failToOpen(message)
             return []
+        case .engineChosen(let status):
+            guard !working else { return [] }
+            self.status = status
+            // A failure on the old engine must not offer Open Anyway on the new one.
+            if failed { progress = InstallProgress() }
+            launchFailure = ""
+            return [.remember(launchFailure: nil)]
         case .appeared:
             return lookForDownload()
         case .start(let action):

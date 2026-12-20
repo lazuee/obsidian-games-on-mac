@@ -1,0 +1,129 @@
+Restore a minimized launcher when the game or AlphaGuard exits.
+
+RestoreAfter in HKCU\Software\Wine\AppDefaults\<exe>\Mac Driver is a
+semicolon-separated list of executable names. Only obs_launcher.exe gets
+this setting (ros64.exe;agc.exe). Either exit brings the launcher back,
+using the same check for visible windows as a click on its Dock icon.
+
+Track running applications by identity. The workspace can omit termination
+notifications for accessory apps, and the executable URL can be gone by
+the time an application exits.
+
+Ported to mach9 0.4.0: athei/wine 501796b0ed15759127c2a5f415d31570cdee34f3 (Wine 11.21).
+
+diff --git a/dlls/winemac.drv/cocoa_app.m b/dlls/winemac.drv/cocoa_app.m
+--- a/dlls/winemac.drv/cocoa_app.m
++++ b/dlls/winemac.drv/cocoa_app.m
+@@ -206,6 +206,10 @@ - (void) setWineController:(WineApplicationController*)newController
+ 
+ 
+ @interface WineApplicationController ()
++{
++    NSSet *restoreAfterNames;
++    NSMutableSet *restoreAfterApps;
++}
+ 
+ @property (readwrite, copy, nonatomic) NSEvent* lastFlagsChanged;
+ @property (copy, nonatomic) NSArray* cursorFrames;
+@@ -311,6 +315,10 @@ - (id) init
+ 
+     - (void) dealloc
+     {
++        if (restoreAfterApps)
++            [[NSWorkspace sharedWorkspace] removeObserver:self forKeyPath:@"runningApplications" context:&restoreAfterApps];
++        [restoreAfterApps release];
++        [restoreAfterNames release];
+         [windowsBeingDragged release];
+         [cursor release];
+         [screenFrameCGRects release];
+@@ -2713,6 +2721,49 @@ - (void) didSendEvent:(NSEvent*)anEvent
+         }
+     }
+ 
++    /* An accessory app (e.g. AlphaGuard after its splash closes) can exit
++       without a workspace termination notification. Match the executable
++       while it is still available, then track that same running app. */
++    - (void) observeExitsForRestore:(NSString *)list
++    {
++        NSMutableSet *names = [NSMutableSet set];
++        for (NSString *entry in [list componentsSeparatedByString:@";"])
++        {
++            NSString *name = [entry stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
++            if (name.length) [names addObject:name.lowercaseString];
++        }
++        if (!names.count) return;
++
++        restoreAfterNames = [names copy];
++        restoreAfterApps = [[NSMutableSet alloc] init];
++        [[NSWorkspace sharedWorkspace] addObserver:self forKeyPath:@"runningApplications"
++                                         options:NSKeyValueObservingOptionNew | NSKeyValueObservingOptionOld
++                                         context:&restoreAfterApps];
++    }
++
++    - (void) observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object change:(NSDictionary *)change
++                          context:(void *)context
++    {
++        if (context != &restoreAfterApps)
++        {
++            [super observeValueForKeyPath:keyPath ofObject:object change:change context:context];
++            return;
++        }
++
++        for (NSRunningApplication *app in change[NSKeyValueChangeNewKey])
++        {
++            NSString *name = app.executableURL.lastPathComponent;
++            if (name && [restoreAfterNames containsObject:name.lowercaseString])
++                [restoreAfterApps addObject:app];
++        }
++        for (NSRunningApplication *app in change[NSKeyValueChangeOldKey])
++        {
++            if (![restoreAfterApps containsObject:app] || !app.terminated) continue;
++            [restoreAfterApps removeObject:app];
++            [self unminimizeWindowIfNoneVisible];
++        }
++    }
++
+     - (void) setupObservations
+     {
+         NSNotificationCenter* nc = [NSNotificationCenter defaultCenter];
+@@ -2784,6 +2835,8 @@ - (void) setupObservations
+                      name:NSWorkspaceActiveSpaceDidChangeNotification
+                    object:nil];
+ 
++        if (restore_after) [self observeExitsForRestore:(NSString *)restore_after];
++
+         [nc addObserver:self
+                selector:@selector(releaseMouseCapture)
+                    name:NSMenuDidBeginTrackingNotification
+diff --git a/dlls/winemac.drv/macdrv_cocoa.h b/dlls/winemac.drv/macdrv_cocoa.h
+--- a/dlls/winemac.drv/macdrv_cocoa.h
++++ b/dlls/winemac.drv/macdrv_cocoa.h
+@@ -121,6 +121,7 @@
+ extern int ime_fallback_x, ime_fallback_y;
+ extern int gl_surface_mode;
+ extern CFDictionaryRef localized_strings;
++extern CFStringRef restore_after;
+ extern bool retina_enabled;  /* Whether Retina mode is enabled via registry setting. */
+ extern bool retina_on;       /* Whether Retina mode is currently active (enabled and display is in default mode). */
+ extern bool enable_app_nap;
+diff --git a/dlls/winemac.drv/macdrv_main.c b/dlls/winemac.drv/macdrv_main.c
+--- a/dlls/winemac.drv/macdrv_main.c
++++ b/dlls/winemac.drv/macdrv_main.c
+@@ -73,6 +73,7 @@ UINT64 app_icon_callback = 0;
+ UINT64 app_quit_request_callback = 0;
+ 
+ CFDictionaryRef localized_strings;
++CFStringRef restore_after;
+ 
+ 
+ /**************************************************************************
+@@ -309,6 +310,9 @@ static void setup_options(void)
+         }
+     }
+ 
++    if (!get_config_key(NULL, appkey, "RestoreAfter", buffer, sizeof(buffer)) && buffer[0])
++        restore_after = CFStringCreateWithCharacters(NULL, (const UniChar *)buffer, lstrlenW(buffer));
++
+     if (!get_config_key(hkey, appkey, "WindowsFloatWhenInactive", buffer, sizeof(buffer)))
+     {
+         static const WCHAR noneW[] = {'n','o','n','e',0};

@@ -5,6 +5,9 @@ extension Installer {
         report.send(.phase(BundleInfo.appName))
         try wine.requireStopped()
         try engine.verifyPrebuilt()
+        // A prefix from a release before data/ existed links it here. Never start a prefix this way:
+        // a folder with only drive_c would pass for one Install Engine updates.
+        if Prefix.matches(locations.prefix, engine.descriptor) { try SharedData(locations: locations).link(in: locations.prefix) }
         try verifyEngine()
         try Setup.withInstaller(file, in: locations, report: report) { setup in
             report.step("Running the Obsidian Games setup")
@@ -17,6 +20,8 @@ extension Installer {
             if let data = try? Data(contentsOf: log) { report.log(String(decoding: data, as: UTF8.self)) }
             wine.server("-w")
         }
+        // The setup's Wine creates any registry file the prefix lacked; data/ takes it.
+        try SharedData(locations: locations).link(in: locations.prefix)
 
         // The setup can return success even after rolling back its files.
         let registry = Registry(locations)

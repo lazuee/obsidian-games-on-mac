@@ -10,6 +10,7 @@ final class Runner {
     private let handoff = LaunchHandoff(helper: Paths.ogctl)
     private var window: InstallerWindow
     var screen: InstallerScreen { window.screen }
+    let engines = Paths.build.engines.available
 
     init() {
         window = InstallerWindow(
@@ -29,6 +30,17 @@ final class Runner {
             send(.opened(state, updated: updated, wineRunning: installer.wineRunning))
         } catch {
             send(.failedToOpen(error.localizedDescription, status: status))
+        }
+    }
+
+    /// Saves the engine to config.conf and shows what the bottle needs for it.
+    func choose(engine id: String) {
+        guard screen.canChooseEngine, id != screen.engineID else { return }
+        do {
+            try Installer(locations, Paths.build).choose(engine: id)
+            send(.engineChosen(try Installer(locations, Paths.build).status()))
+        } catch {
+            send(.failed(error.localizedDescription))
         }
     }
 

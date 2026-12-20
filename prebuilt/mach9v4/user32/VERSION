@@ -1,0 +1,5 @@
+user32.dll: Wine's user32 (aarch64-windows (ARM64X) and i386-windows) for the mach9-0.4.0 engine
+sources: athei/wine 501796b0ed15759127c2a5f415d31570cdee34f3 (codeload tar.gz sha256 64eb9d557ddc1f017517bea16a854717ea60515d3f8a5b89e410a05d0f916e29)
+configured as the engine (athei/mach9 build-wine.sh), macOS 26.5 SDK, deployment target 26.4
+patches, in this order:
+  patches/020-user32-msgbox-auto-ok.patch sha256 e9036fb9ef426520166ff8b7caa0b5f92fa2ba0925665ee8fae8654226637bb5

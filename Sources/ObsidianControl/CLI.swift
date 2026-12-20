@@ -22,6 +22,8 @@ enum CLI {
         case .render(let fps, let hdr): exit(try RendererConfig.write(fps: fps, hdr: hdr, in: locations).rawValue)
         case .launch: try installer().launch(from: role == .shortcut ? .shortcut : .helper)
         case .status: print(try installer().status())
+        case .engines: print(try installer().engineList)
+        case .useEngine(let id): try installer().choose(engine: id)
         case .verifyResources: try installer().verifyResources()
         case .perform(.collectLogs):
             try Installer(locations, Paths.build) { event in

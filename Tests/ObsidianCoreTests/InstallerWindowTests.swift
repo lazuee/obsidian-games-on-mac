@@ -3,7 +3,7 @@ import Testing
 @testable import ObsidianCore
 
 func windowStatus(game: Bool = true, _ patches: EngineStatus.Patches) -> EngineStatus {
-    EngineStatus(title: "Test", name: "Test", engine: patches != .engine, game: game, server: false,
+    EngineStatus(id: "test", title: "Test", name: "Test", engine: patches != .engine, game: game, server: false,
                  patches: patches, unpatched: patches == .update ? ["wine/ntdll.dll"] : [])
 }
 

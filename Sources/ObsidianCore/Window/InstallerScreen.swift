@@ -29,6 +29,8 @@ package struct InstallerScreen: Equatable, Sendable {
     }
 
     package let kind: Kind
+    package var engineID = ""
+    package var canChooseEngine = false
     package var steps: [Step] = []
     /// What a sync updates.
     package var changes: [String] = []
@@ -51,7 +53,14 @@ extension InstallerWindow {
             screen.progress = progressBox(finished: true)
             return screen
         }
-        return status.needsSync ? syncScreen(status) : installerScreen(status)
+        var screen = status.needsSync ? syncScreen(status) : installerScreen(status)
+        screen.engineID = status.id
+        if let warning = status.experimentalWarning {
+            // The sync screen has no engine row to identify the selection.
+            let subject = status.needsSync ? status.title : "This engine"
+            screen.notices.append(.init(text: "\(subject) is experimental. \(warning)", warning: true))
+        }
+        return screen
     }
 
     private func progressBox(finished: Bool) -> InstallProgress? {
@@ -82,15 +91,13 @@ extension InstallerWindow {
 
     private func installerScreen(_ status: EngineStatus) -> InstallerScreen {
         let engine = status.engine, game = status.game
-        var screen = InstallerScreen(kind: .installer, busy: busy)
-        let name = [status.title, status.name].joined(separator: ", ")
+        var screen = InstallerScreen(kind: .installer, canChooseEngine: !working, busy: busy)
         let setupDetail = setupFile.map { "\($0.lastPathComponent)\(setupProblem == nil ? "" : " — not accepted")" }
         screen.steps = [
             .init(title: "1. Wine engine",
-                  detail: (name.isEmpty ? "CrossOver" : name)
-                      + (engine ? " — Installed"
-                         : game ? "\nRestores Wine without reinstalling the game."
-                         : "\nDownloads, unpacks and patches Wine."),
+                  detail: status.title + (engine ? " — Installed"
+                      : game ? "\nRestores Wine without reinstalling the game."
+                      : "\nDownloads and sets up Wine."),
                   done: engine, current: !engine),
             .init(title: "2. Obsidian Games files",
                   detail: game ? "Installed in C:\\ObsidianGames\\RosOrigin."

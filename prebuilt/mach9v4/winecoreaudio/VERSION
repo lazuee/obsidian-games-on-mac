@@ -1,0 +1,6 @@
+winecoreaudio.so: Wine's CoreAudio driver (arm64 unix side) for the mach9-0.4.0 engine
+sources: athei/wine 501796b0ed15759127c2a5f415d31570cdee34f3 (codeload tar.gz sha256 64eb9d557ddc1f017517bea16a854717ea60515d3f8a5b89e410a05d0f916e29)
+configured as the engine (athei/mach9 build-wine.sh), macOS 26.5 SDK, deployment target 26.4
+unsigned sha256 d5f4af161fde5500116f90921d9815e61592a315d44ff2fc743115e591ff6e11
+patches, in this order:
+  patches/032-winecoreaudio-io-buffer.patch sha256 cbc99c2529b554fa11c1e4e1aa8568a9b957baad32994060fd098704458dfb77

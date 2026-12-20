@@ -8,7 +8,7 @@ private func withHome(_ body: (URL, Installer) throws -> Void) throws {
     try root.makeDirectory()
     defer { try? FileManager.default.removeItem(at: root) }
     let home = root.resolvingSymlinksInPath()
-    let installer = try Installer(Locations(environment: [:], home: home, userCache: nil), .release(in: home))
+    let installer = try Installer(Locations(environment: [:], home: home, userCache: nil, engines: .fixed), .release(in: home))
     try body(home, installer)
 }
 

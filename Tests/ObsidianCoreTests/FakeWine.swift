@@ -96,8 +96,9 @@ final class FakeWine: Wine, @unchecked Sendable {
         ]
     }
 
+    // wineserver writes a linked registry file in place, keeping the link.
     private static func append(_ section: String, _ line: String, to prefix: URL) {
-        let file = prefix.appending(path: "user.reg")
+        let file = prefix.appending(path: "user.reg").resolvingSymlinksInPath()
         let escaped = section.replacingOccurrences(of: #"\"#, with: #"\\"#)
         let text = ((try? String(contentsOf: file, encoding: .utf8)) ?? "") + "\n[\(escaped)] 0\n\(line)\n"
         try? Files.write(text, to: file)

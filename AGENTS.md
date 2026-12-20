@@ -4,8 +4,9 @@ Guidance for AI coding agents working in this repository.
 
 ## Project
 
-Obsidian Games on Mac sets up CrossOver 26 Wine (x86_64 under Rosetta) to run
-ROS: Origin through the Obsidian Games launcher on Apple silicon.
+Obsidian Games on Mac sets up Wine (CrossOver 26 x86_64 under Rosetta by default, or a
+native ARM64 mach9 engine) to run ROS: Origin through the Obsidian Games launcher on
+Apple silicon.
 
 `Package.swift` is the only build definition. It builds `Sources/<target>/`:
 `ObsidianCore` (shared runtime), `ObsidianUI` (SwiftUI shared by the app and the
@@ -13,8 +14,8 @@ helper), `ObsidianGames` (the SwiftUI app, with its icons in `Resources/`), `Obs
 `ObsidianHelper` (the Dockless helper app in `Contents/Helpers/`: Sparkle and Clear Data) and
 `ObsidianBuild` (the `ogbuild` build CLI). `swift run ogbuild app` compiles the
 app, `ogctl` and the helper with SwiftPM and assembles the bundle: Info.plist from
-`BundleInfo.swift`, icons via `actool`, the Wine components in `prebuilt/`
-(built from numbered patches in `patches/`) and `scripts/bundle-command.sh`,
+`BundleInfo.swift`, icons via `actool`, the Wine components in `prebuilt/<engine>/`
+(built from numbered patches in `patches/<engine>/`) and `scripts/bundle-command.sh`,
 the only script.
 
 - Don't add an Xcode project or other build definitions; change `Package.swift`
@@ -33,18 +34,31 @@ the only script.
 
 ## Wine patches and prebuilt binaries
 
-- Patches in `patches/` are numbered and apply in order. Add new ones at the end
+- Each engine has its own folder in `patches/` and `prebuilt/`, named by its
+  descriptor's `folder`: `cx26`, `mach9v4`, `mach9v8`. A port to another engine is a
+  new patch in that engine's folder, never an edit of another engine's.
+- Patches in `patches/<engine>/` are numbered and apply in order. Add new ones at the end
   and never renumber existing ones.
-- A patch change needs its component rebuilt (`swift run ogbuild component <name>`) and the
-  result committed under `prebuilt/<component>/` with its `VERSION`.
+- A patch change needs its component rebuilt (`swift run ogbuild component <engine> <name>`) and the
+  result committed under `prebuilt/<engine>/<component>/` with its `VERSION`.
 - Don't hand-edit anything in `prebuilt/`. Regenerate it with the build scripts.
 - Stop Wine (`wineserver -k`) before `swift run ogctl patches`, which refuses to run
   while any Wine process is alive.
 - Opening `/Applications/Obsidian Games.app` re-patches the engine from the app
   bundle's own `prebuilt/`. To test a rebuilt component, run
   `swift run ogbuild app --install`, then open the app.
-- Stay on CrossOver 26 x86_64 Wine under Rosetta. Do not propose native ARM64 Wine or
-  mtld3d 0.16.0 and later (AlphaGuard flags them).
+- Engines live in `EngineCatalog` (`Sources/ObsidianCore/Engine/`). On macOS 26 the user
+  chooses between `cx26v030` (CrossOver 26 x86_64 under Rosetta) and `mach9v040` (native
+  ARM64, 26.4+); the picker starts on `cx26v030` when Rosetta is installed, otherwise on
+  `mach9v040`. On macOS 27 `mach9v081` is the only engine. Code must not assume any one
+  engine: take it from the catalog or the user's choice. Never use mtld3d 0.16.0 and later
+  (AlphaGuard flags it).
+- Each engine has its own prefix in the bottle (`prefixFolder`). The game, the registry files
+  and the launcher account live in the support folder's `data/`, and every prefix links to
+  them (`SharedData`, `LauncherData`). Don't link a registry file before `data/` holds it:
+  wineserver replaces a link to a missing file with a file of its own.
+- Never re-sign or edit files inside mach9's signed loader bundle: its entitlements come
+  from a provisioning profile and break.
 
 ## Testing
 

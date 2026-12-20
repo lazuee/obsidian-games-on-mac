@@ -1,0 +1,94 @@
+Answer a message box by its text without showing it.
+
+ROS Origin asks "Are you sure you want to quit the game?" in a message box each time it is
+closed (its EXIT button, the window's close button).  With WINE_MSGBOX_AUTO_OK set to a text
+(launch.sh sets that question), MessageBoxIndirectW, which every MessageBox* function ends in,
+returns IDOK (IDYES for a Yes/No box) for a box whose text contains it, without showing it.  The
+variable is read from the PEB's environment block, so the DLL's imports and exports stay the
+same.  Without the variable nothing changes.
+
+Ported to mach9 0.4.0: athei/wine 501796b0ed15759127c2a5f415d31570cdee34f3 (Wine 11.21).
+
+diff --git a/dlls/user32/msgbox.c b/dlls/user32/msgbox.c
+--- a/dlls/user32/msgbox.c
++++ b/dlls/user32/msgbox.c
+@@ -512,6 +512,58 @@ INT WINAPI MessageBoxIndirectA( LPMSGBOXPARAMSA msgbox )
+     return ret;
+ }
+ 
++/* WINE_MSGBOX_AUTO_OK (set by the Obsidian Games launch script): a message box whose text
++   contains this text is not shown; it returns as if its OK (or Yes) button had been pressed.
++   ROS Origin asks "Are you sure you want to quit the game?" each time it is closed. The
++   variable is read from the process environment block directly, so no import is added. */
++static const WCHAR *msgbox_env( const WCHAR *name )
++{
++    const WCHAR *env = NtCurrentTeb()->Peb->ProcessParameters->Environment;
++    size_t n = 0;
++
++    if (!env) return NULL;
++    while (name[n]) n++;
++    while (*env)
++    {
++        const WCHAR *p = env;
++        size_t i = 0;
++        while (i < n && p[i] == name[i]) i++;
++        if (i == n && p[i] == '=') return p + i + 1;
++        while (*env) env++;
++        env++;
++    }
++    return NULL;
++}
++
++static BOOL msgbox_text_contains( const WCHAR *text, size_t len, const WCHAR *what )
++{
++    size_t i, j;
++
++    if (!what[0]) return FALSE;
++    for (i = 0; i < len; i++)
++    {
++        for (j = 0; what[j] && i + j < len && text[i + j] == what[j]; j++) ;
++        if (!what[j]) return TRUE;
++    }
++    return FALSE;
++}
++
++static BOOL msgbox_auto_ok( const MSGBOXPARAMSW *msgbox )
++{
++    const WCHAR *what = msgbox_env( L"WINE_MSGBOX_AUTO_OK" ), *text;
++    size_t len;
++
++    if (!what || !what[0]) return FALSE;
++    if (IS_INTRESOURCE(msgbox->lpszText))
++        len = LoadStringW( msgbox->hInstance, LOWORD(msgbox->lpszText), (LPWSTR)&text, 0 );
++    else
++    {
++        if (!(text = msgbox->lpszText)) return FALSE;
++        for (len = 0; text[len]; len++) ;
++    }
++    return msgbox_text_contains( text, len, what );
++}
++
+ /**************************************************************************
+  *		MessageBoxIndirectW (USER32.@)
+  */
+@@ -523,6 +575,20 @@ INT WINAPI MessageBoxIndirectW( LPMSGBOXPARAMSW msgbox )
+     UINT i;
+     struct ThreadWindows threadWindows;
+ 
++    if (msgbox_auto_ok( msgbox ))
++    {
++        switch (msgbox->dwStyle & MB_TYPEMASK)
++        {
++        case MB_YESNO:
++        case MB_YESNOCANCEL:
++            TRACE_(msgbox)( "%s: answered Yes (WINE_MSGBOX_AUTO_OK)\n", debugstr_w(msgbox->lpszText) );
++            return IDYES;
++        default:
++            TRACE_(msgbox)( "%s: answered OK (WINE_MSGBOX_AUTO_OK)\n", debugstr_w(msgbox->lpszText) );
++            return IDOK;
++        }
++    }
++
+     if (!(hRes = FindResourceExW(user32_module, (LPWSTR)RT_DIALOG, L"MSGBOX", msgbox->dwLanguageId)))
+     {
+         if (!msgbox->dwLanguageId ||

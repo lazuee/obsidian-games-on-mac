@@ -7,7 +7,9 @@ extension EngineWine {
     func processes(anywhere: Bool = true) throws -> [pid_t] {
         // Wine may start wineserver using the physical path, even when the
         // launcher was invoked through an alias such as /tmp -> /private/tmp.
-        var roots = [locations.engine.root, locations.gameApp, locations.guardApp, locations.launcher]
+        // Any engine's Wine holds the shared prefix, not only the chosen one's.
+        var roots = EngineCatalog.known.map { locations.engine(for: $0).root }
+        roots += [locations.gameApp, locations.guardApp, locations.launcher]
         if AppBundles.ownsLegacyLauncher(in: locations) { roots.append(locations.legacyLauncher) }
         // stop() may signal matches. Never expand a replaced bundle to
         // another application's directory.
@@ -31,12 +33,14 @@ extension EngineWine {
         }
     }
 
-    /// Whether this bottle's wineserver runs, for this prefix only. The server
-    /// keeps `/tmp/.wine-<uid>/server-<dev>-<inode>/lock` locked (device and
-    /// inode of the prefix, in hex). Asking who holds the lock reads nothing
-    /// from the server.
-    func serverRunning() -> Bool {
-        guard let attributes = try? FileManager.default.attributesOfItem(atPath: locations.prefix.path),
+    /// Whether a wineserver of this bottle runs, for any engine's prefix: they
+    /// share the registry. The server keeps `/tmp/.wine-<uid>/server-<dev>-<inode>/lock`
+    /// locked (device and inode of the prefix, in hex). Asking who holds the
+    /// lock reads nothing from the server.
+    func serverRunning() -> Bool { locations.prefixes.contains(where: serverRunning) }
+
+    private func serverRunning(for prefix: URL) -> Bool {
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: prefix.path),
               let device = attributes[.systemNumber] as? Int, let inode = attributes[.systemFileNumber] as? Int else { return false }
         let lock = String(format: "/tmp/.wine-%d/server-%llx-%llx/lock", getuid(), UInt64(device), UInt64(inode))
         let fd = open(lock, O_RDONLY | O_CLOEXEC | O_NOFOLLOW)

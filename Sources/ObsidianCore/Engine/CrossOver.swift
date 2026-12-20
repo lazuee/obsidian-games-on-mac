@@ -1,9 +1,9 @@
 import Foundation
 
-// The application and helper compile the exact same engine.
 // The GitHub API serves the same mirrored asset.
 extension EngineDescriptor {
-    package static let current = EngineDescriptor(
+    /// CrossOver's x86_64 Wine under Rosetta, offered through macOS 26.
+    package static let cx26v030 = EngineDescriptor(
         name: "cx-26.3.0-8",
         title: "CrossOver 26.3 (Wine 11.0)",
         sha256: "1976c3310a1f8be2f8e9a46fcb524f77b4316df3d281d94af2c8542bef60456d",
@@ -67,5 +67,14 @@ extension EngineDescriptor {
                 "60c7c54d7bc39e5afdaee983b16c2471ce9605e74e2e8d25edfd373ccc79e860",
                 "4604174e0ae30f8f4dd8aca2cc362e7c7d54d971fd1a3e2edb5fe94ba2b624db",
             ],
-        ])
+        ],
+        id: "cx26v030", arch: .x86_64, systems: MacOSRange(from: MacOS(26, 0), lastMajor: 26),
+        folder: "cx26",
+        // Bottles from releases with one engine have it here.
+        installFolder: "wine",
+        wineSource: SourceArchive(repo: "athei/wine", commit: "d23b39774528237cafe49f9a073286f854b779c0",
+                                  hash: "7002111d61bbf28e88cc2504080747d27d074907a7e278f6c78cf6cefe09746e",
+                                  version: "Wine version 11.0"),
+        rendererSource: SourceArchive(repo: "athei/mtld3d", commit: "3cbdd7f7b0ec8401db5d308b37a447b8ca8fe214",
+                                      hash: "d8bca5b9acf1d0e0fad042b8fd05617ead3f6ea3b0542bad707486f40c0f73b0"))
 }

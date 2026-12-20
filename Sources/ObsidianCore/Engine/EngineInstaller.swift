@@ -4,7 +4,7 @@ extension Installer {
     func installEngine() throws {
         report.send(.phase("Engine"))
         report.step("Checking this Mac")
-        try wine.checkHost(mebibytes: 3072)
+        try wine.checkHost(mebibytes: 3072, rosetta: engine.descriptor.needsRosetta)
         try wine.recoverBottle()
         try engine.verifyPrebuilt()
         if engine.issue == nil {
@@ -15,7 +15,9 @@ extension Installer {
             report.step("Unpacking \(engine.descriptor.title)")
             try Files.stage(engine.layout.root) { stage in
                 try engine.at(stage).unpack(archive, log: locations.log) {
-                    report.step("Installing patched Wine files and mtld3d \(engine.descriptor.renderer)")
+                    if let renderer = engine.descriptor.renderer {
+                        report.step("Installing patched Wine files and mtld3d \(renderer)")
+                    }
                 }
                 try checkEngineDestination()
             }
@@ -23,9 +25,12 @@ extension Installer {
         }
 
         try AppBundles.writeBottle(in: locations, build: build)
+        let shared = SharedData(locations: locations)
+        try adoptLegacyPrefix()
         if locations.prefix.appending(path: "drive_c").isDirectory {
             // Never stage or replace an existing prefix containing the user's game.
             report.step("Updating the Wine prefix")
+            try shared.link(in: locations.prefix)
             try boot(locations.prefix, existing: true)
         } else {
             report.step("Creating the Wine prefix (a minute)")
@@ -35,10 +40,16 @@ extension Installer {
                 throw Failure("Cannot replace the existing prefix at \(locations.prefix.path).")
             }
             try Files.publishNewDirectory(locations.prefix) { stage in
+                // Linked first, so Wine registers this engine in the shared registry.
+                try shared.link(in: stage)
                 try boot(stage, existing: false)
-                guard Prefix.isIntel(stage) else { throw Failure("Wine did not create an x86_64 prefix.") }
+                guard Prefix.matches(stage, engine.descriptor) else {
+                    throw Failure("Wine did not create an \(engine.descriptor.arch.rawValue) prefix.")
+                }
             }
         }
+        // A registry file data/ didn't have yet is the new prefix's own until now.
+        try shared.link(in: locations.prefix)
         try Settings.writeDefaults(locations)
         try engine.writeStamp()
         report.step("Checking the Wine engine and prefix")
@@ -61,6 +72,21 @@ extension Installer {
         }
     }
 
+    /// Before each engine had a prefix, `prefix` held whichever engine made it
+    /// last. An ARM64 one there becomes the prefix of the ARM64 engine in use,
+    /// or of the one this Mac offers.
+    func adoptLegacyPrefix() throws {
+        let legacy = locations.resources.appending(path: EngineDescriptor.cx26v030.prefixFolder)
+        guard !legacy.isLink, let arch = Prefix.arch(legacy), arch != EngineDescriptor.cx26v030.arch,
+              let owner = engine.descriptor.arch == arch ? engine.descriptor
+                : build.engines.available.first(where: { $0.arch == arch }) else { return }
+        let destination = locations.resources.appending(path: owner.prefixFolder)
+        guard destination.exists || destination.isLink else { return try Files.fm.moveItem(at: legacy, to: destination) }
+        if locations.prefix.path == legacy.path {
+            throw Failure("Another engine made the prefix at \(legacy.path). Move it away, then choose Install Engine.")
+        }
+    }
+
     private func boot(_ prefix: URL, existing: Bool) throws {
         defer { wine.flush(prefix) }
         guard try wine.run(.boot(prefix: prefix, fresh: !existing)) else {
@@ -77,7 +103,8 @@ extension Installer {
     }
 
     func verifyEngine() throws {
-        guard engine.issue == nil, Prefix.isIntel(locations.prefix), engine.unpatched().isEmpty else {
+        guard engine.issue == nil, Prefix.matches(locations.prefix, engine.descriptor), engine.unpatched().isEmpty,
+              SharedData(locations: locations).unlinked(in: locations.prefix).isEmpty else {
             throw Failure("Wine or its prefix did not pass verification. See \(locations.log.path).")
         }
     }

@@ -47,16 +47,20 @@ private let mebibyte: Int64 = 1_048_576
     }
 }
 
-@Test func onlyAnIntelPrefixOrAnEmptyFolderCanBeUsed() throws {
+@Test func onlyA64BitPrefixOrAnEmptyFolderCanBeUsed() throws {
     try withBottle { installer in
         let locations = installer.locations, wine = FakeWine(installer.locations)
         try wine.recoverBottle()
 
+        // Switching engines converts the prefix, so an ARM64 one is kept.
         let kernel = locations.prefix.appending(path: "drive_c/windows/system32/kernel32.dll")
         try peImage(machine: 0xaa64, characteristics: 0x2022, magic: 0x20b).write(to: kernel)
+        try wine.recoverBottle()
+
+        try peImage(machine: 0x014c, characteristics: 0x2102, magic: 0x10b).write(to: kernel)
         var error = #expect(throws: Failure.self) { try wine.recoverBottle() }
         #expect(error?.errorDescription
-            == "This engine needs an x86_64 Wine prefix. Keep the existing bottle and use a separate one.")
+            == "The existing prefix isn't a 64-bit Wine prefix. Keep the existing bottle and use a separate one.")
 
         try FileManager.default.removeItem(at: locations.prefix.appending(path: "drive_c"))
         try Files.write("", to: locations.prefix.appending(path: "user.reg"))

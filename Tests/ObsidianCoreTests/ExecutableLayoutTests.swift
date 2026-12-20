@@ -4,7 +4,7 @@ import Testing
 
 private let home = URL(filePath: "/tmp/og-layout")
 private let checkout = home.appending(path: "checkout")
-private let bottleResources = Locations(environment: [:], home: home, userCache: nil).resources
+private let bottleResources = Locations(environment: [:], home: home, userCache: nil, engines: .fixed).resources
 
 private func layout(_ path: String, root: URL? = checkout) -> ExecutableLayout {
     ExecutableLayout(executable: home.appending(path: path), checkoutRoot: root, bottleResources: bottleResources)

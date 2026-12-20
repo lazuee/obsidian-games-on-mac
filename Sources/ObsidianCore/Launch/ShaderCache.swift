@@ -3,15 +3,17 @@ import Foundation
 /// The compiled shaders the game leaves behind. Each is only a cache: once it
 /// is gone the game compiles its shaders again, with slower first frames.
 package enum ShaderCache {
-    /// Metal keeps its cache per main bundle, and the engine's loader embeds
-    /// CrossOver's Info.plist, so the game's cache has this name. Bottles of
-    /// CrossOver.app itself share it.
-    static let metalBundle = "com.codeweavers.CrossOver.wineloader"
+    /// Metal keeps its cache per main bundle, and each engine's loader embeds
+    /// its maker's Info.plist, so the game's cache has these names. Bottles of
+    /// CrossOver.app and Mach9.app themselves share them.
+    static let metalBundles = [("CrossOver", "com.codeweavers.CrossOver.wineloader"), ("Mach9", "app.mach9.loader")]
 
     static func entries(in locations: Locations) -> [(name: String, url: URL)] {
         var result = [("mtld3d", locations.game.appending(path: "RosOrigin/x64/mtld3d_shaders.bin")),
                       ("d3dcompiler", locations.cache.appending(path: "d3dcompiler"))]
-        if let root = locations.userCache { result.append(("Metal", root.appending(path: metalBundle))) }
+        if let root = locations.userCache {
+            result += metalBundles.map { ("Metal (\($0.0))", root.appending(path: $0.1)) }
+        }
         return result
     }
 

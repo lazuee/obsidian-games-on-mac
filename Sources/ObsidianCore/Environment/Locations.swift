@@ -9,13 +9,16 @@ package struct Locations: Sendable, Equatable {
     package let logs: URL
     package let cache: URL
     package let downloads: URL
-    /// The game's folder in the prefix. Patch 027 reads it from OG_GAME_DIR.
+    /// The game's folder, shared by every engine's prefix as C:\\ObsidianGames.
+    /// Patch 027 reads it from OG_GAME_DIR.
     package let game: URL
     /// The folder `getconf DARWIN_USER_CACHE_DIR` prints, where Metal keeps
     /// the game's shader cache. Other apps share it.
     package let userCache: URL?
 
-    package init(environment: [String: String], home: URL, userCache: URL?) {
+    /// The prefix is the one of the engine `engines` picks for these locations,
+    /// as config.conf chooses it; an Installer binds its own with using(_:).
+    package init(environment: [String: String], home: URL, userCache: URL?, engines: EngineCatalog = EngineCatalog()) {
         func path(_ key: String, _ fallback: URL) -> URL {
             guard let value = environment[key], !value.isEmpty else { return fallback }
             return URL(filePath: value)
@@ -27,7 +30,18 @@ package struct Locations: Sendable, Equatable {
         logs = path("OG_LOGS", home.appending(path: "Library/Logs/\(name)"))
         cache = path("OG_CACHE", home.appending(path: "Library/Caches/\(name)"))
         downloads = path("OG_DOWNLOADS", cache.appending(path: "downloads"))
-        game = path("OG_GAME_DIR", Self.prefix(in: support).appending(path: "drive_c/ObsidianGames"))
+        game = path("OG_GAME_DIR", support.appending(path: "data/game"))
+        prefixFolder = engines.engine(for: self).prefixFolder
+    }
+
+    /// The prefix folder of the engine in use. Set once the paths config.conf needs are.
+    private var prefixFolder = ""
+
+    /// These locations with `engine`'s prefix.
+    package func using(_ engine: EngineDescriptor) -> Locations {
+        var bound = self
+        bound.prefixFolder = engine.prefixFolder
+        return bound
     }
 
     /// The overrides that rebuild these locations in a child process, such
@@ -43,15 +57,19 @@ package struct Locations: Sendable, Equatable {
     var wineLog: URL { logs.appending(path: "wine.log") }
     package var build: URL { cache.appending(path: "build") }
 
-    private static func prefix(in support: URL) -> URL {
-        support.appending(path: "bottle.app/Contents/Resources/prefix")
-    }
-
     var bottle: URL { support.appending(path: "bottle.app") }
     var resources: URL { bottle.appending(path: "Contents/Resources") }
     var writer: URL { HelperRole.bottle.executable(in: bottle) }
-    var engine: EngineLayout { EngineLayout(root: resources.appending(path: "wine")) }
-    var prefix: URL { Self.prefix(in: support) }
+    /// Each engine has its own folder, so switching back needs no download.
+    func engine(for descriptor: EngineDescriptor) -> EngineLayout {
+        let name = descriptor.installFolder ?? "wine-\(descriptor.folder)"
+        return EngineLayout(root: resources.appending(path: name), for: descriptor)
+    }
+    var prefix: URL { resources.appending(path: prefixFolder) }
+    /// Every known engine's prefix, for what any of them may hold.
+    var prefixes: [URL] { EngineCatalog.known.map { resources.appending(path: $0.prefixFolder) } }
+    /// What every engine shares: the launcher account, the game and the registry.
+    var data: URL { support.appending(path: "data") }
     var users: URL { prefix.appending(path: "drive_c/users") }
     var roaming: URL { users.appending(path: "crossover/AppData/Roaming") }
     var gameApp: URL { resources.appending(path: "ROS Origin.app") }
@@ -70,9 +88,9 @@ package struct Locations: Sendable, Equatable {
     func checkReplacement(of directory: URL) throws {
         guard directory.isDirectory else { return }
         let launcherData = LauncherData(locations: self)
-        for data in [support, prefix, game, game.appending(path: "RosOrigin"), launcherData.mac, launcherData.windows,
-                     downloads] {
-            try Files.requireOutside(data, of: directory)
+        let shared = [data, game, game.appending(path: "RosOrigin")] + SharedData.registry.map { data.appending(path: $0) }
+        for item in [support, launcherData.mac, launcherData.windows, downloads] + shared + prefixes {
+            try Files.requireOutside(item, of: directory)
         }
     }
 

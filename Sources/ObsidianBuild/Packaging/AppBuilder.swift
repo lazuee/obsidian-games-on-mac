@@ -101,13 +101,16 @@ struct AppBuilder {
     /// Only published components: a staged or backed-up copy, or a folder
     /// without VERSION, is not part of the engine.
     private func copyPrebuilt(into target: URL) throws {
-        let root = build.prebuilt
-        for name in try Files.fm.contentsOfDirectory(atPath: root.path).sorted() {
-            let folder = root.appending(path: name)
-            guard !name.contains(".stage."), !name.hasSuffix(".og-previous"), folder.isDirectory,
-                  folder.appending(path: "VERSION").regularFile else { continue }
-            try target.makeDirectory()
-            try tools.run("/usr/bin/ditto", [folder.path, target.appending(path: name).path])
+        for engine in EngineCatalog.known {
+            let root = build.prebuilt(for: engine), dest = target.appending(path: engine.folder)
+            try dest.makeDirectory()
+            let names = (try? Files.fm.contentsOfDirectory(atPath: root.path)) ?? []
+            for name in names.sorted() {
+                let folder = root.appending(path: name)
+                guard !name.contains(".stage."), !name.hasSuffix(".og-previous"), folder.isDirectory,
+                      folder.appending(path: "VERSION").regularFile else { continue }
+                try tools.run("/usr/bin/ditto", [folder.path, dest.appending(path: name).path])
+            }
         }
         try tools.run("/usr/bin/find", [target.path, "-name", ".DS_Store", "-delete"])
     }

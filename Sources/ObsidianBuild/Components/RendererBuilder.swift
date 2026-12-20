@@ -67,7 +67,7 @@ extension ComponentBuilder {
 
         let output = work.appending(path: "stage")
         try Files.stage(output) { stage in
-            for file in component.outputs {
+            for file in outputs {
                 let dest = stage.appending(path: self.output(file))
                 if file.mode == 0o755 {
                     let library = tree.appending(path: "unix/target/\(Self.darwin)/production/libmtld3d_unix.dylib")
@@ -85,16 +85,16 @@ extension ComponentBuilder {
             print("Perf build staged in \(output.path) (not published).")
             return
         }
-        let version = "\(EngineDescriptor.current.renderer)\n\(component.archive.provenance)\nbuilt with Rust \(Self.rust), production profile\n"
+        let version = "\(target.renderer ?? "")\n\(pin.provenance)\nbuilt with Rust \(Self.rust), production profile\n"
         try publish(version: version) { stage in
-            for file in component.outputs {
+            for file in outputs {
                 let dest = stage.appending(path: self.output(file))
                 try Files.copy(output.appending(path: self.output(file)), to: dest, mode: file.mode)
                 if file.mode == 0o755 { try tools.run("codesign", ["--force", "--sign", "-", dest.path]) }
             }
         }
         let digest = try Files.sha256(destination.appending(path: "SHA256SUMS"))
-        if digest != EngineDescriptor.current.rendererHash {
+        if digest != target.rendererHash {
             throw Failure("Set rendererHash to \(digest) in Sources/ObsidianCore/Engine/CrossOver.swift.")
         }
     }
@@ -106,7 +106,7 @@ extension ComponentBuilder {
         guard let reader = hosts.map({ $0.appending(path: "bin/llvm-readobj") }).first(where: \.executable) else {
             throw Failure("No llvm-readobj in Rust \(Self.rust).")
         }
-        for file in component.outputs {
+        for file in outputs {
             let dest = stage.appending(path: output(file))
             let assertions: Bool
             if file.mode == 0o755 {
@@ -125,7 +125,7 @@ extension ComponentBuilder {
     }
 
     func rendererChecksums(_ stage: URL) throws {
-        let files = ["LICENSE", "VERSION"] + component.outputs.map(output).sorted()
+        let files = ["LICENSE", "VERSION"] + outputs.map(output).sorted()
         let text = try files.map { "\(try Files.sha256(stage.appending(path: $0)))  \($0)\n" }.joined()
         try Files.write(text, to: stage.appending(path: "SHA256SUMS"))
     }

@@ -17,14 +17,14 @@ extension ComponentBuilder {
     }
 
     func checkABI() throws {
-        for file in component.outputs {
+        for file in outputs {
             let original = engine.libraries.appending(path: file.target)
             let stock = product(file, variant: "stock")
             let patched = product(file, variant: "patched")
             if file.mode == 0o644 {
                 try checkPE(original, stock, patched)
-            } else if component == .win32u {
-                try checkWin32u(original, stock, patched)
+            } else if component == .win32u || target.arch == .arm64 {
+                try checkUnix(original, stock, patched)
             } else { continue }
             guard !Files.fm.contentsEqual(atPath: stock.path, andPath: patched.path) else {
                 throw Failure("The patches did not change \(file.target).")
@@ -32,7 +32,10 @@ extension ComponentBuilder {
         }
     }
 
-    private func checkWin32u(_ original: URL, _ stock: URL, _ patched: URL) throws {
+    /// The stock build must link and export what the engine's file does, which
+    /// shows it was configured as the engine. The patches keep the libraries;
+    /// only win32u's must also keep its imports.
+    private func checkUnix(_ original: URL, _ stock: URL, _ patched: URL) throws {
         func links(_ file: URL) throws -> [Substring] {
             Array(try tools.output("otool", ["-L", file.path]).split(separator: "\n").dropFirst())
         }
@@ -43,14 +46,27 @@ extension ComponentBuilder {
         let linked = try links(stock)
         guard try links(original).map({ $0.split(whereSeparator: \.isWhitespace).first }) ==
                 linked.map({ $0.split(whereSeparator: \.isWhitespace).first }),
-              try exports(original) == exports(stock) else { throw Failure("Stock win32u does not match the engine.") }
-        guard try linked == links(patched),
-              try tools.output("nm", ["-u", stock.path]) == tools.output("nm", ["-u", patched.path]) else {
-            throw Failure("The patch changes win32u's libraries or imports.")
+              try exports(original) == exports(stock) else { throw Failure("Stock \(stock.lastPathComponent) does not match the engine.") }
+        guard try linked == links(patched) else { throw Failure("The patches change \(stock.lastPathComponent)'s libraries.") }
+        guard component == .win32u else { return }
+        guard try tools.output("nm", ["-u", stock.path]) == tools.output("nm", ["-u", patched.path]) else {
+            throw Failure("The patches change win32u's imports.")
         }
         let names = try tools.output("nm", [patched.path]).split(separator: "\n")
         guard names.filter({ $0.hasSuffix(" T _NtUserGetWindowBand") }).count == 1 else {
             throw Failure("Missing NtUserGetWindowBand implementation.")
+        }
+    }
+
+    /// The imports the patches add to a PE file, sorted; nil when they add none.
+    private func addedImports(for file: URL) -> [String]? {
+        switch file.lastPathComponent {
+        // Patches 007 and 019.
+        case "winemac.drv": ["CloseHandle", "CreateThread", "GetWindow", "IsWindowEnabled", "IsWindowVisible",
+                             "PostMessageW", "SetThreadDescription"]
+        // Patch 015's syscall thunk for 32-bit code.
+        case "wow64win.dll": ["NtUserGetWindowBand"]
+        default: nil
         }
     }
 
@@ -84,17 +100,18 @@ extension ComponentBuilder {
               try sections(original) == sections(stock) else {
             throw Failure("Stock imports or sections differ from the engine for \(stock.path).")
         }
-        if component == .winemac {
-            // Patches 007 and 019 add these imports. Compare multisets, not sets.
+        if let expected = addedImports(for: patched) {
+            // Compare multisets, not sets.
             var extra = after
             for symbol in before {
                 guard let index = extra.firstIndex(of: symbol) else { throw Failure("Lost import: \(symbol).") }
                 extra.remove(at: index)
             }
-            let expected = ["CloseHandle", "CreateThread", "GetWindow", "IsWindowEnabled", "IsWindowVisible",
-                            "PostMessageW", "SetThreadDescription"]
-            guard extra.map({ $0.split(separator: " ").dropFirst().first.map(String.init) }) == expected else {
-                throw Failure("Unexpected winemac imports: \(extra).")
+            // An ARM64X file imports each symbol once for its native and once for its EC code.
+            let names = extra.compactMap { $0.split(separator: " ").dropFirst().first.map(String.init) }
+            let counts = Dictionary(names.map { ($0, 1) }, uniquingKeysWith: +)
+            guard counts.keys.sorted() == expected, Set(counts.values).count == 1 else {
+                throw Failure("Unexpected \(patched.lastPathComponent) imports: \(extra).")
             }
         } else {
             let exports = try symbols(stock, exports: true)

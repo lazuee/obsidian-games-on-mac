@@ -1,0 +1,109 @@
+Ported to mach9 0.4.0: athei/wine 501796b0ed15759127c2a5f415d31570cdee34f3 (Wine 11.21).
+
+diff --git a/dlls/winemac.drv/cocoa_window.h b/dlls/winemac.drv/cocoa_window.h
+--- a/dlls/winemac.drv/cocoa_window.h
++++ b/dlls/winemac.drv/cocoa_window.h
+@@ -41,6 +41,7 @@ @interface WineWindow : NSPanel <NSWindowDelegate>
+     BOOL savedVisibleState;
+     BOOL drawnSinceShown;
+     BOOL closing;
++    NSSize lockedAspect;
+     WineWindow* latentParentWindow;
+     NSMutableArray* latentChildWindows;
+ 
+diff --git a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
+--- a/dlls/winemac.drv/cocoa_window.m
++++ b/dlls/winemac.drv/cocoa_window.m
+@@ -3418,6 +3418,34 @@ - (void)windowWillMiniaturize:(NSNotification *)notification
+         [self grabDockIconSnapshotFromWindow:nil force:NO];
+     }
+ 
++    /* AllowResize: remember the aspect ratio of the window's content as it is now. */
++    - (void) lockAspectToCurrentContent
++    {
++        NSSize size;
++
++        if (lockedAspect.width >= 1) return;
++        if ([self styleMask] & NSWindowStyleMaskFullScreen) return;
++        size = [self contentRectForFrameRect:[self frame]].size;
++        if (size.width >= 1 && size.height >= 1) lockedAspect = size;
++    }
++
++    /* Content size for a drag-resize: the smallest one with the locked aspect ratio that covers
++     * size, kept within the content min and max sizes.  size is returned unchanged if no ratio is
++     * locked.  Window > Fill and full screen do not use this: they fill the screen whatever the
++     * ratio. */
++    - (NSSize) wine_aspectContentSize:(NSSize)size
++    {
++        NSSize min = [self contentMinSize], max = [self contentMaxSize];
++        double scale;
++
++        if (lockedAspect.width < 1 || lockedAspect.height < 1) return size;
++
++        scale = MAX(size.width / lockedAspect.width, size.height / lockedAspect.height);
++        scale = MIN(scale, MIN(max.width / lockedAspect.width, max.height / lockedAspect.height));
++        scale = MAX(scale, MAX(min.width / lockedAspect.width, min.height / lockedAspect.height));
++        return NSMakeSize(floor(lockedAspect.width * scale + 0.5), floor(lockedAspect.height * scale + 0.5));
++    }
++
+     - (NSSize) windowWillResize:(NSWindow*)sender toSize:(NSSize)frameSize
+     {
+         if ([self inLiveResize] && !liveResizeForScreen)
+@@ -3467,6 +3495,14 @@ - (NSSize) windowWillResize:(NSWindow*)sender toSize:(NSSize)frameSize
+             }
+ 
+             macdrv_release_query(query);
++
++            if (lockedAspect.width >= 1)
++            {
++                NSRect content = [self contentRectForFrameRect:NSMakeRect(0, 0, frameSize.width, frameSize.height)];
++
++                content.size = [self wine_aspectContentSize:content.size];
++                frameSize = [self frameRectForContentRect:content].size;
++            }
+         }
+ 
+         return frameSize;
+@@ -4153,6 +4189,20 @@ void macdrv_set_window_min_max_sizes(WineWindow *window, CGSize min_size, CGSize
+     });
+ }
+ 
++/***********************************************************************
++ *              macdrv_lock_window_aspect
++ *
++ * Keeps the window's content at its current aspect ratio when it is resized,
++ * zoomed or made full screen.
++ */
++void macdrv_lock_window_aspect(WineWindow *window)
++{
++
++    OnMainThread(^{
++        [window lockAspectToCurrentContent];
++    });
++}
++
+ /***********************************************************************
+  *              macdrv_create_view
+  *
+diff --git a/dlls/winemac.drv/macdrv_cocoa.h b/dlls/winemac.drv/macdrv_cocoa.h
+--- a/dlls/winemac.drv/macdrv_cocoa.h
++++ b/dlls/winemac.drv/macdrv_cocoa.h
+@@ -525,6 +525,7 @@ extern void macdrv_order_cocoa_window(WineWindow *window, WineWindow *prev,
+ extern void macdrv_set_window_mask(WineWindow *window, CGRect rect);
+ extern void macdrv_give_cocoa_window_focus(WineWindow *window, bool activate);
+ extern void macdrv_set_window_min_max_sizes(WineWindow *window, CGSize min_size, CGSize max_size);
++extern void macdrv_lock_window_aspect(WineWindow *window);
+ extern WineContentView *macdrv_create_view(CGRect rect);
+ extern void macdrv_dispose_view(WineContentView *view);
+ extern void macdrv_set_view_frame(WineContentView *view, CGRect rect);
+diff --git a/dlls/winemac.drv/window.c b/dlls/winemac.drv/window.c
+--- a/dlls/winemac.drv/window.c
++++ b/dlls/winemac.drv/window.c
+@@ -544,6 +544,7 @@ static void sync_window_min_max_info(HWND hwnd)
+         {
+             data->open_size.cx = win_rect.right - win_rect.left;
+             data->open_size.cy = win_rect.bottom - win_rect.top;
++            macdrv_lock_window_aspect(data->cocoa_window);
+         }
+         if (data->open_size.cx)
+         {

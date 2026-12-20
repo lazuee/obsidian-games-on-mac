@@ -1,22 +1,27 @@
 import Foundation
 
-package struct SourceArchive: Sendable {
+package struct SourceArchive: Encodable, Sendable {
     package let repo, commit, hash: String
+    /// The first line of the tree's VERSION file, for Wine sources.
+    package var version: String?
     package var url: URL { URL(string: "https://codeload.github.com/\(repo)/tar.gz/\(commit)")! }
     package var provenance: String { "sources: \(repo) \(commit) (codeload tar.gz sha256 \(hash))" }
-
-    package static let wine = Self(repo: "athei/wine", commit: "d23b39774528237cafe49f9a073286f854b779c0",
-                                   hash: "7002111d61bbf28e88cc2504080747d27d074907a7e278f6c78cf6cefe09746e")
-    package static let renderer = Self(repo: "athei/mtld3d", commit: "3cbdd7f7b0ec8401db5d308b37a447b8ca8fe214",
-                                       hash: "d8bca5b9acf1d0e0fad042b8fd05617ead3f6ea3b0542bad707486f40c0f73b0")
 }
 
 package enum Component: String, CaseIterable, Sendable {
     case ntdll, win32u, winemac, advapi32, user32, d3dcompiler, ws2_32, winecoreaudio, mtld3d
 
-    package var archive: SourceArchive { self == .mtld3d ? .renderer : .wine }
-    package var outputs: [EngineDescriptor.Patch] {
-        EngineDescriptor.current.files.filter { $0.source.hasPrefix(rawValue + "/") }
+    /// The components `engine` replaces, in build order.
+    package static func all(for engine: EngineDescriptor) -> [Component] {
+        allCases.filter { !$0.outputs(of: engine).isEmpty }
+    }
+
+    package func archive(for engine: EngineDescriptor) -> SourceArchive? {
+        self == .mtld3d ? engine.rendererSource : engine.wineSource
+    }
+
+    package func outputs(of engine: EngineDescriptor) -> [EngineDescriptor.Patch] {
+        engine.files.filter { $0.source.hasPrefix(rawValue + "/") }
     }
 
     package func patches(in folder: URL) throws -> [URL] {
@@ -26,26 +31,30 @@ package enum Component: String, CaseIterable, Sendable {
             return parts.count == 3 && parts[0].count == 3 && parts[0].allSatisfy(\.isNumber) &&
                 parts[1] == rawValue && name.hasSuffix(".patch")
         }.sorted()
-        guard !files.isEmpty || self == .mtld3d else { throw Failure("No patches for \(rawValue).") }
+        guard !files.isEmpty || self == .mtld3d else { throw Failure("No patches for \(rawValue) in \(folder.path).") }
         return files.map { folder.appending(path: $0) }
     }
 
+    /// Lines name each patch relative to its engine's folder, as every VERSION records them.
     package func manifest(patches folder: URL) throws -> String {
         let lines = try patches(in: folder).map { "  patches/\($0.lastPathComponent) sha256 \(try Files.sha256($0))" }
         return lines.isEmpty ? "  (none)" : lines.joined(separator: "\n")
     }
 
-    package func matches(_ directory: URL, patches: URL) -> Bool { staleness(directory, patches: patches) == nil }
+    package func matches(_ directory: URL, patches: URL, engine: EngineDescriptor) -> Bool {
+        staleness(directory, patches: patches, engine: engine) == nil
+    }
 
-    /// Why `directory` is not this component as built from `patches` today, or nil when it is.
-    package func staleness(_ directory: URL, patches: URL) -> String? {
+    /// Why `directory` is not this component of `engine` as built from `patches` today, or nil when it is.
+    package func staleness(_ directory: URL, patches: URL, engine: EngineDescriptor) -> String? {
+        guard let archive = archive(for: engine) else { return "\(engine.id) pins no sources for \(rawValue)" }
         guard let text = try? String(contentsOf: directory.appending(path: "VERSION"), encoding: .utf8) else {
             return "no VERSION"
         }
         let parts = text.components(separatedBy: "patches, in this order:\n")
         guard parts.count == 2 else { return "VERSION lists no patches" }
         guard parts[0].split(separator: "\n").contains(Substring(archive.provenance)) else { return "built from other sources" }
-        guard self == .mtld3d || parts[0].contains("for the \(EngineDescriptor.current.name) engine") else {
+        guard self == .mtld3d || parts[0].contains("for the \(engine.name) engine") else {
             return "built for another engine"
         }
         let current: String
@@ -73,23 +82,29 @@ package enum Component: String, CaseIterable, Sendable {
     }
 }
 
+/// `prebuilt/` and `patches/` hold one folder per engine, named by its `folder`.
 package enum Prebuilt {
     package static func locked<T>(_ root: URL, _ body: () throws -> T) throws -> T {
         let lock = URL(filePath: root.path + ".lock")
         return try Files.locked(lock, "A component build is publishing prebuilt files.") {
-            for component in Component.allCases {
-                try Files.recover(root.appending(path: component.rawValue))
+            for engine in EngineCatalog.known {
+                for component in Component.allCases {
+                    try Files.recover(root.appending(path: engine.folder).appending(path: component.rawValue))
+                }
             }
             return try body()
         }
     }
 
-    package static func verify(_ root: URL, patches: URL) throws {
-        try EngineDescriptor.current.verifyPrebuilt(at: root)
-        guard patches.isDirectory else { throw Failure("Missing patches at \(patches.path).") }
-        for component in Component.allCases {
-            if let reason = component.staleness(root.appending(path: component.rawValue), patches: patches) {
-                throw Failure("\(component.rawValue) is out of date (\(reason)); run swift run ogbuild component \(component.rawValue).")
+    package static func verify(_ root: URL, patches: URL, engines: [EngineDescriptor] = EngineCatalog.known) throws {
+        for engine in engines {
+            let prebuilt = root.appending(path: engine.folder), folder = patches.appending(path: engine.folder)
+            try engine.verifyPrebuilt(at: prebuilt)
+            guard !engine.patched || folder.isDirectory else { throw Failure("Missing patches at \(folder.path).") }
+            for component in Component.all(for: engine) {
+                if let reason = component.staleness(prebuilt.appending(path: component.rawValue), patches: folder, engine: engine) {
+                    throw Failure("\(engine.folder)/\(component.rawValue) is out of date (\(reason)); run swift run ogbuild component \(engine.folder) \(component.rawValue).")
+                }
             }
         }
     }

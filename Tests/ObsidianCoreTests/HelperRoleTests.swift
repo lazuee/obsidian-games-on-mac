@@ -53,7 +53,7 @@ private let game = HelperInvocation.perform(.game(URL(filePath: "a b.exe").stand
     let temp = FileManager.default.temporaryDirectory.appending(path: "og-renderer")
     try Files.temporary(beside: temp) { home in
         let game = home.appending(path: "Game Files")
-        let locations = Locations(environment: ["OG_GAME_DIR": game.path], home: home, userCache: nil)
+        let locations = Locations(environment: ["OG_GAME_DIR": game.path], home: home, userCache: nil, engines: .fixed)
         func save() throws -> Int32 { try RendererConfig.write(fps: "60", hdr: "1", in: locations).rawValue }
 
         #expect(try save() == 4)
@@ -78,6 +78,10 @@ private let game = HelperInvocation.perform(.game(URL(filePath: "a b.exe").stand
         #expect(try invocation("bottle", ["--cli", command]) == expected)
     }
     #expect(try invocation("ogctl", ["game", "/a/../b/setup.zip"]) == .perform(.game(URL(filePath: "/b/setup.zip"))))
+    #expect(try invocation("ogctl", ["engine", "list"]) == .engines)
+    #expect(try invocation("ogctl", ["engine", "use", "mach9v040"]) == .useEngine("mach9v040"))
+    #expect(try invocation("ogctl", ["engine", "use", "auto"]) == .useEngine(nil))
+    #expect(throws: Failure.self) { try invocation("ogctl", ["engine", "use"]) }
 }
 
 @Test func helperCommandsNameWhatIsWrong() throws {

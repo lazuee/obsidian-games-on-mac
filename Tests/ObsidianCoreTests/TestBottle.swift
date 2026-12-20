@@ -17,9 +17,9 @@ func withBottle(legacy: [String: [String]] = [:], legacyConfig: String = "",
     try scratch.makeDirectory()
     defer { try? FileManager.default.removeItem(at: scratch) }
     let home = scratch.resolvingSymlinksInPath()
-    let locations = Locations(environment: [:], home: home, userCache: nil)
+    let locations = Locations(environment: [:], home: home, userCache: nil, engines: .fixed)
     let layout = locations.engine
-    let prebuilt = Build.release(in: home).prebuilt
+    let prebuilt = Build.release(in: home).prebuilt(for: .cx26v030)
     try put("wine", layout.wine, mode: 0o755)
     try put("wineserver", layout.server, mode: 0o755)
     try put("loader", layout.loader, mode: 0o755)
@@ -46,7 +46,8 @@ func withBottle(legacy: [String: [String]] = [:], legacyConfig: String = "",
             .init(source: "b/b.so", target: "x86_64-unix/b.so", mode: 0o755,
                   stock: try Files.sha256(layout.libraries.appending(path: "x86_64-unix/b.so"))),
         ],
-        legacy: legacy)
+        legacy: legacy, id: EngineDescriptor.cx26v030.id,
+        folder: EngineDescriptor.cx26v030.folder, installFolder: EngineDescriptor.cx26v030.installFolder)
     let kernel = locations.prefix.appending(path: "drive_c/windows/system32/kernel32.dll")
     try kernel.parent.makeDirectory()
     try peImage(machine: 0x8664, characteristics: 0x2022, magic: 0x20b).write(to: kernel)
@@ -54,4 +55,9 @@ func withBottle(legacy: [String: [String]] = [:], legacyConfig: String = "",
     try installer.engine.patch()
     try installer.engine.writeStamp()
     try body(installer)
+}
+
+extension Locations {
+    /// The folder of the test bottle's engine, which stands in for CrossOver's.
+    var engine: EngineLayout { engine(for: .cx26v030) }
 }

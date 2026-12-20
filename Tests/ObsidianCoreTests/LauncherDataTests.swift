@@ -10,14 +10,14 @@ private struct Profile {
         locations.home.appending(path: "Library/Application Support/Obsidian Games/bottle.app/Contents/Resources/prefix"
             + "/drive_c/users/crossover/AppData/Roaming/Origin Games/Origin Games Launcher")
     }
-    var outside: URL { locations.home.appending(path: "Library/Application Support/Obsidian Games/data") }
+    var outside: URL { locations.home.appending(path: "Library/Application Support/Obsidian Games/data/launcher") }
 }
 
 private func withProfile(_ body: (LauncherData, Profile) throws -> Void) throws {
     let scratch = FileManager.default.temporaryDirectory.appending(path: "og-tests-\(UUID())")
     try scratch.makeDirectory()
     defer { try? FileManager.default.removeItem(at: scratch) }
-    let locations = Locations(environment: [:], home: scratch.resolvingSymlinksInPath(), userCache: nil)
+    let locations = Locations(environment: [:], home: scratch.resolvingSymlinksInPath(), userCache: nil, engines: .fixed)
     try body(LauncherData(locations: locations), Profile(locations: locations))
 }
 

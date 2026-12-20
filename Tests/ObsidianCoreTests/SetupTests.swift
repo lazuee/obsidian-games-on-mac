@@ -10,7 +10,7 @@ private func withDownload(setup: String = made, spans: [Int] = [1, 2],
     let scratch = FileManager.default.temporaryDirectory.appending(path: "og-tests-\(UUID())")
     try scratch.makeDirectory()
     defer { try? FileManager.default.removeItem(at: scratch) }
-    let locations = Locations(environment: [:], home: scratch.resolvingSymlinksInPath(), userCache: nil)
+    let locations = Locations(environment: [:], home: scratch.resolvingSymlinksInPath(), userCache: nil, engines: .fixed)
     let folder = locations.home.appending(path: "Downloads/ROSOrigin")
     try Files.write(setup, to: folder.appending(path: "ROSOrigin-Full-Setup.exe"))
     for span in spans { try Files.write("span", to: folder.appending(path: "ROSOrigin-Full-Setup-\(span).bin")) }

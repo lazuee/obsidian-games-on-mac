@@ -1,0 +1,86 @@
+Add Clear Data… to the launcher's Settings window.
+
+The bottle is this launcher's own Wine, so it can't remove itself. The
+button opens a new copy of the Dockless helper app inside Obsidian Games
+with --clear-data and this PID; the main app would add a second Dock
+icon. The helper lists what it can remove, with sizes, and quits the
+launcher only after the user chooses Remove. Cancel leaves the launcher
+running.
+
+Only offered when the app sets WINE_MAC_CLEAR_DATA_APP, so an older app
+with this engine shows no button its helper can't answer.
+
+Ported to mach9 0.4.0: athei/wine 501796b0ed15759127c2a5f415d31570cdee34f3 (Wine 11.21).
+
+diff --git a/dlls/winemac.drv/cocoa_app.m b/dlls/winemac.drv/cocoa_app.m
+--- a/dlls/winemac.drv/cocoa_app.m
++++ b/dlls/winemac.drv/cocoa_app.m
+@@ -402,11 +402,17 @@ - (instancetype)initWithPath:(NSString *)file contents:(NSString *)text
+     save.keyEquivalent = @"\r";
+     NSStackView *buttons = [[[NSStackView alloc] init] autorelease];
+     [buttons setViews:@[cancel, save] inGravity:NSStackViewGravityTrailing];
++    if ([WineLauncherSettings clearDataApp])
++        [buttons setViews:@[[NSButton buttonWithTitle:@"Clear Data…" target:self action:@selector(clearData:)]]
++                inGravity:NSStackViewGravityLeading];
+     NSStackView *stack = [NSStackView stackViewWithViews:@[grid, notice, buttons]];
+     stack.orientation = NSUserInterfaceLayoutOrientationVertical;
+     stack.alignment = NSLayoutAttributeTrailing;
+     stack.spacing = 20;
+     [notice.widthAnchor constraintEqualToAnchor:grid.widthAnchor].active = YES;
++    /* Spread the row so Clear Data… sits apart from Save. Only once both are in the stack:
++       a constraint between views without a common ancestor throws. */
++    [buttons.widthAnchor constraintEqualToAnchor:grid.widthAnchor].active = YES;
+     NSSize size = stack.fittingSize;
+     stack.frame = NSMakeRect(24, 20, size.width, size.height);
+     [self setContentSize:NSInsetRect(stack.frame, -24, -20).size];
+@@ -423,6 +429,50 @@ - (void)dealloc
+     [super dealloc];
+ }
+ 
++/* An app that predates Clear Data doesn't set this, and gets no button. */
+++ (NSString *)clearDataApp
++{
++    const char *value = getenv("WINE_MAC_CLEAR_DATA_APP");
++    return value && *value ? [NSString stringWithUTF8String:value] : nil;
++}
++
++static void clear_data_failed(NSString *text)
++{
++    NSAlert *alert = [[[NSAlert alloc] init] autorelease];
++    alert.alertStyle = NSAlertStyleWarning;
++    alert.messageText = @"Couldn’t Clear Data";
++    alert.informativeText = text;
++    [alert runModal];
++}
++
++/* The bottle is this launcher's own Wine, so the Dockless helper inside the Obsidian Games app
++   removes the data. It shows what can be removed and quits this launcher, by this PID, only
++   once the user chooses. A new copy: a plain open could bring this launcher forward instead. */
++- (void)clearData:(id)sender
++{
++    NSString *app = [WineLauncherSettings clearDataApp];
++    NSWorkspaceOpenConfiguration *config = [NSWorkspaceOpenConfiguration configuration];
++
++    if (![[NSFileManager defaultManager] fileExistsAtPath:app])
++    {
++        clear_data_failed(@"Obsidian Games isn’t in Applications. Move it there, open it and try again.");
++        return;
++    }
++    /* Since macOS 14 an app opened from the background may only become active if the active
++       app, this launcher, yields first; otherwise its window opens behind without focus. */
++    NSString *helper = [NSBundle bundleWithPath:app].bundleIdentifier;
++    if (helper) [NSApp yieldActivationToApplicationWithBundleIdentifier:helper];
++    config.activates = YES;
++    config.createsNewApplicationInstance = YES;
++    config.arguments = @[@"--clear-data", [NSString stringWithFormat:@"%d", getpid()]];
++    [[NSWorkspace sharedWorkspace] openApplicationAtURL:[NSURL fileURLWithPath:app] configuration:config
++                                      completionHandler:^(NSRunningApplication *running, NSError *error) {
++        if (error) dispatch_async(dispatch_get_main_queue(), ^{
++            clear_data_failed(@"Obsidian Games couldn’t be opened. Open it from Applications and try again.");
++        });
++    }];
++}
++
+ static NSString *read_settings(NSString *file)
+ {
+     NSError *error = nil;

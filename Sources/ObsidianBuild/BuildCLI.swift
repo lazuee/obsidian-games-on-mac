@@ -6,10 +6,13 @@ enum BuildCLI {
     private static let usage = """
         swift run ogbuild app [--install]
         swift run ogbuild archive <new-directory>
-        swift run ogbuild component <\(Component.allCases.map(\.rawValue).joined(separator: "|"))> [--perf]
-        swift run ogbuild stale | verify | describe
-        swift run ogbuild info <app|version|sdk|archives|cache-key|plist|wine-url|mingw-url>
-        swift run ogbuild extract [--mingw] <new-directory> [--offline]
+        swift run ogbuild component <engine> <\(Component.allCases.map(\.rawValue).joined(separator: "|"))> [--perf]
+        swift run ogbuild stale | verify | describe [engine]
+        swift run ogbuild info <app|version|sdk|plist>
+        swift run ogbuild info <archives|cache-key|wine-url|mingw-url> <engine>
+        swift run ogbuild extract <engine> <new-directory> [--offline]
+        swift run ogbuild extract --mingw <engine> <new-directory> [--offline]
+        engines: \(EngineCatalog.known.map { "\($0.folder) (\($0.id))" }.joined(separator: ", "))
         swift run ogbuild cache <https-url> <sha256> [local-archive]
         swift run ogbuild ci <ready|archive|appcast|matrix|inputs|stage|merge> [component]
         """
@@ -36,30 +39,34 @@ enum BuildCLI {
         case "ci":
             try Workflow.run(args, in: locations, from: build)
         case "component":
-            guard let name = args.first, let component = Component(rawValue: name),
-                  args.count == 1 || args == [name, "--perf"] else { throw Failure(usage) }
-            try await ComponentBuilder.build(component, perf: args.count == 2, in: locations, from: build)
+            // `cx26 ntdll` or, as CI names a job, `cx26/ntdll`.
+            let words = args.first?.contains("/") == true ? args[0].split(separator: "/").map(String.init) + args.dropFirst() : args
+            guard words.count >= 2, let engine = EngineCatalog.find(words[0]), let component = Component(rawValue: words[1]),
+                  words.count == 2 || words.dropFirst(2) == ["--perf"] else { throw Failure(usage) }
+            try await ComponentBuilder.build(component, of: engine, perf: words.count == 3, in: locations, from: build)
         case "stale":
-            for component in WineBuild.stale(in: build) { print(component.rawValue) }
+            for target in WineBuild.stale(in: build) { print(target.name) }
         case "verify":
             try Prebuilt.verify(build.prebuilt, patches: build.patches)
         case "extract":
             let mingw = args.first == "--mingw"
-            let options = args.dropFirst(mingw ? 1 : 0)
+            let words = mingw ? Array(args.dropFirst()) : args
+            guard let engine = words.first.flatMap(EngineCatalog.find) else { throw Failure(usage) }
+            let options = words.dropFirst()
             guard let path = options.first, !path.hasPrefix("--"),
                   options.count == 1 || options.dropFirst() == ["--offline"] else { throw Failure(usage) }
             let target = URL(filePath: path)
             guard !target.exists, !target.isLink else { throw Failure("Choose a new directory for extraction.") }
-            let archive = mingw ? Archive.mingw : Archive.engine
+            let archive = mingw ? Archive.mingw(for: engine) : Archive.engine(engine)
             let file = try await archive.fetch(into: locations.downloads, offline: options.count == 2)
-            if mingw {
+            guard !mingw else {
                 try Files.publishNewDirectory(target) { try Archive.expand(file, into: $0) }
                 return
             }
             try Prebuilt.locked(build.prebuilt) {
-                try Prebuilt.verify(build.prebuilt, patches: build.patches)
+                try Prebuilt.verify(build.prebuilt, patches: build.patches, engines: [engine])
                 try Files.publishNewDirectory(target) { stage in
-                    try Engine(.current, root: stage, prebuilt: build.prebuilt).unpack(file)
+                    try Engine(engine, root: stage, prebuilt: build.prebuilt(for: engine)).unpack(file)
                 }
             }
         case "cache":
@@ -68,21 +75,30 @@ enum BuildCLI {
             let seed = args.count == 3 ? URL(filePath: args[2]) : nil
             print(try await archive.fetch(into: locations.downloads, seed: seed, offline: seed != nil).path)
         case "info":
-            switch args.first {
-            case "app": print(AppBuilder.app(in: locations.build).path)
-            case "version": print(build.version)
-            case "sdk": print(ComponentBuilder.sdk)
-            case "plist": FileHandle.standardOutput.write(try AppBuilder.plist(for: build))
-            case "wine-url": print(SourceArchive.wine.url)
-            case "mingw-url": print(Archive.mingw.url)
-            case "archives": print(Archive.wineInputs.joined(separator: " "))
-            case "cache-key": print(Archive.cacheKey)
+            let engine = args.count == 2 ? EngineCatalog.find(args[1]) : nil
+            switch (args.first, engine) {
+            case ("app", nil): print(AppBuilder.app(in: locations.build).path)
+            case ("version", nil): print(build.version)
+            case ("sdk", nil): print(ComponentBuilder.sdk)
+            case ("plist", nil): FileHandle.standardOutput.write(try AppBuilder.plist(for: build))
+            case ("mingw-url", let engine?): print(Archive.mingw(for: engine).url)
+            case ("wine-url", let engine?):
+                guard let source = engine.wineSource else { throw Failure("\(engine.folder) pins no Wine sources yet.") }
+                print(source.url)
+            case ("archives", let engine?): print(Archive.wineInputs(for: engine).joined(separator: " "))
+            case ("cache-key", let engine?): print(Archive.cacheKey(for: engine))
             default: throw Failure(usage)
             }
         case "describe":
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-            print(String(decoding: try encoder.encode(EngineDescriptor.current), as: UTF8.self))
+            guard args.count <= 1 else { throw Failure(usage) }
+            if let name = args.first {
+                guard let engine = EngineCatalog.find(name) else { throw Failure(usage) }
+                print(String(decoding: try encoder.encode(engine), as: UTF8.self))
+            } else {
+                print(String(decoding: try encoder.encode(EngineCatalog.known), as: UTF8.self))
+            }
         case "help", "-h", "--help", nil: print(usage)
         default: throw Failure(usage)
         }

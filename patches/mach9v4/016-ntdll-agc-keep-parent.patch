@@ -1,0 +1,67 @@
+Keep the Obsidian Games launcher running when AlphaGuard (agc.exe) starts.
+
+The launcher starts agc.exe, ROS Origin's anti-cheat, which starts ros64.exe.  As soon as it
+runs, agc.exe reads its parent's process id (ProcessBasicInformation), opens that process and
+terminates it (raw NtOpenProcess and NtTerminateProcess syscalls), so the launcher is gone
+instead of staying open, minimized by its own setting, behind the game.  NtTerminateProcess
+now tells agc.exe it succeeded without ending its parent (the target is compared as an object,
+not by handle value).  Other processes, and agc.exe ending anything else, are untouched.
+
+Ported to mach9 0.4.0: athei/wine 501796b0ed15759127c2a5f415d31570cdee34f3 (Wine 11.21).
+
+diff --git a/dlls/ntdll/unix/process.c b/dlls/ntdll/unix/process.c
+--- a/dlls/ntdll/unix/process.c
++++ b/dlls/ntdll/unix/process.c
+@@ -969,6 +969,38 @@ done:
+ }
+ 
+ 
++/* ROS Origin's anti-cheat (AlphaGuard, agc.exe) ends the process that started it as soon as it
++ * runs: it reads its parent's id (ProcessBasicInformation), opens it and terminates it. That
++ * parent is the Obsidian Games launcher, which then disappears instead of staying open
++ * (minimized) behind the game. Is this agc.exe terminating its parent? */
++static BOOL is_alphaguard_ending_parent( HANDLE handle )
++{
++    static const WCHAR agcW[] = {'\\','a','g','c','.','e','x','e'};
++    const int len = ARRAY_SIZE(agcW);
++    PROCESS_BASIC_INFORMATION pbi;
++    const UNICODE_STRING *image;
++    OBJECT_ATTRIBUTES attr;
++    CLIENT_ID cid;
++    HANDLE parent;
++    BOOL ret;
++
++    if (!handle || handle == NtCurrentProcess() || !peb || !peb->ProcessParameters) return FALSE;
++    image = &peb->ProcessParameters->ImagePathName;
++    if (!image->Buffer || image->Length / sizeof(WCHAR) < len ||
++        ntdll_wcsnicmp( image->Buffer + image->Length / sizeof(WCHAR) - len, agcW, len ))
++        return FALSE;
++    if (NtQueryInformationProcess( NtCurrentProcess(), ProcessBasicInformation, &pbi, sizeof(pbi), NULL ) ||
++        !pbi.InheritedFromUniqueProcessId)
++        return FALSE;
++    InitializeObjectAttributes( &attr, NULL, 0, 0, NULL );
++    cid.UniqueProcess = ULongToHandle( pbi.InheritedFromUniqueProcessId );
++    cid.UniqueThread = 0;
++    if (NtOpenProcess( &parent, PROCESS_QUERY_LIMITED_INFORMATION, &attr, &cid )) return FALSE;
++    ret = !NtCompareObjects( handle, parent );
++    NtClose( parent );
++    return ret;
++}
++
+ /******************************************************************************
+  *              NtTerminateProcess  (NTDLL.@)
+  */
+@@ -977,6 +1009,13 @@ NTSTATUS WINAPI NtTerminateProcess( HANDLE handle, LONG exit_code )
+     unsigned int ret;
+     BOOL self;
+ 
++    /* leave the launcher running; agc.exe sees the call succeed */
++    if (is_alphaguard_ending_parent( handle ))
++    {
++        WARN( "agc.exe: not terminating its parent (%p, exit code %#x)\n", handle, (int)exit_code );
++        return STATUS_SUCCESS;
++    }
++
+     SERVER_START_REQ( terminate_process )
+     {
+         req->handle    = wine_server_obj_handle( handle );
