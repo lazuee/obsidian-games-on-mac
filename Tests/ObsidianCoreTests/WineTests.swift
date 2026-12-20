@@ -10,7 +10,8 @@ private extension Installer {
 @Test func everyPlanInheritsTheBuildEnvironmentWithoutStrayWineSettings() throws {
     try withBottle { installer in
         let inherited = ["KEEP": "1", "DOTNET_ROOT": "/dotnet", "WINEARCH": "win32", "WINELOADER": "/other/wine",
-                         "OG_SUPPORT": "/elsewhere", "WINE_MAC_DISCORD_RPC": "1"]
+                         "OG_SUPPORT": "/elsewhere", "WINE_MAC_LAUNCHER_CONFIG": "/other/config.conf",
+                         "WINE_MAC_DISCORD_RPC": "1"]
         let build = Build.release(in: installer.locations.home, engine: installer.engine.descriptor,
                                   environment: inherited)
         let wine = EngineWine(engine: installer.engine, locations: installer.locations, build: build)
@@ -20,6 +21,12 @@ private extension Installer {
                                    .launcher(executable: installer.locations.prefix.appending(path: "obs_launcher.exe"))]
         for plan in plans {
             let env = try wine.command(for: plan).environment
+            if case .launcher = plan {
+                // The launcher needs the Settings path even when activity starts off.
+                #expect(env["WINE_MAC_LAUNCHER_CONFIG"] == installer.locations.config.path)
+            } else {
+                #expect(env["WINE_MAC_LAUNCHER_CONFIG"] == nil)
+            }
             #expect(env["KEEP"] == "1")
             #expect(env["DOTNET_ROOT"] == nil && env["WINEARCH"] == nil && env["WINELOADER"] == nil)
             #expect(env["WINE_MAC_DISCORD_RPC"] == nil)
@@ -55,7 +62,7 @@ private extension Installer {
     }
 }
 
-@Test func discordRPCRequiresAnExplicitOptInAndOnlyStartsWithTheLauncher() throws {
+@Test func onlyAnExplicitOptInStartsTheLauncherWithDiscordRPCEnabled() throws {
     try withBottle { installer in
         let wine = installer.engineWine
         let plan = LaunchPlan.launcher(executable: installer.locations.prefix.appending(path: "obs_launcher.exe"))
