@@ -10,7 +10,7 @@ private extension Installer {
 @Test func everyPlanInheritsTheBuildEnvironmentWithoutStrayWineSettings() throws {
     try withBottle { installer in
         let inherited = ["KEEP": "1", "DOTNET_ROOT": "/dotnet", "WINEARCH": "win32", "WINELOADER": "/other/wine",
-                         "OG_SUPPORT": "/elsewhere"]
+                         "OG_SUPPORT": "/elsewhere", "WINE_MAC_DISCORD_RPC": "1"]
         let build = Build.release(in: installer.locations.home, engine: installer.engine.descriptor,
                                   environment: inherited)
         let wine = EngineWine(engine: installer.engine, locations: installer.locations, build: build)
@@ -22,6 +22,7 @@ private extension Installer {
             let env = try wine.command(for: plan).environment
             #expect(env["KEEP"] == "1")
             #expect(env["DOTNET_ROOT"] == nil && env["WINEARCH"] == nil && env["WINELOADER"] == nil)
+            #expect(env["WINE_MAC_DISCORD_RPC"] == nil)
             #expect(env["OG_SUPPORT"] == installer.locations.support.path)
             #expect(env["WINEPREFIX"] == installer.locations.prefix.path)
         }
@@ -50,6 +51,22 @@ private extension Installer {
         #expect(command.log == installer.locations.log)
         for key in ["WINE_MAC_NO_DOCK", "WINE_MAC_NO_MINIMIZE", "WINE_MAC_ALWAYS_TOP"] {
             #expect(command.environment[key] == "1")
+        }
+    }
+}
+
+@Test func discordRPCRequiresAnExplicitOptInAndOnlyStartsWithTheLauncher() throws {
+    try withBottle { installer in
+        let wine = installer.engineWine
+        let plan = LaunchPlan.launcher(executable: installer.locations.prefix.appending(path: "obs_launcher.exe"))
+        let key = "WINE_MAC_DISCORD_RPC"
+        try Files.write("DISCORD_RPC=0\nexport DISCORD_RPC='1' # share activity\n", to: installer.locations.config)
+        #expect(try wine.command(for: plan).environment[key] == "1")
+        #expect(try wine.command(for: .registry(["add"])).environment[key] == nil)
+
+        for value in ["0", "invalid", ""] {
+            try Files.write("DISCORD_RPC=1\nDISCORD_RPC=\(value)\n", to: installer.locations.config)
+            #expect(try wine.command(for: plan).environment[key] == nil)
         }
     }
 }
