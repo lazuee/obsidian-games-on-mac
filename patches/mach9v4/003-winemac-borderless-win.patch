@@ -1,5 +1,6 @@
 Borderless windows use the app's own title bar and controls instead of
-adding a second Cocoa title bar in Wine.
+adding a second Cocoa title bar in Wine. Keep the Cocoa shadow and fill
+the visible window even when a child renders the entire client area.
 
 A process is borderless if BorderLess is y in its own Mac Driver key,
 HKCU\Software\Wine\AppDefaults\<exe>\Mac Driver.
@@ -72,7 +73,22 @@ diff --git a/dlls/winemac.drv/window.c b/dlls/winemac.drv/window.c
          {
              wf.title_bar = TRUE;
              if (style & WS_SYSMENU) wf.close_button = TRUE;
-@@ -1913,6 +1960,7 @@ static void macdrv_client_surface_update(struct client_surface *client)
+@@ -86,7 +133,13 @@ static struct macdrv_window_features get_cocoa_window_features(struct macdrv_win_data *data, DWORD style, DWORD ex_style)
+     struct macdrv_window_features wf = {0};
+ 
+     if (ex_style & WS_EX_NOACTIVATE) wf.prevents_app_activation = TRUE;
+-    if (EqualRect(&data->rects.window, &data->rects.visible)) return wf;
++    if (EqualRect(&data->rects.window, &data->rects.visible))
++    {
++        /* win32u keeps the whole window visible when the client extends into the caption. */
++        wf.shadow = (style & WS_CAPTION) == WS_CAPTION && !(ex_style & WS_EX_LAYERED) &&
++                    is_borderless_process();
++        return wf;
++    }
+ 
+     return get_window_features_for_style(style, ex_style, data->shaped);
+ }
+@@ -1913,6 +1966,7 @@ static void macdrv_client_surface_update(struct client_surface *client)
      HWND hwnd = client->hwnd, toplevel = client->toplevel, above_hwnd = NULL;
      WineContentView *above_view = NULL;
      struct macdrv_win_data *data;
@@ -80,16 +96,20 @@ diff --git a/dlls/winemac.drv/window.c b/dlls/winemac.drv/window.c
      bool moved;
  
      TRACE("%s\n", debugstr_client_surface(client));
-@@ -1939,12 +1987,20 @@ static void macdrv_client_surface_update(struct client_surface *client)
+@@ -1939,12 +1993,24 @@ static void macdrv_client_surface_update(struct client_surface *client)
          release_win_data(above_data);
      }
  
 +    rect = client->monitor_rect;
-+    if (is_borderless_process() && toplevel == hwnd)
++    if (is_borderless_process())
 +    {
-+        /* The Windows caption remains in the style, but its Cocoa counterpart is absent. */
-+        SetRect(&rect, 0, 0, data->rects.visible.right - data->rects.visible.left,
-+                data->rects.visible.bottom - data->rects.visible.top);
++        RECT client_rect = data->rects.client;
++
++        /* The launcher's Flutter child fills the client area. Leave smaller child views alone. */
++        OffsetRect(&client_rect, -data->rects.visible.left, -data->rects.visible.top);
++        if (toplevel == hwnd || EqualRect(&rect, &client_rect))
++            SetRect(&rect, 0, 0, data->rects.visible.right - data->rects.visible.left,
++                    data->rects.visible.bottom - data->rects.visible.top);
 +    }
 +
      /* DXMT updates its surface for every frame, so only a view that moves

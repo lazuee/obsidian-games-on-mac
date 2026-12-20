@@ -16,7 +16,7 @@ Ported to mach9 0.4.0: athei/wine 501796b0ed15759127c2a5f415d31570cdee34f3 (Wine
 diff --git a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
 --- a/dlls/winemac.drv/cocoa_window.m
 +++ b/dlls/winemac.drv/cocoa_window.m
-@@ -3762,6 +3762,85 @@ void macdrv_set_cocoa_window_frame(WineWindow *window, const CGRect* new_frame)
+@@ -3762,6 +3762,91 @@ void macdrv_set_cocoa_window_frame(WineWindow *window, const CGRect* new_frame)
      });
  }
  
@@ -79,6 +79,12 @@ diff --git a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
 +            CGFloat scale = MIN(width / frame.size.width, height / frame.size.height);
 +            frame.size.width *= scale;
 +            frame.size.height *= scale;
++            if ([window styleMask] == NSWindowStyleMaskBorderless)
++            {
++                /* Wine truncates fractional sizes. Match AppKit's rounding to avoid exposing the cover. */
++                frame.size.width = ceil(frame.size.width);
++                frame.size.height = ceil(frame.size.height);
++            }
 +        }
 +        frame.origin.x = visible.origin.x + (visible.size.width - frame.size.width) / 2;
 +        frame.origin.y = visible.origin.y + (visible.size.height - frame.size.height) / 2;
@@ -186,7 +192,7 @@ diff --git a/dlls/winemac.drv/window.c b/dlls/winemac.drv/window.c
  static unsigned int activate_on_focus_time;
  
  
-@@ -541,6 +604,7 @@ static void create_cocoa_window(struct macdrv_win_data *data)
+@@ -547,6 +610,7 @@ static void create_cocoa_window(struct macdrv_win_data *data)
      if (!data->cocoa_window) goto done;
      if (data->shaped) set_shape_pending(data, TRUE);
  
@@ -194,7 +200,7 @@ diff --git a/dlls/winemac.drv/window.c b/dlls/winemac.drv/window.c
      set_cocoa_window_properties(data);
  
      /* set the window text */
-@@ -814,12 +878,18 @@ static void sync_window_position(struct macdrv_win_data *data, UINT swp_flags, c
+@@ -820,12 +884,18 @@ static void sync_window_position(struct macdrv_win_data *data, UINT swp_flags, c
      if (data->cocoa_window)
      {
          if (data->minimized) return;
@@ -214,7 +220,7 @@ diff --git a/dlls/winemac.drv/window.c b/dlls/winemac.drv/window.c
      }
  
      if (old_rects &&
-@@ -1972,6 +2042,13 @@ static void macdrv_client_surface_update(struct client_surface *client)
+@@ -1978,6 +2048,13 @@ static void macdrv_client_surface_update(struct client_surface *client)
      update_client_view_hidden(hwnd, surface, false);
  
      if (!(data = get_win_data(toplevel))) return;

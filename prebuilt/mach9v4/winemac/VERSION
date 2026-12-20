@@ -1,17 +1,17 @@
 winemac.so: Wine's Mac driver (arm64 unix side) for the mach9-0.4.0 engine
 sources: athei/wine 501796b0ed15759127c2a5f415d31570cdee34f3 (codeload tar.gz sha256 64eb9d557ddc1f017517bea16a854717ea60515d3f8a5b89e410a05d0f916e29)
 configured as the engine (athei/mach9 build-wine.sh), macOS 26.5 SDK, deployment target 26.4
-unsigned sha256 c206a089015c1d38891002de5e2f359163131633c6e4b19961474e9b1b1d2d09
+unsigned sha256 43fe9cededc3f60bd790aa4e2ce99bbfee9d86aa5e66c3e5955f54f2a74476a7
 aarch64-windows/winemac.drv, i386-windows/winemac.drv: its PE sides, from the same build
 patches, in this order:
   patches/001-winemac-app-icon.patch sha256 9e984b50b39cbf39890803b80966032465169b3ae6a162da5b211bb62d6c5102
-  patches/003-winemac-borderless-win.patch sha256 453978f56a7fea7fc8f8006fdc8ee6294a4cf0781e70913da96c1a5a71441ec4
-  patches/004-winemac-native-win-size.patch sha256 fdb2f6cecfb0a1f76ae3da3bd0928aa3042638827ba227158c01c4c5fe7734d4
+  patches/003-winemac-borderless-win.patch sha256 de585e7b2851fc889788f087123d4e4baa94f9c5f79357f4189f4057a920db09
+  patches/004-winemac-native-win-size.patch sha256 5360ea024501230d787abf7bf5a89f3a9ff7c81c73c2517ed6af9ad5cf748d98
   patches/006-winemac-gl-relative-mouse.patch sha256 218f49c77841c4d910fa5e3cae06393fccb3814e372588bd6968566ada69dd03
   patches/007-winemac-gl-input-thread.patch sha256 87e226a0cfd8f948ef11fc254834a0b047373c0e51d12cec4cc51f24fb92d2d8
   patches/008-winemac-mouse.patch sha256 5e69ce6bc1ee4264160690f80a7ba335b65e30f9b8dd5e6b5c1e8818b3fab419
   patches/009-winemac-window.patch sha256 5854f021997976611d6e1025829bcd61e813bcc96e6f9326e9b1ff3a62a31bcd
-  patches/010-winemac-borderless-cover.patch sha256 9e646cf1765beccaca7510e6a7beef8836a3192b761368b92fa07b36fe5095f1
+  patches/010-winemac-borderless-cover.patch sha256 a9825b9ab6e853d46bef4b94aea06b01dde3466246b690e159a35b216de4d380
   patches/011-winemac-allow-resize.patch sha256 8932ac3514f696333e34dae6538fd288e0754390eef63accf7703dfd3fe417cf
   patches/012-winemac-min-size.patch sha256 edeeee758be9e344c2080a9864045fa44b19d7128009886f0f1555d77d75f69c
   patches/013-winemac-keep-aspect.patch sha256 ee101bcc76fbe1c568d347e8ccdf5e1662929deaf02e8a969579bdb5b7adc4bd

@@ -17,7 +17,7 @@ Ported to mach9 0.4.0: athei/wine 501796b0ed15759127c2a5f415d31570cdee34f3 (Wine
 diff --git a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
 --- a/dlls/winemac.drv/cocoa_window.m
 +++ b/dlls/winemac.drv/cocoa_window.m
-@@ -3879,6 +3879,59 @@ int macdrv_fit_cocoa_window_frame(WineWindow *window, const CGRect *new_frame, d
+@@ -3885,6 +3885,59 @@ int macdrv_fit_cocoa_window_frame(WineWindow *window, const CGRect *new_frame, d
      return fitted;
  }
  
@@ -91,7 +91,7 @@ diff --git a/dlls/winemac.drv/macdrv_cocoa.h b/dlls/winemac.drv/macdrv_cocoa.h
 diff --git a/dlls/winemac.drv/window.c b/dlls/winemac.drv/window.c
 --- a/dlls/winemac.drv/window.c
 +++ b/dlls/winemac.drv/window.c
-@@ -604,6 +604,11 @@ static void create_cocoa_window(struct macdrv_win_data *data)
+@@ -610,6 +610,11 @@ static void create_cocoa_window(struct macdrv_win_data *data)
      if (!data->cocoa_window) goto done;
      if (data->shaped) set_shape_pending(data, TRUE);
  
@@ -103,13 +103,13 @@ diff --git a/dlls/winemac.drv/window.c b/dlls/winemac.drv/window.c
      fit_cocoa_window_frame(data, &frame);
      set_cocoa_window_properties(data);
  
-@@ -2067,6 +2072,9 @@ static void macdrv_client_surface_update(struct client_surface *client)
-     rect = client->monitor_rect;
-     if (is_borderless_process() && toplevel == hwnd)
+@@ -2075,6 +2080,9 @@ static void macdrv_client_surface_update(struct client_surface *client)
      {
+         RECT client_rect = data->rects.client;
+ 
 +        /* Keep the Windows frame, painted into the window's own surface, hidden for good. */
-+        if (data->cocoa_window) macdrv_ensure_borderless_cover(data->cocoa_window);
++        if (toplevel == hwnd && data->cocoa_window) macdrv_ensure_borderless_cover(data->cocoa_window);
 +
-         /* The Windows caption remains in the style, but its Cocoa counterpart is absent. */
-         SetRect(&rect, 0, 0, data->rects.visible.right - data->rects.visible.left,
-                 data->rects.visible.bottom - data->rects.visible.top);
+         /* The launcher's Flutter child fills the client area. Leave smaller child views alone. */
+         OffsetRect(&client_rect, -data->rects.visible.left, -data->rects.visible.top);
+         if (toplevel == hwnd || EqualRect(&rect, &client_rect))
