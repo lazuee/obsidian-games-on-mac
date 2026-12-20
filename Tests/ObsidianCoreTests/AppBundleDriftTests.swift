@@ -68,6 +68,14 @@ private func editPlist(_ app: URL, _ edit: (NSMutableDictionary) -> Void) throws
     } == ["ROS: Origin: Wine loader"])
 }
 
+@Test func aSymlinkToTheEngineIsNotAnAppLoaderCopy() throws {
+    #expect(try drift { locations, _ in
+        let entry = locations.guardApp.appending(path: "Contents/MacOS/agc.exe")
+        try Files.removeFile(entry)
+        try Files.fm.createSymbolicLink(at: entry, withDestinationURL: locations.engine.loader)
+    } == ["AlphaGuard: Wine loader"])
+}
+
 @Test func aLinkThatPointsElsewhereIsReported() throws {
     #expect(try drift { locations, _ in
         let link = locations.guardApp.appending(path: "Contents/Resources/prefix")
