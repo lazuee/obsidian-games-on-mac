@@ -61,12 +61,18 @@ extension ComponentBuilder {
     /// The imports the patches add to a PE file, sorted; nil when they add none.
     private func addedImports(for file: URL) -> [String]? {
         switch file.lastPathComponent {
-        // Patches 007 and 019.
-        case "winemac.drv": ["CloseHandle", "CreateThread", "GetWindow", "IsWindowEnabled", "IsWindowVisible",
-                             "PostMessageW", "SetThreadDescription"]
+        // Patches 007 and 019, plus the pipe server in cx26/037.
+        case "winemac.drv":
+            var names = ["CloseHandle", "CreateThread", "GetWindow", "IsWindowEnabled", "IsWindowVisible",
+                         "PostMessageW", "SetThreadDescription"]
+            if target.supportsDiscordRPC {
+                names += ["ConnectNamedPipe", "CreateEventW", "CreateNamedPipeW", "DisconnectNamedPipe",
+                          "GetOverlappedResult", "ReadFile", "WaitForSingleObject", "WriteFile"]
+            }
+            return names.sorted()
         // Patch 015's syscall thunk for 32-bit code.
-        case "wow64win.dll": ["NtUserGetWindowBand"]
-        default: nil
+        case "wow64win.dll": return ["NtUserGetWindowBand"]
+        default: return nil
         }
     }
 

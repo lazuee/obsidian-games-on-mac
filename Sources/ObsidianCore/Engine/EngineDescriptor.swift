@@ -52,6 +52,9 @@ package struct EngineDescriptor: Encodable, Sendable {
     package var choiceTitle: String { experimentalWarning == nil ? title : "\(title) — Experimental" }
 
     package var needsRosetta: Bool { arch == .x86_64 }
+
+    /// Only engines with the named pipe server in winemac (cx26/037).
+    package var supportsDiscordRPC: Bool { folder == Self.cx26v030.folder }
     /// Whether the engine carries this project's Wine patches. Without them
     /// there are no launcher menu additions.
     package var patched: Bool { !files.isEmpty }
