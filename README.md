@@ -168,6 +168,7 @@ comments are supported. The last assignment wins. The app also accepts `RUST_LOG
 |---|---|
 | `MAX_FPS=60` | CrossOver: caps the game at 60 frames per second. Set it to `0` for no cap. |
 | `GAME_HDR=0` | CrossOver: keeps the game in SDR. Set it to `1` for HDR boost. |
+| `DISCORD_RPC=0` | CrossOver: set to `1` to forward Rich Presence to Discord or Equibop. |
 | `WINEMSYNC=1` | Enables Wine's macOS thread synchronization. |
 | `WINEDEBUG=-all` | Disables Wine debug output. |
 | `WINE_ENGINE=` | Picks the engine for this Mac. Set it to an id from `ogctl engine list`. |
@@ -179,6 +180,19 @@ Mach9 0.4.0 ships its own mtld3d. With that engine, the launcher's **Settings…
 the frame limit and HDR controls. The app doesn't create or update `mtld3d.conf` when
 launching Mach9. A file left by CrossOver stays in the shared game folder. We haven't
 verified whether Mach9 reads it.
+
+#### Share activity with Discord or Equibop (CrossOver only)
+
+In the launcher’s **Settings…** (⌘,), check **Enable Discord Rich Presence** and
+click **Save**. Quit the game and launcher, open Discord or Equibop on your Mac,
+then reopen Obsidian Games and click **Play**. To turn it off, uncheck the box,
+save and restart the launcher. It’s off by default.
+
+The bridge forwards the game’s own messages. It doesn’t add the game to Discord’s
+**Registered Games** list. If your profile stays empty, check activity sharing in
+your client and look for `[discord-rpc]` in `~/Library/Logs/Obsidian Games/wine.log`.
+`listening` means the bridge is ready; `connected` means a Windows client reached
+the Mac app.
 
 #### Check for app updates
 
@@ -265,6 +279,11 @@ Winsock accepts `SIO_UDP_NETRESET` without changing ICMP reporting.
 For audio crackle, rebuild `winecoreaudio` (patch 032). It makes CoreAudio pull at most half of
 Wine's 10 ms period at a time, so a game that queues about one period no longer runs short and
 plays silence at 48 kHz.
+
+For Discord Rich Presence, rebuild `winemac` (cx26 patch 037). The launcher serves the
+Windows named pipe and connects directly to the Mac client’s Unix socket. This adapts
+[mac-wine-discord-rpc](https://github.com/snipstxd/mac-wine-discord-rpc) by snipstxd
+([MIT](prebuilt/cx26/winemac/LICENSE)) without a TCP listener, login item or separate install.
 
 | Command | Purpose |
 |---|---|
