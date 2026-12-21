@@ -31,7 +31,7 @@ extension Installer {
             let reports = locations.home.appending(path: "Library/Logs/DiagnosticReports")
             let files = try? Files.fm.contentsOfDirectory(at: reports, includingPropertiesForKeys: [.contentModificationDateKey])
             for file in files ?? [] where file.regularFile {
-                guard ["wine", "ros64", "obs_launcher", "obsidian"].contains(where: file.lastPathComponent.lowercased().contains),
+                guard ["wine", "ros64", "agc", "obs_launcher", "obsidian"].contains(where: file.lastPathComponent.lowercased().contains),
                       let date = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
                       date.timeIntervalSinceNow > -14 * 86400 else { continue }
                 attempt(file) { try redaction.write(Data(contentsOf: file), to: folder.appending(path: "crash-reports/\(file.lastPathComponent)")) }
@@ -95,7 +95,18 @@ extension Installer {
     }
 
     private func executableFacts() -> String {
-        [("game", locations.game.appending(path: "RosOrigin/x64/ros64.exe")), ("launcher", Registry(locations).launcher)]
+        let registry = Registry(locations)
+        let root = registry.gameFolder ?? locations.game.appending(path: "RosOrigin")
+        // Newer clients have the launcher start AlphaGuard rather than
+        // ros64.exe. Describe both, in the folder the registry names.
+        let manifest = GameIndex.Manifest(root: root)
+        let started = (registry.version ?? manifest?.version).flatMap {
+            GameIndex.executable(in: root, manifest: manifest, version: $0)
+        }
+        var files: [(String, URL?)] = [("game", root.appending(path: GameIndex.defaultExecutable))]
+        if let started, started != GameIndex.defaultExecutable { files.append(("launched \(started)", root.appending(path: started))) }
+        files.append(("launcher", registry.launcher))
+        return files
             .map { name, file in "\(name): \(file.map(describe) ?? "missing")" }
             .joined(separator: "\n")
     }

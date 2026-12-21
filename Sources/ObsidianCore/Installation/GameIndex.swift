@@ -14,7 +14,7 @@ struct GameIndex {
     /// What the launcher last installed into the client folder. Newer
     /// clients start AlphaGuard instead of ros64.exe, and the setup can
     /// leave a manifest from an older or newer version behind.
-    private struct Manifest: Decodable {
+    struct Manifest: Decodable {
         let slug: String?
         let version: String?
         let executable: String?
@@ -27,7 +27,7 @@ struct GameIndex {
         }
     }
 
-    private static let defaultExecutable = "x64/ros64.exe"
+    static let defaultExecutable = "x64/ros64.exe"
     /// Not part of the client: the uninstaller, and the launcher's own
     /// state, which it rewrites after every update.
     private static let skipped: Set<String> = ["unins000.exe", "unins000.dat"]
@@ -81,8 +81,8 @@ struct GameIndex {
     /// The client's executable, relative to `root`: the manifest's when it
     /// describes this version and the file is there, otherwise ros64.exe.
     /// Nil when neither is in `root`, so it is not the client's folder.
-    private func executable(in root: URL, manifest: Manifest?, version: String) -> String? {
-        var candidates = [Self.defaultExecutable]
+    static func executable(in root: URL, manifest: Manifest?, version: String) -> String? {
+        var candidates = [defaultExecutable]
         if let manifest, manifest.version == nil || manifest.version == version,
            let named = manifest.executable?.replacingOccurrences(of: "\\", with: "/") {
             candidates.insert(named, at: 0)
@@ -118,7 +118,7 @@ struct GameIndex {
         guard !version.contains("/") else { throw Failure("Invalid version in the game registry.") }
         // A wrong install path would index another folder, such as the
         // launcher's, and tell the launcher the game is installed.
-        guard let executable = executable(in: root, manifest: manifest, version: version) else {
+        guard let executable = Self.executable(in: root, manifest: manifest, version: version) else {
             report.warn("No game client in \(named); installs.json was not written.")
             return
         }
