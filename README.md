@@ -6,7 +6,7 @@ This project is unofficial. Obsidian Games does not endorse or support it.
 
 ### Installation
 
-The app requires macOS 26 or later and Rosetta 2. You need 3 GiB free for the engine,
+The app requires macOS 15 or later and Rosetta 2. You need 3 GiB free for the engine,
 plus room to download, extract and install the game. The app indexes game files itself;
 Python is not required.
 

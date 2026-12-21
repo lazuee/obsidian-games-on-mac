@@ -5,7 +5,7 @@ import PackageDescription
 // ObsidianGames and ogctl products and assembles them into the app bundle.
 let package = Package(
     name: "ObsidianGames",
-    platforms: [.macOS(.v26)],
+    platforms: [.macOS(.v15)],
     products: [
         // The product names are the executable names inside the bundle.
         .executable(name: "ObsidianGames", targets: ["ObsidianGames"]),

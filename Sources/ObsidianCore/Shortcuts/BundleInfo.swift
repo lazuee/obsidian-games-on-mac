@@ -12,7 +12,7 @@ package enum BundleInfo {
     package static let launcherID = "dev.lazuee.ObsidianGames.launcher"
     package static let helperID = "dev.lazuee.ObsidianGames.helper"
     package static let helperExecutable = "ObsidianHelper"
-    package static let minimumSystem = "26.0"
+    package static let minimumSystem = "15.0"
     package static let copyright = "Unofficial. Not made, endorsed or supported by Obsidian Games."
     package static let downloadsUsage = "Obsidian Games looks in Downloads for the ROS: Origin installer."
     package static let desktopUsage = "Obsidian Games saves a diagnostic ZIP to your Desktop when you choose Collect Logs."
