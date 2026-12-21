@@ -68,6 +68,65 @@ private extension GameIndex {
     }
 }
 
+private func writeManifest(_ json: String, in root: URL) throws {
+    try Files.write(json, to: root.appending(path: ".obsidian/manifest.json"))
+}
+
+private func entry(_ index: GameIndex) throws -> [String: Any] {
+    try #require(try games(index.index)["ros-origin"] as? [String: Any])
+}
+
+@Test func theIndexStartsTheExecutableTheManifestNamesForThisVersion() throws {
+    try withIndex { index, root, warnings in
+        try index.locations.roaming.makeDirectory()
+        try Files.write("guard", to: root.appending(path: "x64/alphaguard/agc.exe"))
+        try Files.write("state", to: root.appending(path: ".obsidian/install.json"))
+        try writeManifest(#"{"slug": "ros-origin", "version": "2", "executable": "x64\\alphaguard\\agc.exe"}"#, in: root)
+        try index.write(root: root, version: "2")
+        let current = try entry(index)
+        #expect(current["executable"] as? String == "x64/alphaguard/agc.exe")
+        // The launcher's own state is not part of the client.
+        #expect((current["files"] as? [String: String])?.keys.sorted() == ["data/pak0", "x64/alphaguard/agc.exe", "x64/ros64.exe"])
+
+        // A manifest left from another version, or naming a missing or
+        // unsafe file, falls back to ros64.exe.
+        for manifest in [#"{"version": "1", "executable": "x64/alphaguard/agc.exe"}"#,
+                         #"{"version": "2", "executable": "x64/missing.exe"}"#,
+                         #"{"version": "2", "executable": "../RosOrigin/x64/alphaguard/agc.exe"}"#,
+                         #"{"slug": "other-game", "version": "2", "executable": "x64/alphaguard/agc.exe"}"#] {
+            try writeManifest(manifest, in: root)
+            try index.write(root: root, version: "2")
+            #expect(try entry(index)["executable"] as? String == "x64/ros64.exe")
+        }
+        #expect(warnings.all.isEmpty)
+    }
+}
+
+@Test func theIndexTakesTheManifestVersionWhenTheRegistryHasNone() throws {
+    try withIndex { index, root, warnings in
+        try index.locations.roaming.makeDirectory()
+        try writeManifest(#"{"version": "3"}"#, in: root)
+        try index.write(root: root, version: nil)
+        #expect(try entry(index)["version"] as? String == "3")
+        // The registry wins when both name a version.
+        try index.write(root: root, version: "4")
+        #expect(try entry(index)["version"] as? String == "4")
+        #expect(warnings.all.isEmpty)
+    }
+}
+
+@Test func theIndexRefusesAnInstallPathWithoutTheClient() throws {
+    try withIndex { index, root, warnings in
+        try index.locations.roaming.makeDirectory()
+        // The parent also holds the launcher; indexing it would list the
+        // client one folder too deep.
+        try Files.write("launcher", to: root.parent.appending(path: "Launcher/obs_launcher.exe"))
+        try index.write(root: root.parent, version: "1")
+        #expect(!index.index.exists && !index.locations.cache.exists)
+        #expect(warnings.all == ["No game client in \(root.parent.path); installs.json was not written."])
+    }
+}
+
 @Test func theIndexKeepsOtherGamesEntries() throws {
     try withIndex { index, root, _ in
         try Files.write(#"{"other-game": {"version": "9"}, "ros-origin": {"version": "0"}}"#, to: index.index)
