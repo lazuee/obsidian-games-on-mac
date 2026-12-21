@@ -6,10 +6,32 @@ import Foundation
 struct GameIndex {
     struct Entry: Encodable {
         let version: String
-        let executable = "x64/ros64.exe"
+        let executable: String
         var files: [String: String] = [:]
         var bytes: Int64 = 0
     }
+
+    /// What the launcher last installed into the client folder. Newer
+    /// clients start AlphaGuard instead of ros64.exe, and the setup can
+    /// leave a manifest from an older or newer version behind.
+    private struct Manifest: Decodable {
+        let slug: String?
+        let version: String?
+        let executable: String?
+
+        init?(root: URL) {
+            guard let data = try? Data(contentsOf: root.appending(path: ".obsidian/manifest.json")),
+                  let manifest = try? JSONDecoder().decode(Manifest.self, from: data),
+                  manifest.slug == nil || manifest.slug == "ros-origin" else { return nil }
+            self = manifest
+        }
+    }
+
+    private static let defaultExecutable = "x64/ros64.exe"
+    /// Not part of the client: the uninstaller, and the launcher's own
+    /// state, which it rewrites after every update.
+    private static let skipped: Set<String> = ["unins000.exe", "unins000.dat"]
+    private static let skippedFolders: Set<String> = [".partial", ".obsidian"]
 
     /// How long the launcher may keep downloading the client before the
     /// index gives up, and how time passes while it waits.
@@ -56,25 +78,52 @@ struct GameIndex {
         return true
     }
 
-    /// Indexes the client in `root`, which may be a link. Warns instead of
-    /// writing when there is no version, no file or no single user profile,
-    /// and leaves a profile's index it can't merge into alone.
-    func write(root: URL, version: String?) throws {
-        guard let version, !version.isEmpty else {
-            report.warn("The game registry has no version; installs.json was not written.")
-            return
+    /// The client's executable, relative to `root`: the manifest's when it
+    /// describes this version and the file is there, otherwise ros64.exe.
+    /// Nil when neither is in `root`, so it is not the client's folder.
+    private func executable(in root: URL, manifest: Manifest?, version: String) -> String? {
+        var candidates = [Self.defaultExecutable]
+        if let manifest, manifest.version == nil || manifest.version == version,
+           let named = manifest.executable?.replacingOccurrences(of: "\\", with: "/") {
+            candidates.insert(named, at: 0)
         }
-        guard !version.contains("/") else { throw Failure("Invalid version in the game registry.") }
+        return candidates.first { name in
+            let parts = name.split(separator: "/", omittingEmptySubsequences: false)
+            guard !name.hasPrefix("/"), !parts.contains(where: { $0.isEmpty || $0 == "." || $0 == ".." }),
+                  let file = parts.last, !Self.skipped.contains(String(file)),
+                  !parts.dropLast().contains(where: { Self.skippedFolders.contains(String($0)) }) else { return false }
+            return root.appending(path: name).regularFileTarget != nil
+        }
+    }
+
+    /// Indexes the client in `root`, which may be a link. Warns instead of
+    /// writing when there is no version, no client executable or no single
+    /// user profile, and leaves a profile's index it can't merge into alone.
+    func write(root: URL, version registered: String?) throws {
         // Foundation won't enumerate a linked root. Use the same physical
         // path as the enumerator so index keys stay relative to the client.
         guard let path = root.physicalPath else { throw Failure("Cannot read \(root.path).") }
+        let named = root.path
         let root = URL(filePath: path)
         guard waitForDownload(root) else {
             report.warn("The download is still in progress; installs.json was not written.")
             return
         }
+        // The launcher may have finished the client while we waited.
+        let manifest = Manifest(root: root)
+        guard let version = [registered, manifest?.version].compactMap({ $0 }).first(where: { !$0.isEmpty }) else {
+            report.warn("The game registry has no version; installs.json was not written.")
+            return
+        }
+        guard !version.contains("/") else { throw Failure("Invalid version in the game registry.") }
+        // A wrong install path would index another folder, such as the
+        // launcher's, and tell the launcher the game is installed.
+        guard let executable = executable(in: root, manifest: manifest, version: version) else {
+            report.warn("No game client in \(named); installs.json was not written.")
+            return
+        }
         report.step("Hashing the game's files (a minute)")
-        var entry = Entry(version: version)
+        var entry = Entry(version: version, executable: executable)
         var error: Error?
         guard let items = Files.fm.enumerator(at: root, includingPropertiesForKeys: [.isRegularFileKey], errorHandler: { _, e in
             error = e
@@ -82,16 +131,12 @@ struct GameIndex {
         }) else { throw Failure("Cannot read \(root.path).") }
         for case let file as URL in items {
             let name = file.lastPathComponent
-            if name == ".partial" { items.skipDescendants(); continue }
-            guard name != "unins000.exe", name != "unins000.dat", let target = file.regularFileTarget else { continue }
+            if Self.skippedFolders.contains(name) { items.skipDescendants(); continue }
+            guard !Self.skipped.contains(name), let target = file.regularFileTarget else { continue }
             entry.files[file.relative(to: root)] = try Files.sha256(target)
             entry.bytes += target.size
         }
         if let error { throw error }
-        guard !entry.files.isEmpty else {
-            report.warn("No game files found; installs.json was not written.")
-            return
-        }
         let cache = locations.cache.appending(path: "installs-\(version).json")
         try locations.cache.makeDirectory()
         var data = try JSONEncoder().encode(["ros-origin": entry])

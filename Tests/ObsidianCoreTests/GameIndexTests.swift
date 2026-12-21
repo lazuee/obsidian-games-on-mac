@@ -63,7 +63,7 @@ private extension GameIndex {
         #expect(warnings.all == [
             "The game registry has no version; installs.json was not written.",
             "The game registry has no version; installs.json was not written.",
-            "No game files found; installs.json was not written.",
+            "No game client in \(empty.path); installs.json was not written.",
         ])
     }
 }
