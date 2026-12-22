@@ -1,4 +1,4 @@
 d3dcompiler_47.dll: Wine's d3dcompiler (x86_64-windows and i386-windows) for the cx-26.3.0-8 engine
 sources: athei/wine d23b39774528237cafe49f9a073286f854b779c0 (codeload tar.gz sha256 7002111d61bbf28e88cc2504080747d27d074907a7e278f6c78cf6cefe09746e)
 patches, in this order:
-  patches/026-d3dcompiler-shader-cache.patch sha256 121732fb22b8331f5975ee410a1f188199d3a954f822fe0101f3b98b3ee3f99d
+  patches/026-d3dcompiler-shader-cache.patch sha256 b49ef8273e9d9318d77011215cd7bbcd201abe0bf42163b47ce5b6101fe7ccf0

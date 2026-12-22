@@ -4,7 +4,7 @@ The launcher (obs_launcher.exe) is a Flutter app; its renderer reaches Direct3D 
 which compiles about 170 HLSL shaders with D3DCompile each time the launcher starts.  vkd3d's
 HLSL compiler takes 1-10 seconds under Rosetta for each of the eight largest pixel shaders, and
 ANGLE compiles those one after another: the launcher's window appeared about 42 seconds after it
-started, ~31 of them in D3DCompile.  With WINE_D3DCOMPILER_CACHE set to a directory (launch.sh
+started, ~31 of them in D3DCompile.  With WINE_D3DCOMPILER_CACHE set to a directory (the app
 sets one per engine), D3DCompile2 writes each result there and, when the same call comes again,
 returns it from disk.  A file is used only when its stored key (the source, macros, file name,
 entry point, profile, flags and compiler version) matches the call byte for byte and its
@@ -20,7 +20,7 @@ imports and exports stay the same.  Without the variable nothing changes.
          const void *secondary_data, SIZE_T secondary_data_size, ID3DBlob **shader,
          ID3DBlob **error_messages, unsigned int compiler_version);
 +
-+/* WINE_D3DCOMPILER_CACHE (set by the Obsidian Games launch script): a directory that keeps what
++/* WINE_D3DCOMPILER_CACHE (set by the Obsidian Games app): a directory that keeps what
 +   D3DCompile2 returned, so a program that compiles the same HLSL every time it starts gets it
 +   back from disk. The launcher (Flutter's renderer, through ANGLE) compiles about 170 shaders
 +   each start, eight of them taking 1-10 seconds in vkd3d's HLSL compiler under Rosetta.
@@ -29,7 +29,7 @@ imports and exports stay the same.  Without the variable nothing changes.
 +   Calls with an include handler or secondary data are not cached: their result may depend on
 +   more than the arguments. Only results that do not depend on the moment are kept: success,
 +   E_FAIL and E_NOTIMPL (a shader vkd3d cannot compile; ANGLE then retries with other flags).
-+   The key does not name the compiler build: launch.sh keeps one directory per engine.
++   The key does not name the compiler build: the app keeps one directory per engine.
 +   A file is written in place with no sharing, and checked against its checksum when read, so a
 +   write cut short is a miss and is written again. Only functions the DLL already imports are
 +   used. Without the variable nothing changes. */

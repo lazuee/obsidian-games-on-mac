@@ -1,3 +1,8 @@
+Let callers close a WMI block.
+
+WmiCloseBlock was an unimplemented stub, so calling it raised an exception.  It now returns
+ERROR_SUCCESS and does nothing else.
+
 --- a/dlls/advapi32/advapi32.spec	2026-11-05 19:11:41.263002578 +0000
 +++ b/dlls/advapi32/advapi32.spec	2026-11-05 19:11:41.263971265 +0000
 @@ -837,7 +837,7 @@

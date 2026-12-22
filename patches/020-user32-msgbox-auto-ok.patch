@@ -2,7 +2,7 @@ Answer a message box by its text without showing it.
 
 ROS Origin asks "Are you sure you want to quit the game?" in a message box each time it is
 closed (its EXIT button, the window's close button).  With WINE_MSGBOX_AUTO_OK set to a text
-(launch.sh sets that question), MessageBoxIndirectW, which every MessageBox* function ends in,
+(the app sets that question), MessageBoxIndirectW, which every MessageBox* function ends in,
 returns IDOK (IDYES for a Yes/No box) for a box whose text contains it, without showing it.  The
 variable is read from the PEB's environment block, so the DLL's imports and exports stay the
 same.  Without the variable nothing changes.
@@ -13,7 +13,7 @@ same.  Without the variable nothing changes.
      return ret;
  }
  
-+/* WINE_MSGBOX_AUTO_OK (set by the Obsidian Games launch script): a message box whose text
++/* WINE_MSGBOX_AUTO_OK (set by the Obsidian Games app): a message box whose text
 +   contains this text is not shown; it returns as if its OK (or Yes) button had been pressed.
 +   ROS Origin asks "Are you sure you want to quit the game?" each time it is closed. The
 +   variable is read from the process environment block directly, so no import is added. */

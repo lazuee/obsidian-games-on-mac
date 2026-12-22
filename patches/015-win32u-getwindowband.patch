@@ -1,3 +1,8 @@
+Answer NtUserGetWindowBand, which was an unimplemented stub.
+
+Every valid window is in the desktop band (ZBID_DESKTOP); Wine has no other.  Only win32u.so is
+shipped, which is enough for 64-bit programs: the WoW64 part is here for completeness.
+
 --- a/dlls/win32u/win32syscalls.h
 +++ b/dlls/win32u/win32syscalls.h
 @@ -1115,7 +1115,7 @@

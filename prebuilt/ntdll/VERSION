@@ -3,7 +3,7 @@ sources: athei/wine d23b39774528237cafe49f9a073286f854b779c0 (codeload tar.gz sh
 configured as the engine (athei/wine-build build-wine.sh), macOS 26.5 SDK, unsigned sha256 632dcda7062025e76804e9537f2d1992d73aa3de1e574c6fddcfceb40183b4e0
 patches, in this order:
   patches/002-ntdll-bundle_exec_loader.patch sha256 19befd3e1aba41179ef5131f03a3d7465fb9f103a3c001a7a464f3ca968aae21
-  patches/005-ntdll-msync-alert-fd.patch sha256 6f02e44778d1cb83dcb6bf5276aca49c5505427e96f89d5b91e7690927b0a1a1
+  patches/005-ntdll-msync-alert-fd.patch sha256 63b2a13c33aa3b45e530c11ea2aeb06d20b791df832c6db8e091e8264ce74aea
   patches/016-ntdll-agc-keep-parent.patch sha256 0e4048aaac39d3c2552734cb6a3f203705532ead6a3191cbb2836f250d0a85fd
   patches/022-ntdll-msync-waits.patch sha256 63ad6262248f10bf3b4041758d7efa5a98780b8d0846de1b5309f8e330855012
   patches/023-ntdll-timed-sleep.patch sha256 0d94c89e353765a3bcdfc6b930115cec0a89300bd3795837c8e9bf3d3c82c864

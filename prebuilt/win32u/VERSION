@@ -2,4 +2,4 @@ win32u.so: Wine's win32u (x86_64 unix side) for the cx-26.3.0-8 engine
 sources: athei/wine d23b39774528237cafe49f9a073286f854b779c0 (codeload tar.gz sha256 7002111d61bbf28e88cc2504080747d27d074907a7e278f6c78cf6cefe09746e)
 configured as the engine (athei/wine-build build-wine.sh), macOS 26.5 SDK, unsigned sha256 12a6a5eddb38e15b24b232b0121a15717e1eba03e1895d96c41bfdad918725ee
 patches, in this order:
-  patches/015-win32u-getwindowband.patch sha256 98db2e47fceb59076c2468c40c996147fa8a8f6ecaa1ab5762c04a5de7da7977
+  patches/015-win32u-getwindowband.patch sha256 bde10494f9bddbb89b38670cadd7de1244c41a162691953240d35bacfee24048
