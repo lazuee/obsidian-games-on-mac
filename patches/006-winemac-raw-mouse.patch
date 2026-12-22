@@ -611,7 +611,7 @@ Options, in the Mac Driver key:
              if (absolute)
              {
                  if (self.clippingCursor)
-@@ -1644,25 +2078,65 @@
+@@ -1644,25 +2078,67 @@
                  mouseMoveDeltaX = 0;
                  mouseMoveDeltaY = 0;
              }
@@ -649,8 +649,6 @@ Options, in the Mac Driver key:
 +                    mouseMoveDeltaX += eventDeltaX;
 +                    mouseMoveDeltaY += eventDeltaY;
 +                }
-+                if (relativeMouseMode)
-+                    [self trackRelativeMotionX:eventDeltaX y:eventDeltaY];
  
 -                event = macdrv_create_event(MOUSE_MOVED_RELATIVE, targetWindow);
 -                event->mouse_moved.x = mouseMoveDeltaX * scale;
@@ -663,6 +661,10 @@ Options, in the Mac Driver key:
 -                mouseMoveDeltaY -= event->mouse_moved.y / scale;
 +                mouseMoveDeltaX -= dx / scale;
 +                mouseMoveDeltaY -= dy / scale;
++
++                /* Track what is sent, which RawMouseGameControllerScale may have changed. */
++                if (relativeMouseMode)
++                    [self trackRelativeMotionX:dx / scale y:dy / scale];
 +
 +                /* In mouse-look, the raw input thread sends the move right away
 +                   (see mouse.c), unless mouse events posted earlier are still

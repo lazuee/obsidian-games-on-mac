@@ -20,7 +20,8 @@ that size as its bounds, so AppKit stretches the picture (the game's Metal layer
 The program is sent no WM_SIZE, WM_SIZING, WM_ENTERSIZEMOVE or WM_EXITSIZEMOVE for it.  Mouse
 moves, clicks, scrolling, the cursor position, cursor warps and cursor clips are mapped between
 the size on screen and the size Wine knows, as are the clicks and scrolls still queued when the
-cursor is warped.  A size the program sets itself is taken at a scale of 1.
+cursor is warped.  The position mouse-look tracks (006) follows the scale too.  A size the
+program sets itself is taken at a scale of 1.
 
 Limits.  The first time Wine asks for the window's min and max sizes, which is before any drag,
 Fill or full screen can change it, the window's size is remembered.  It becomes the minimum
@@ -29,6 +30,20 @@ is kept during a drag.  Fill and full screen fill the screen whatever the ratio.
 
 --- a/dlls/winemac.drv/cocoa_app.m
 +++ b/dlls/winemac.drv/cocoa_app.m
+@@ -1366,8 +1366,11 @@
+         CGRect bounds = CGRectMake(frame.origin.x, [self primaryScreenHeight] - NSMaxY(frame),
+                                    frame.size.width, frame.size.height);
+ 
+-        relativeModeCursorPosition.x += dx;
+-        relativeModeCursorPosition.y += dy;
++        /* The position is where the cursor is on screen, the motion is Wine's (patch 011). */
++        CGPoint motion = CGPointMake(dx, dy);
++        if (lastTargetWindow) motion = [lastTargetWindow wine_scaleMotion:motion];
++        relativeModeCursorPosition.x += motion.x;
++        relativeModeCursorPosition.y += motion.y;
+         if (!CGRectIsEmpty(bounds))
+         {
+             relativeModeCursorPosition.x = fmin(fmax(relativeModeCursorPosition.x, CGRectGetMinX(bounds)), CGRectGetMaxX(bounds) - 1);
 @@ -2075,6 +2078,8 @@
              {
                  if (self.clippingCursor)
@@ -133,11 +148,12 @@ is kept during a drag.  Fill and full screen fill the screen whatever the ratio.
      WineWindow* latentParentWindow;
      NSMutableArray* latentChildWindows;
  
-@@ -116,4 +119,9 @@
+@@ -116,4 +119,10 @@
  
      - (void) setRetinaMode:(BOOL)mode;
  
 +    - (CGPoint) wine_unscalePoint:(CGPoint)pt;
++    - (CGPoint) wine_scaleMotion:(CGPoint)motion;
 +    + (CGPoint) wine_unscaleScreenPoint:(CGPoint)pt;
 +    + (CGPoint) wine_scaleScreenPoint:(CGPoint)pt;
 +    + (CGRect) wine_scaleScreenRect:(CGRect)rect;
@@ -201,7 +217,7 @@ is kept during a drag.  Fill and full screen fill the screen whatever the ratio.
          if ([self preventResizing])
          {
              NSRect contentRect = [self contentRectForFrameRect:frame];
-@@ -3302,6 +3321,133 @@
+@@ -3302,6 +3321,144 @@
          [self grabDockIconSnapshotFromWindow:nil force:NO];
      }
  
@@ -269,6 +285,17 @@ is kept during a drag.  Fill and full screen fill the screen whatever the ratio.
 +        pt.x = a.origin.x + (pt.x - a.origin.x) * u.size.width / a.size.width;
 +        pt.y = a.origin.y + (pt.y - a.origin.y) * u.size.height / a.size.height;
 +        return pt;
++    }
++
++    /* a distance as Wine knows it to the distance on screen */
++    - (CGPoint) wine_scaleMotion:(CGPoint)motion
++    {
++        CGRect a, u;
++
++        if (![self wine_scaledContent:&a unscaled:&u]) return motion;
++        motion.x *= a.size.width / u.size.width;
++        motion.y *= a.size.height / u.size.height;
++        return motion;
 +    }
 +
 +    + (CGPoint) wine_unscaleScreenPoint:(CGPoint)pt
