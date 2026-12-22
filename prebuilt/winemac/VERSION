@@ -16,3 +16,4 @@ patches, in this order:
   patches/027-winemac-launcher-menu.patch sha256 757d1f61744e75dacef49139f5b6cb1b0b2d9612336590c410cb14aefa593c82
   patches/029-winemac-quit-wine-with-launcher.patch sha256 fad0de20c52c1af7c4cd0658dfe66f9293f30f9297554efa3748932324bb414d
   patches/036-winemac-discord-rpc.patch sha256 483e0756cf2aae1666681e2bec89f9486581eb42c1a77be90be9e98bca3a5f65
+  patches/037-winemac-release-modifiers.patch sha256 c8937a0c3786d2597a4dbe2bcc09ccdd18c94f6e850d5e13e3dbaa873660c74b
