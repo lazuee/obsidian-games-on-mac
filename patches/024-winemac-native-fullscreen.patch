@@ -7,7 +7,7 @@ requested content rect, not a window the user enlarged on the Mac side.
 
 A Space can be shorter than the display on a MacBook with a camera housing.
 Keep the game's requested size and origin, stretch its content to the Space
-and map input in both directions (patch 018). Don't send the animation or
+and map input in both directions (patch 011). Don't send the animation or
 the shorter frame to the game as a resize. When the game returns to windowed
 mode, apply its latest frame and decorations after AppKit finishes exiting.
 
@@ -52,7 +52,7 @@ a windowed request. Don't replay the borderless frame on the desktop.
  
  @interface WineWindow ()
 +{
-+    NSRect gameFrame; /* last Wine content rect, top-down, before patch 018 scaling */
++    NSRect gameFrame; /* last Wine content rect, top-down, before patch 011 scaling */
 +    NSRect gameWindowFrame; /* last normal titled window, Cocoa coordinates */
 +    struct macdrv_window_features gameFeatures;
 +    BOOL gameFrameManaged, gameSpaceScheduled, gameSpaceDeclined;
@@ -285,7 +285,7 @@ a windowed request. Don't replay the borderless frame on the desktop.
 +        }
 +        if (gameFrameManaged) return; /* keep the native frame under AppKit control */
 +
-         /* A scaled window (patch 018): Wine's size for it is the unscaled one.  That size keeps
+         /* A scaled window (patch 011): Wine's size for it is the unscaled one.  That size keeps
             the window as large as it is on screen (top-left stays); any other size is a new one
             the program chose, which the window takes at a scale of 1. */
 @@ -2003,6 +2159,11 @@

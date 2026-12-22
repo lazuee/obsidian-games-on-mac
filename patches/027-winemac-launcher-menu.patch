@@ -1,23 +1,87 @@
-Add Settings… (Cmd+,) to the Obsidian Games launcher's application menu.
+Add Settings… (Cmd+,) and Check for Updates… to the Obsidian Games launcher's application menu,
+and Clear Data… to the Settings window.
 
 The first launch from setup starts a child process. On later opens the installer
 execs the launcher in place, and macOS can already consider it a regular app.
 In that case Wine skipped creating the entire menu bar. Install it on the first
 window even without a policy change, but don't reactivate or rebuild on focus.
 
-Only offer Settings when launch.sh supplies WINE_MAC_LAUNCHER_CONFIG and ntdll
+Only offer the items when the app supplies WINE_MAC_LAUNCHER_CONFIG and ntdll
 names this process obs_launcher.exe. Other Wine children inherit the path.
 
-Save FPS/HDR through the same mtld3d.sh writer used at launch, so the game can
-pick up changes on the next Play without restarting the launcher. Wine's MSync
+Settings saves FPS/HDR through the app's own mtld3d.conf writer, as at launch, so the game
+can pick up changes on the next Play without restarting the launcher. Wine's MSync
 and debug options still need a new Wine session.
+
+Check for Updates and Clear Data each open a new copy of the Dockless helper app inside
+Obsidian Games, with --check-for-updates or --clear-data and this PID; the main app would add
+a second Dock icon. Since macOS 14 an app opened from the background becomes active only if the
+active app yields to it first, so the launcher yields activation to the helper. Otherwise its
+window could open behind the launcher, with no Dock icon to bring it back.
+
+Check for Updates only checks when asked. Sparkle compares the app version with this project's
+appcast, shows the release notes and, after Install and Relaunch, quits the launcher, replaces
+the app and opens it again; the app syncs the bottle on open. Nothing is downloaded or
+installed without those clicks, and no credentials are sent.
+
+Clear Data exists because the bottle is this launcher's own Wine, so it can't remove itself.
+The helper lists what it can remove, with sizes, and quits the launcher only after the user
+chooses Remove. Cancel leaves the launcher running. The button is only offered when the app
+sets WINE_MAC_CLEAR_DATA_APP, so an older app with this engine shows no button its helper
+can't answer.
 
 --- a/dlls/winemac.drv/cocoa_app.m
 +++ b/dlls/winemac.drv/cocoa_app.m
-@@ -193,6 +193,306 @@
+@@ -191,6 +191,405 @@
  }
  
  
++/* Sparkle checks for updates and installs them in the Obsidian Games app, not in Wine. Open a
++   new copy of it: a plain open could bring this launcher forward instead. It gets this PID so it
++   can quit the launcher before Sparkle replaces the app. */
++@interface WineLauncherUpdate : NSObject
++@end
++
++@implementation WineLauncherUpdate
++
+++ (void)failWith:(NSString *)text
++{
++    NSAlert *alert = [[[NSAlert alloc] init] autorelease];
++    alert.alertStyle = NSAlertStyleWarning;
++    alert.messageText = @"Couldn’t Check for Updates";
++    alert.informativeText = text;
++    [alert runModal];
++}
++
+++ (void)checkForUpdates:(id)sender
++{
++    const char *value = getenv("WINE_MAC_UPDATE_APP");
++    NSString *path = value && *value ? [NSString stringWithUTF8String:value] : nil;
++    NSWorkspaceOpenConfiguration *config = [NSWorkspaceOpenConfiguration configuration];
++
++    if (!path || ![[NSFileManager defaultManager] fileExistsAtPath:path])
++    {
++        [self failWith:@"Obsidian Games isn’t in Applications, so it can’t be updated from here. Open it from Applications and try again."];
++        return;
++    }
++    /* Since macOS 14 an app opened from the background may only become active if the active
++       app, this launcher, yields first; otherwise Sparkle's window opens behind without focus. */
++    NSString *helper = [NSBundle bundleWithPath:path].bundleIdentifier;
++    if (helper) [NSApp yieldActivationToApplicationWithBundleIdentifier:helper];
++    config.activates = YES;
++    config.createsNewApplicationInstance = YES;
++    config.arguments = @[@"--check-for-updates", [NSString stringWithFormat:@"%d", getpid()]];
++    [[NSWorkspace sharedWorkspace] openApplicationAtURL:[NSURL fileURLWithPath:path] configuration:config
++                                      completionHandler:^(NSRunningApplication *app, NSError *error) {
++        if (error) dispatch_async(dispatch_get_main_queue(), ^{
++            [self failWith:@"Obsidian Games couldn’t be opened. Open it from Applications and try again."];
++        });
++    }];
++}
++
++@end
++
++
 +/* The launcher owns this window. It has no Windows counterpart. */
 +@interface WineLauncherSettings : NSWindow <NSComboBoxDelegate>
 +{
@@ -46,7 +110,8 @@ and debug options still need a new Wine session.
 +{
 +    if (![self configPath]) return NO;
 +    NSMenu *menu = NSApp.mainMenu.itemArray.firstObject.submenu;
-+    return !menu || [menu indexOfItemWithTarget:self andAction:@selector(showSettings:)] < 0;
++    return !menu || [menu indexOfItemWithTarget:self andAction:@selector(showSettings:)] < 0 ||
++           [menu indexOfItemWithTarget:[WineLauncherUpdate class] andAction:@selector(checkForUpdates:)] < 0;
 +}
 +
 ++ (void)addToMenu:(NSMenu *)menu
@@ -55,6 +120,8 @@ and debug options still need a new Wine session.
 +    NSMenuItem *item;
 +
 +    if (!config) return;
++    item = [menu addItemWithTitle:@"Check for Updates…" action:@selector(checkForUpdates:) keyEquivalent:@""];
++    item.target = [WineLauncherUpdate class];
 +    item = [menu addItemWithTitle:@"Settings…" action:@selector(showSettings:) keyEquivalent:@","];
 +    item.target = self;
 +    item.representedObject = [[NSString stringWithUTF8String:config] stringByResolvingSymlinksInPath];
@@ -180,11 +247,17 @@ and debug options still need a new Wine session.
 +    save.keyEquivalent = @"\r";
 +    NSStackView *buttons = [[[NSStackView alloc] init] autorelease];
 +    [buttons setViews:@[cancel, save] inGravity:NSStackViewGravityTrailing];
++    if ([WineLauncherSettings clearDataApp])
++        [buttons setViews:@[[NSButton buttonWithTitle:@"Clear Data…" target:self action:@selector(clearData:)]]
++                inGravity:NSStackViewGravityLeading];
 +    NSStackView *stack = [NSStackView stackViewWithViews:@[grid, notice, buttons]];
 +    stack.orientation = NSUserInterfaceLayoutOrientationVertical;
 +    stack.alignment = NSLayoutAttributeTrailing;
 +    stack.spacing = 20;
 +    [notice.widthAnchor constraintEqualToAnchor:grid.widthAnchor].active = YES;
++    /* Spread the row so Clear Data… sits apart from Save. Only once both are in the stack:
++       a constraint between views without a common ancestor throws. */
++    [buttons.widthAnchor constraintEqualToAnchor:grid.widthAnchor].active = YES;
 +    NSSize size = stack.fittingSize;
 +    stack.frame = NSMakeRect(24, 20, size.width, size.height);
 +    [self setContentSize:NSInsetRect(stack.frame, -24, -20).size];
@@ -199,6 +272,50 @@ and debug options still need a new Wine session.
 +    [original release];
 +    [initialValues release];
 +    [super dealloc];
++}
++
++/* An app that predates Clear Data doesn't set this, and gets no button. */
+++ (NSString *)clearDataApp
++{
++    const char *value = getenv("WINE_MAC_CLEAR_DATA_APP");
++    return value && *value ? [NSString stringWithUTF8String:value] : nil;
++}
++
++static void clear_data_failed(NSString *text)
++{
++    NSAlert *alert = [[[NSAlert alloc] init] autorelease];
++    alert.alertStyle = NSAlertStyleWarning;
++    alert.messageText = @"Couldn’t Clear Data";
++    alert.informativeText = text;
++    [alert runModal];
++}
++
++/* The bottle is this launcher's own Wine, so the Dockless helper inside the Obsidian Games app
++   removes the data. It shows what can be removed and quits this launcher, by this PID, only
++   once the user chooses. A new copy: a plain open could bring this launcher forward instead. */
++- (void)clearData:(id)sender
++{
++    NSString *app = [WineLauncherSettings clearDataApp];
++    NSWorkspaceOpenConfiguration *config = [NSWorkspaceOpenConfiguration configuration];
++
++    if (![[NSFileManager defaultManager] fileExistsAtPath:app])
++    {
++        clear_data_failed(@"Obsidian Games isn’t in Applications. Move it there, open it and try again.");
++        return;
++    }
++    /* Since macOS 14 an app opened from the background may only become active if the active
++       app, this launcher, yields first; otherwise its window opens behind without focus. */
++    NSString *helper = [NSBundle bundleWithPath:app].bundleIdentifier;
++    if (helper) [NSApp yieldActivationToApplicationWithBundleIdentifier:helper];
++    config.activates = YES;
++    config.createsNewApplicationInstance = YES;
++    config.arguments = @[@"--clear-data", [NSString stringWithFormat:@"%d", getpid()]];
++    [[NSWorkspace sharedWorkspace] openApplicationAtURL:[NSURL fileURLWithPath:app] configuration:config
++                                      completionHandler:^(NSRunningApplication *running, NSError *error) {
++        if (error) dispatch_async(dispatch_get_main_queue(), ^{
++            clear_data_failed(@"Obsidian Games couldn’t be opened. Open it from Applications and try again.");
++        });
++    }];
 +}
 +
 +static NSString *read_settings(NSString *file)
@@ -227,7 +344,7 @@ and debug options still need a new Wine session.
 +    [window makeKeyAndOrderFront:nil];
 +}
 +
-+/* Use launch.sh's renderer writer, not another copy of the format or file
++/* Use the app's own renderer writer, not another copy of the format or file
 +   ownership rules. Never evaluate config.conf from the running launcher. */
 +- (NSString *)applyDisplaySettings:(NSDictionary *)values
 +{
@@ -321,7 +438,7 @@ and debug options still need a new Wine session.
  @implementation WineApplication
  
  @synthesize wineController;
-@@ -402,7 +702,12 @@
+@@ -408,7 +807,12 @@
  
      - (void) transformProcessToForeground:(BOOL)activateIfTransformed
      {
@@ -335,7 +452,7 @@ and debug options still need a new Wine session.
          {
              NSMenu* mainMenu;
              NSMenu* submenu;
-@@ -439,10 +744,12 @@
+@@ -445,10 +849,12 @@
                  }
              }
  
@@ -352,7 +469,7 @@ and debug options still need a new Wine session.
  
              if (!enable_app_nap)
              {
-@@ -461,6 +768,8 @@
+@@ -467,6 +873,8 @@
              submenu = [[[NSMenu alloc] initWithTitle:WineLocalizedString(STRING_MENU_WINE)] autorelease];
              bundleName = [[NSBundle mainBundle] objectForInfoDictionaryKey:(NSString*)kCFBundleNameKey];
  

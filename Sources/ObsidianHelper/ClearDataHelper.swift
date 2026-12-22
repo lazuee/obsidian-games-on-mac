@@ -3,7 +3,7 @@ import ObsidianCore
 import ObsidianUI
 import SwiftUI
 
-/// Patch 034 opens this app with `--clear-data <launcher pid>`. Unlike the main app it has no
+/// Patch 027 opens this app with `--clear-data <launcher pid>`. Unlike the main app it has no
 /// Dock icon, so the launcher's Dock icon stays the only one.
 @MainActor
 final class ClearDataHelper: NSObject, NSApplicationDelegate, NSWindowDelegate {
@@ -56,7 +56,7 @@ final class ClearDataHelper: NSObject, NSApplicationDelegate, NSWindowDelegate {
                                                             name: Self.show, object: nil)
     }
 
-    // Patch 034 yields activation to this app; even if macOS declines, show the window in front.
+    // Patch 027 yields activation to this app; even if macOS declines, show the window in front.
     private func bringForward() {
         NSApp.activate()
         window?.makeKeyAndOrderFront(nil)

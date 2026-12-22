@@ -2,9 +2,9 @@ import AppKit
 import ObsidianCore
 import Sparkle
 
-/// Patch 028 opens this app with `--check-for-updates <launcher pid>`. It updates the Obsidian
+/// Patch 027 opens this app with `--check-for-updates <launcher pid>`. It updates the Obsidian
 /// Games app it sits in: Sparkle checks, shows the release notes and installs, then this app quits.
-/// Patch 034 opens it with `--clear-data` instead (ClearDataHelper).
+/// The same patch opens it with `--clear-data` instead (ClearDataHelper).
 @main
 @MainActor
 final class Updater: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {

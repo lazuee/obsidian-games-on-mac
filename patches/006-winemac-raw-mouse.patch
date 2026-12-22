@@ -1,4 +1,35 @@
-diff -ru a/dlls/winemac.drv/cocoa_app.h b/dlls/winemac.drv/cocoa_app.h
+Keep mouse-look smooth and at the macOS pointer's speed while the game hides the cursor.
+
+Relative motion (cocoa_app.m).  Moving the physical cursor for every SetCursorPos can discard
+queued motion, and macOS can fold the distance of a warp into the next event, so the camera
+jumps when mouse-look starts.  While the program hides the cursor, the mouse is disassociated
+from it: device deltas are sent as relative moves, warp displacement is subtracted, and the
+Windows position is tracked for clicks, scrolling and the return to a visible cursor.
+
+Input thread (mouse.c, dllmain.c).  Window-thread input waits for the game's next event loop,
+and AppKit coalesces motion by display refresh, so neighboring frames could get very different
+amounts of motion in a steady turn.  A dedicated Wine thread sends the relative moves, from
+GCMouse when available and AppKit otherwise, in order with buttons and scrolls, and falls back
+to the event queue when necessary.
+
+Options, in the Mac Driver key:
+
+- RawMouseWhenCursorHidden is off unless the registry turns it on; setup does so for ros64.exe
+  only.  The fallback that looks for one of our windows under the pointer is part of it too, so
+  with it off the driver behaves as the stock one.
+- RawMouseInputThread and RawMouseGameController (both on by default) turn off the input thread
+  and GCMouse.
+- RawMouseMatchPointerSpeed (on by default): GCMouse's device counts are sent at the measured
+  ratio of AppKit's motion (the macOS pointer: tracking speed, Retina scale) to GCMouse's, so
+  mouse-look turns as fast as with AppKit's moves; until the first
+  measurement AppKit's moves are sent. RawMouseGameControllerScale is a factor on that, for
+  both sources.
+- The PE side starts the input thread only if the unix side says it has it (init params'
+  app_icon_callback set to MACDRV_HAS_RAW_INPUT_THREAD): installers that swap only winemac.so
+  can leave this PE side with an older unix side.
+- Debug output: warn+rawmouse, a RAWMOUSE line a second while moves are sent (both sources,
+  the measured ratio).
+
 --- a/dlls/winemac.drv/cocoa_app.h
 +++ b/dlls/winemac.drv/cocoa_app.h
 @@ -19,6 +19,7 @@
@@ -9,10 +40,16 @@ diff -ru a/dlls/winemac.drv/cocoa_app.h b/dlls/winemac.drv/cocoa_app.h
  
  #include "macdrv_cocoa.h"
  
-@@ -95,6 +96,20 @@
-        that motion and the client's warps put the Windows cursor. */
-     BOOL relativeMouseMode;
-     CGPoint relativeModeCursorPosition;
+@@ -89,6 +90,32 @@
+ 
+     NSTimeInterval lastSetCursorPositionTime;
+ 
++    /* While the client hides the cursor (mouse-look, or a game drawing its own
++       cursor), the mouse is disassociated from the cursor and its device deltas
++       are delivered as relative moves. relativeModeCursorPosition tracks where
++       that motion and the client's warps put the Windows cursor. */
++    BOOL relativeMouseMode;
++    CGPoint relativeModeCursorPosition;
 +
 +    /* GameController's raw mouse deltas for relative mode (see
 +       -setUpGameControllerMice).  The queue's state is only used on the
@@ -27,10 +64,23 @@ diff -ru a/dlls/winemac.drv/cocoa_app.h b/dlls/winemac.drv/cocoa_app.h
 +    BOOL gcMouseRetryScheduled;
 +    os_unfair_lock gcMouseMotionLock;
 +    CGPoint gcMouseMotion;
++
++    /* Displacement of our last CGWarpMouseCursorPosition, which macOS folds into
++       the deltas of the next mouse event. */
++    CGPoint pendingWarpDelta;
++    BOOL hasPendingWarp;
++
+     id<WineClipCursorHandler> clipCursorHandler;
  
-     /* Recently reported absolute cursor positions (macOS coordinates). A client
-        warping the cursor to one of them is re-asserting a position it read
-diff -ru a/dlls/winemac.drv/cocoa_app.m b/dlls/winemac.drv/cocoa_app.m
+     NSImage* applicationIcon;
+@@ -142,6 +169,7 @@
+     - (void) adjustWindowLevels;
+     - (void) prepareToMiniaturize;
+     - (void) updateFullscreenWindows;
++    - (void) updateCursor:(BOOL)force;
+ 
+     - (BOOL) handleEvent:(NSEvent*)anEvent;
+     - (void) didSendEvent:(NSEvent*)anEvent;
 --- a/dlls/winemac.drv/cocoa_app.m
 +++ b/dlls/winemac.drv/cocoa_app.m
 @@ -18,6 +18,10 @@
@@ -44,41 +94,220 @@ diff -ru a/dlls/winemac.drv/cocoa_app.m b/dlls/winemac.drv/cocoa_app.m
  #import "cocoa_app.h"
  #import "cocoa_cursorclipping.h"
  #import "cocoa_event.h"
-@@ -81,6 +85,11 @@
- /* Set on the main thread when -setCursorPosition: left a stale position alone. */
- static BOOL last_warp_was_stale;
+@@ -75,6 +79,96 @@
+ #endif
  
+ 
++/* Mirrors WineApplicationController.relativeMouseMode for the Win32 threads. */
++static volatile int relative_mouse_mode_active;
++
 +/* The window GCMouse motion goes to while relative mode is on, else NULL. */
 +static void* gc_mouse_target_hwnd;
 +/* CLOCK_UPTIME_RAW time of the last GCMouse delta, in or out of relative mode. */
 +static uint64_t gc_mouse_last_delta_ns;
 +
++/* RawMouseMatchPointerSpeed: GCMouse reports device counts,
++   while the game's mouse-look was tuned to the macOS pointer (AppKit's
++   deltas, with the user's tracking speed and the Retina scale).  In
++   relative mode both report the same motion, so their ratio is measured:
++   Windows pixels per GCMouse count.  Until the first measurement AppKit's
++   moves are sent (through the input thread) and GCMouse's are only
++   counted; from then on GCMouse's are sent at that ratio (times
++   RawMouseGameControllerScale), and AppKit's are left out and keep
++   refining it.  Samples start 100 ms after relative mode was entered
++   (AppKit's moves arrive about a refresh after GCMouse's) and the window
++   in progress is dropped when it ends; AppKit motion counts only while
++   GCMouse reported in the last 100 ms (a device it does not report, e.g. a
++   trackpad, does not skew the ratio). */
++#define GC_CALIB_WINDOW_COUNTS  800.0
++static os_unfair_lock gc_calib_lock = OS_UNFAIR_LOCK_INIT;
++static double gc_calib_counts, gc_calib_pixels;
++static double gc_calib_ratio;          /* 0: not measured yet */
++static unsigned int gc_calib_samples;  /* windows measured */
++static uint64_t gc_calib_from_ns;      /* samples count from then on; 0: not in relative mode */
++
++static void gc_calib_restart(BOOL relative)
++{
++    os_unfair_lock_lock(&gc_calib_lock);
++    gc_calib_counts = gc_calib_pixels = 0;
++    gc_calib_from_ns = relative ? clock_gettime_nsec_np(CLOCK_UPTIME_RAW) + 100 * NSEC_PER_MSEC : 0;
++    os_unfair_lock_unlock(&gc_calib_lock);
++}
++
++/* counts: GCMouse motion (device counts); pixels: AppKit motion (Windows pixels) */
++static void gc_calib_add(double counts, double pixels)
++{
++    uint64_t now = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
++
++    os_unfair_lock_lock(&gc_calib_lock);
++    if (gc_calib_from_ns && now >= gc_calib_from_ns)
++    {
++        gc_calib_counts += counts;
++        gc_calib_pixels += pixels;
++        if (gc_calib_counts >= GC_CALIB_WINDOW_COUNTS)
++        {
++            double ratio = gc_calib_pixels / gc_calib_counts;
++
++            /* A window without AppKit motion, or a wild one, tells nothing. */
++            if (ratio >= 0.02 && ratio <= 50)
++            {
++                gc_calib_ratio = gc_calib_ratio ? 0.75 * gc_calib_ratio + 0.25 * ratio : ratio;
++                gc_calib_samples++;
++            }
++            gc_calib_counts = gc_calib_pixels = 0;
++        }
++    }
++    os_unfair_lock_unlock(&gc_calib_lock);
++}
++
++/***********************************************************************
++ *              macdrv_raw_mouse_pixels_per_count
++ *
++ * The measured ratio (0 if none yet) and how many windows it is made of;
++ * for mouse.c's statistics line.
++ */
++double macdrv_raw_mouse_pixels_per_count(unsigned int *samples)
++{
++    double ratio;
++
++    os_unfair_lock_lock(&gc_calib_lock);
++    ratio = gc_calib_ratio;
++    if (samples) *samples = gc_calib_samples;
++    os_unfair_lock_unlock(&gc_calib_lock);
++    return ratio;
++}
++
++/* Windows pixels per GCMouse count to send, 0: leave the motion to AppKit. */
++static double gc_mouse_scale(void)
++{
++    double ratio;
++
++    if (!raw_mouse_match_pointer_speed)
++        return raw_mouse_game_controller_scale;
++    ratio = macdrv_raw_mouse_pixels_per_count(NULL);
++    return ratio * raw_mouse_game_controller_scale;
++}
++
  /***********************************************************************
   *              WineLocalizedString
   *
-@@ -1231,10 +1240,18 @@
-             relativeModeCursorPosition = location;
-             mouseMoveDeltaX = 0;
-             mouseMoveDeltaY = 0;
+@@ -1160,6 +1254,7 @@
+             clientWantsCursorHidden = TRUE;
+             [self updateCursor:TRUE];
+         }
++        [self updateRelativeMouseMode];
+     }
+ 
+     - (void) unhideCursor
+@@ -1169,6 +1264,300 @@
+             clientWantsCursorHidden = FALSE;
+             [self updateCursor:FALSE];
+         }
++        [self updateRelativeMouseMode];
++    }
++
++    /* Mouse-look: a game that hides the cursor and re-centres it every frame
++       reads relative motion (DirectInput/raw input). Warping the real cursor
++       for every SetCursorPos makes Wine discard the mouse moves queued around
++       each warp, so most of the motion is lost and the camera stutters.
++       Instead, disassociate the mouse from the cursor while the client hides
++       it, deliver the device deltas as relative moves and leave the macOS
++       cursor where it is. */
++    - (BOOL) wantsRelativeMouseMode
++    {
++        return raw_mouse_when_cursor_hidden && clientWantsCursorHidden &&
++               lastTargetWindow && [NSApp isActive] && ![windowsBeingDragged count] &&
++               !(self.clippingCursor && [clipCursorHandler isKindOfClass:[WineEventTapClipCursorHandler class]]);
++    }
++
++    /* CGWarpMouseCursorPosition moves the cursor without an event, but the next
++       mouse event's deltas include the jump. Relative moves must carry device
++       motion only, or entering mouse-look right after the client re-centres the
++       pointer turns the camera by the whole distance from the pointer's old spot. */
++    - (void) noteWarpFrom:(CGPoint)from to:(CGPoint)to
++    {
++        if (!hasPendingWarp)
++            pendingWarpDelta = CGPointZero;
++        pendingWarpDelta.x += to.x - from.x;
++        pendingWarpDelta.y += to.y - from.y;
++        hasPendingWarp = TRUE;
++    }
++
++    /* The warp displacement folded into this event, consumed once. macOS adds it
++       to the first mouse event dispatched after the warp, even one whose
++       timestamp is slightly older than the warp. */
++    - (CGPoint) consumeWarpDisplacementForEvent:(NSEvent*)anEvent
++    {
++        CGPoint d = CGPointZero;
++        if (hasPendingWarp)
++        {
++            d = pendingWarpDelta;
++            hasPendingWarp = FALSE;
++        }
++        return d;
++    }
++
++    - (void) updateRelativeMouseMode
++    {
++        BOOL want = [self wantsRelativeMouseMode];
++
++        if (want == relativeMouseMode)
++            return;
++
++        if (want)
++        {
++            CGPoint location = NSPointToCGPoint([self flippedMouseLocation:[NSEvent mouseLocation]]);
++
++            if (CGAssociateMouseAndMouseCursorPosition(false) != kCGErrorSuccess)
++                return;
++            relativeMouseMode = TRUE;
++            relativeModeCursorPosition = location;
++            mouseMoveDeltaX = 0;
++            mouseMoveDeltaY = 0;
 +
 +            [self setUpGameControllerMice];
 +            [self discardGameControllerMouseMotion];
++            gc_calib_restart(TRUE);
 +            __atomic_store_n(&gc_mouse_target_hwnd, macdrv_get_window_hwnd((macdrv_window)lastTargetWindow),
 +                             __ATOMIC_RELEASE);
-         }
-         else
-         {
-             relativeMouseMode = FALSE;
++        }
++        else
++        {
++            relativeMouseMode = FALSE;
++            gc_calib_restart(FALSE);
 +            /* GCMouse motion from now on is dropped; count what was handed over. */
 +            __atomic_store_n(&gc_mouse_target_hwnd, NULL, __ATOMIC_RELEASE);
 +            [self applyGameControllerMouseMotion];
-             /* Put the macOS cursor where the Windows one ended up. */
-             [self noteWarpFrom:NSPointToCGPoint([self flippedMouseLocation:[NSEvent mouseLocation]])
-                             to:relativeModeCursorPosition];
-@@ -1312,6 +1329,180 @@
-         }
-     }
- 
++            /* Put the macOS cursor where the Windows one ended up. */
++            [self noteWarpFrom:NSPointToCGPoint([self flippedMouseLocation:[NSEvent mouseLocation]])
++                            to:relativeModeCursorPosition];
++            CGSetLocalEventsSuppressionInterval(0);
++            CGWarpMouseCursorPosition(relativeModeCursorPosition);
++            CGSetLocalEventsSuppressionInterval(0.25);
++            CGAssociateMouseAndMouseCursorPosition(true);
++            lastSetCursorPositionTime = [[NSProcessInfo processInfo] systemUptime];
++            forceNextMouseMoveAbsolute = TRUE;
++        }
++        relative_mouse_mode_active = relativeMouseMode;
++    }
++
++    /* Follow the Windows cursor through relative motion, within the screen
++       the target window is on, as the server clamps it. */
++    - (void) trackRelativeMotionX:(double)dx y:(double)dy
++    {
++        NSRect frame = [[lastTargetWindow screen] frame];
++        CGRect bounds = CGRectMake(frame.origin.x, [self primaryScreenHeight] - NSMaxY(frame),
++                                   frame.size.width, frame.size.height);
++
++        relativeModeCursorPosition.x += dx;
++        relativeModeCursorPosition.y += dy;
++        if (!CGRectIsEmpty(bounds))
++        {
++            relativeModeCursorPosition.x = fmin(fmax(relativeModeCursorPosition.x, CGRectGetMinX(bounds)), CGRectGetMaxX(bounds) - 1);
++            relativeModeCursorPosition.y = fmin(fmax(relativeModeCursorPosition.y, CGRectGetMinY(bounds)), CGRectGetMaxY(bounds) - 1);
++        }
++    }
++
 +    /* AppKit coalesces mouse moves to one event per display refresh and
 +       delivers it about a refresh late, so a game that reads input once per
 +       frame gets the motion in steps of zero, one or two refreshes, depending
@@ -150,6 +379,7 @@ diff -ru a/dlls/winemac.drv/cocoa_app.m b/dlls/winemac.drv/cocoa_app.m
 +    {
 +        uint64_t now_ns = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
 +        NSTimeInterval now = now_ns / (double)NSEC_PER_SEC;
++        double scale;
 +        int dx, dy;
 +
 +        __atomic_store_n(&gc_mouse_last_delta_ns, now_ns, __ATOMIC_RELAXED);
@@ -162,8 +392,16 @@ diff -ru a/dlls/winemac.drv/cocoa_app.m b/dlls/winemac.drv/cocoa_app.m
 +            return;
 +        }
 +
-+        gcMouseRemainderX += deltaX * raw_mouse_game_controller_scale;
-+        gcMouseRemainderY -= deltaY * raw_mouse_game_controller_scale;
++        gc_calib_add(hypot(deltaX, deltaY), 0);
++        if (!(scale = gc_mouse_scale()))
++        {
++            /* Not measured yet: AppKit's moves carry the motion. */
++            gcMouseRemainderX = gcMouseRemainderY = 0;
++            return;
++        }
++
++        gcMouseRemainderX += deltaX * scale;
++        gcMouseRemainderY -= deltaY * scale;
 +        dx = gcMouseRemainderX;
 +        dy = gcMouseRemainderY;
 +        gcMouseRemainderX -= dx;
@@ -232,6 +470,14 @@ diff -ru a/dlls/winemac.drv/cocoa_app.m b/dlls/winemac.drv/cocoa_app.m
 +        return gcMouseQueue && last && clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - last < 5 * NSEC_PER_SEC;
 +    }
 +
++    /* Whether GCMouse reported motion in the last NS nanoseconds. */
++    - (BOOL) gameControllerMouseReportedWithin:(uint64_t)ns
++    {
++        uint64_t last = __atomic_load_n(&gc_mouse_last_delta_ns, __ATOMIC_RELAXED);
++
++        return gcMouseQueue && last && clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - last < ns;
++    }
++
 +    /* Let relativeModeCursorPosition follow the motion GCMouse handed over. */
 +    - (void) applyGameControllerMouseMotion
 +    {
@@ -251,20 +497,106 @@ diff -ru a/dlls/winemac.drv/cocoa_app.m b/dlls/winemac.drv/cocoa_app.m
 +        os_unfair_lock_lock(&gcMouseMotionLock);
 +        gcMouseMotion = CGPointZero;
 +        os_unfair_lock_unlock(&gcMouseMotionLock);
-+    }
-+
+     }
+ 
      - (void) setCursor:(NSCursor*)newCursor
+@@ -1355,6 +1744,16 @@
      {
-         if (newCursor != cursor)
-@@ -1501,6 +1692,7 @@
-             // The server already moved the Windows cursor. Keep the macOS one
-             // still and keep the queued relative moves; remember the position
-             // so the cursor reappears there when relative mode ends.
+         BOOL ret;
+ 
++        if (relativeMouseMode)
++        {
++            // The server already moved the Windows cursor. Keep the macOS one
++            // still and keep the queued relative moves; remember the position
++            // so the cursor reappears there when relative mode ends.
 +            [self discardGameControllerMouseMotion];
-             relativeModeCursorPosition = pos;
-             return TRUE;
++            relativeModeCursorPosition = pos;
++            return TRUE;
++        }
++
+         if ([windowsBeingDragged count])
+             ret = FALSE;
+         else if (self.clippingCursor && [clipCursorHandler respondsToSelector:@selector(setCursorPosition:)])
+@@ -1378,12 +1777,14 @@
+             // the local events suppression interval to 0 for the warp.  That's
+             // deprecated, but I'm not aware of any other way.  For good
+             // measure, we do both.
++            CGPoint before = NSPointToCGPoint([self flippedMouseLocation:[NSEvent mouseLocation]]);
+             CGSetLocalEventsSuppressionInterval(0);
+             ret = (CGWarpMouseCursorPosition(pos) == kCGErrorSuccess);
+             CGSetLocalEventsSuppressionInterval(0.25);
+             if (ret)
+             {
+                 lastSetCursorPositionTime = [[NSProcessInfo processInfo] systemUptime];
++                [self noteWarpFrom:before to:pos];
+ 
+                 CGAssociateMouseAndMouseCursorPosition(true);
+             }
+@@ -1557,6 +1958,24 @@
+             windowUnderNumber = [NSWindow windowNumberAtPoint:point
+                                   belowWindowWithWindowNumber:0];
+             targetWindow = (WineWindow*)[NSApp windowWithWindowNumber:windowUnderNumber];
++
++            /* The window server sometimes names another app's window that sits
++               behind ours, which would drop the move. While we are active, take
++               our frontmost window under the point instead. */
++            if (raw_mouse_when_cursor_hidden && ![targetWindow isKindOfClass:[WineWindow class]] && [NSApp isActive])
++            {
++                for (NSWindow* window in [NSApp orderedWindows])
++                {
++                    if ([window isKindOfClass:[WineWindow class]] && [window isVisible] &&
++                        ![window isMiniaturized] &&
++                        NSMouseInRect(point, [window contentRectForFrameRect:[window frame]], NO))
++                    {
++                        targetWindow = (WineWindow*)window;
++                        break;
++                    }
++                }
++            }
++
+             if (!NSMouseInRect(point, [targetWindow contentRectForFrameRect:[targetWindow frame]], NO))
+                 targetWindow = nil;
          }
-@@ -1814,6 +2006,14 @@
+@@ -1567,21 +1986,28 @@
+             macdrv_event* event;
+             BOOL absolute;
+ 
+-            // If we recently warped the cursor (other than in our cursor-clipping
+-            // event tap), discard mouse move events until we see an event which is
+-            // later than that time.
+-            if (lastSetCursorPositionTime)
++            CGPoint warpDelta = [self consumeWarpDisplacementForEvent:anEvent];
++            double eventDeltaX = [anEvent deltaX], eventDeltaY = [anEvent deltaY];
++            if (relativeMouseMode)
+             {
+-                if ([anEvent timestamp] <= lastSetCursorPositionTime)
+-                    return;
+-
+-                lastSetCursorPositionTime = 0;
+-                forceNextMouseMoveAbsolute = TRUE;
++                eventDeltaX -= warpDelta.x;
++                eventDeltaY -= warpDelta.y;
+             }
+ 
+-            if (forceNextMouseMoveAbsolute || targetWindow != lastTargetWindow)
++            if (relativeMouseMode)
++            {
++                // Device deltas only; the cursor itself does not move.
++                absolute = FALSE;
++            }
++            // If we recently warped the cursor (other than in our cursor-clipping
++            // event tap), discard mouse move events until we see an event which is
++            // later than that time.
++            else if (lastSetCursorPositionTime && [anEvent timestamp] <= lastSetCursorPositionTime)
++                return;
++            else if (lastSetCursorPositionTime || forceNextMouseMoveAbsolute || targetWindow != lastTargetWindow)
+             {
+                 absolute = TRUE;
++                lastSetCursorPositionTime = 0;
+                 forceNextMouseMoveAbsolute = FALSE;
+             }
+             else
+@@ -1631,6 +2057,14 @@
                  }
              }
  
@@ -279,14 +611,16 @@ diff -ru a/dlls/winemac.drv/cocoa_app.m b/dlls/winemac.drv/cocoa_app.m
              if (absolute)
              {
                  if (self.clippingCursor)
-@@ -1828,9 +2028,20 @@
+@@ -1644,25 +2078,65 @@
                  mouseMoveDeltaX = 0;
                  mouseMoveDeltaY = 0;
              }
-+            else if (relativeMouseMode && [self gameControllerMouseIsReporting])
++            else if (relativeMouseMode && [self gameControllerMouseIsReporting] && gc_mouse_scale())
 +            {
 +                double scale = retina_on ? 2 : 1;
 +
++                if ([self gameControllerMouseReportedWithin:100 * NSEC_PER_MSEC])
++                    gc_calib_add(0, hypot(eventDeltaX, eventDeltaY) * scale);
 +                /* GCMouse reports this motion (see -setUpGameControllerMice). */
 +                macdrv_note_left_out_mouse_move(eventDeltaX * scale, eventDeltaY * scale);
 +                mouseMoveDeltaX = 0;
@@ -300,9 +634,23 @@ diff -ru a/dlls/winemac.drv/cocoa_app.m b/dlls/winemac.drv/cocoa_app.m
  
                  /* Add event delta to accumulated delta error */
                  /* deltaY is already flipped */
-@@ -1839,16 +2050,30 @@
-                 if (relativeMouseMode)
-                     [self trackRelativeMotionX:eventDeltaX y:eventDeltaY];
+-                mouseMoveDeltaX += [anEvent deltaX];
+-                mouseMoveDeltaY += [anEvent deltaY];
++                if (relativeMouseMode && raw_mouse_match_pointer_speed)
++                {
++                    /* Mouse-Look Speed applies to AppKit's moves too. */
++                    if ([self gameControllerMouseReportedWithin:100 * NSEC_PER_MSEC])
++                        gc_calib_add(0, hypot(eventDeltaX, eventDeltaY) * scale);
++                    mouseMoveDeltaX += eventDeltaX * raw_mouse_game_controller_scale;
++                    mouseMoveDeltaY += eventDeltaY * raw_mouse_game_controller_scale;
++                }
++                else
++                {
++                    mouseMoveDeltaX += eventDeltaX;
++                    mouseMoveDeltaY += eventDeltaY;
++                }
++                if (relativeMouseMode)
++                    [self trackRelativeMotionX:eventDeltaX y:eventDeltaY];
  
 -                event = macdrv_create_event(MOUSE_MOVED_RELATIVE, targetWindow);
 -                event->mouse_moved.x = mouseMoveDeltaX * scale;
@@ -337,7 +685,7 @@ diff -ru a/dlls/winemac.drv/cocoa_app.m b/dlls/winemac.drv/cocoa_app.m
              {
                  event->mouse_moved.time_ms = [self ticksForEventTime:[anEvent timestamp]];
                  event->mouse_moved.drag = drag;
-@@ -1856,7 +2081,8 @@
+@@ -1670,7 +2146,8 @@
                  [targetWindow.queue postEvent:event];
              }
  
@@ -347,10 +695,68 @@ diff -ru a/dlls/winemac.drv/cocoa_app.m b/dlls/winemac.drv/cocoa_app.m
  
              lastTargetWindow = targetWindow;
          }
-diff -ru a/dlls/winemac.drv/cocoa_event.m b/dlls/winemac.drv/cocoa_event.m
---- a/dlls/winemac.drv/cocoa_event.m	2026-10-05 17:54:39
-+++ b/dlls/winemac.drv/cocoa_event.m	2026-10-13 14:06:57
-@@ -627,7 +627,31 @@
+@@ -1678,6 +2155,7 @@
+             lastTargetWindow = nil;
+ 
+         [self updateCursor:FALSE];
++        [self updateRelativeMouseMode];
+     }
+ 
+     - (void) handleMouseButton:(NSEvent*)theEvent
+@@ -1787,6 +2265,7 @@
+                 event->mouse_button.pressed = pressed;
+                 event->mouse_button.x = floor(pt.x);
+                 event->mouse_button.y = floor(pt.y);
++                event->mouse_button.relative = relativeMouseMode;
+                 event->mouse_button.time_ms = [self ticksForEventTime:[theEvent timestamp]];
+ 
+                 [window.queue postEvent:event];
+@@ -1868,6 +2347,7 @@
+                 event = macdrv_create_event(MOUSE_SCROLL, window);
+                 event->mouse_scroll.x = floor(pt.x);
+                 event->mouse_scroll.y = floor(pt.y);
++                event->mouse_scroll.relative = relativeMouseMode;
+                 event->mouse_scroll.time_ms = [self ticksForEventTime:[theEvent timestamp]];
+ 
+                 if (CGEventGetIntegerValueField(cgevent, kCGScrollWheelEventIsContinuous))
+@@ -2614,6 +3094,8 @@
+         // Accumulated mouse movement deltas are invalidated.  Make sure the next
+         // mouse move event starts over from an absolute baseline.
+         forceNextMouseMoveAbsolute = TRUE;
++
++        [self updateRelativeMouseMode];
+     }
+ 
+     - (void)applicationDidResignActive:(NSNotification *)notification
+@@ -2636,6 +3118,7 @@
+         }
+ 
+         [self releaseMouseCapture];
++        [self updateRelativeMouseMode];
+     }
+ 
+     - (void) applicationDidUnhide:(NSNotification*)aNotification
+@@ -2947,6 +3430,17 @@
+     return TRUE;
+ }
+ 
++/***********************************************************************
++ *              macdrv_relative_mouse_mode_active
++ *
++ * Whether the mouse is disassociated for mouse-look, in which case the
++ * macOS cursor position is meaningless to the client.
++ */
++int macdrv_relative_mouse_mode_active(void)
++{
++    return relative_mouse_mode_active;
++}
++
+ /***********************************************************************
+  *              macdrv_set_cursor_position
+  *
+--- a/dlls/winemac.drv/cocoa_event.m
++++ b/dlls/winemac.drv/cocoa_event.m
+@@ -627,6 +627,30 @@
  }
  }
  
@@ -366,7 +772,7 @@ diff -ru a/dlls/winemac.drv/cocoa_event.m b/dlls/winemac.drv/cocoa_event.m
 +           type == MOUSE_MOVED_ABSOLUTE || type == MOUSE_SCROLL;
 +}
 +
- /***********************************************************************
++/***********************************************************************
 + *              macdrv_mouse_events_pending
 + *
 + * Whether mouse events posted to event queues may not have reached the
@@ -378,10 +784,9 @@ diff -ru a/dlls/winemac.drv/cocoa_event.m b/dlls/winemac.drv/cocoa_event.m
 +    return OSAtomicAdd32Barrier(0, &mouse_events_pending) != 0;
 +}
 +
-+/***********************************************************************
+ /***********************************************************************
   *              macdrv_create_event
   */
- macdrv_event* macdrv_create_event(int type, WineWindow* window)
 @@ -639,6 +663,8 @@
      event->deliver = INT_MAX;
      event->type = type;
@@ -391,18 +796,44 @@ diff -ru a/dlls/winemac.drv/cocoa_event.m b/dlls/winemac.drv/cocoa_event.m
      return event;
  }
  
-@@ -720,6 +746,10 @@
-                 release_window_set((NSMutableSet*)event->window_got_focus.tried_windows);
+@@ -721,6 +747,10 @@
                  break;
          }
-+
+ 
 +        /* Merging moves only turns one mouse event type into another. */
 +        if (is_mouse_event_type(event->type))
 +            OSAtomicDecrement32Barrier(&mouse_events_pending);
- 
++
          release_window((WineWindow*)event->window);
          free(event);
-diff -ru a/dlls/winemac.drv/dllmain.c b/dlls/winemac.drv/dllmain.c
+     }
+--- a/dlls/winemac.drv/cocoa_window.m
++++ b/dlls/winemac.drv/cocoa_window.m
+@@ -1067,6 +1067,7 @@
+         trackingArea = [[[NSTrackingArea alloc] initWithRect:[contentView bounds]
+                                                      options:(NSTrackingMouseMoved |
+                                                               NSTrackingActiveAlways |
++                                                              NSTrackingCursorUpdate |
+                                                               NSTrackingInVisibleRect)
+                                                        owner:window
+                                                     userInfo:nil] autorelease];
+@@ -2927,6 +2928,16 @@
+         [self postKeyEvent:theEvent];
+     }
+ 
++    /* AppKit sets a cursor of its own when the pointer comes back over the window, e.g. from
++       the Dock, the menu bar or a resize edge, without a mouse move for us to reassert ours on;
++       a hidden (blank) cursor showed until the mouse next moved.  Set the client's cursor, or
++       the blank one, as soon as it does. */
++    - (void) cursorUpdate:(NSEvent*)event
++    {
++        if ([NSApp isActive])
++            [[WineApplicationController sharedController] updateCursor:TRUE];
++    }
++
+     - (void) flagsChanged:(NSEvent *)theEvent
+     {
+         static const struct {
 --- a/dlls/winemac.drv/dllmain.c
 +++ b/dlls/winemac.drv/dllmain.c
 @@ -455,6 +455,21 @@
@@ -427,17 +858,17 @@ diff -ru a/dlls/winemac.drv/dllmain.c b/dlls/winemac.drv/dllmain.c
  static BOOL process_attach(void)
  {
      struct init_params params;
-@@ -490,6 +505,9 @@
-     params.regqueryvalueexa_callback = (UINT_PTR)macdrv_regqueryvalueexa;
+@@ -491,6 +506,10 @@
  
      if (MACDRV_CALL(init, &params)) return FALSE;
-+
-+    /* One per process; it starts running once the loader lock is released. */
-+    CloseHandle(CreateThread(NULL, 0, raw_input_thread, NULL, 0, NULL));
  
++    /* One per process; it starts running once the loader lock is released. */
++    if (params.app_icon_callback == MACDRV_HAS_RAW_INPUT_THREAD)
++        CloseHandle(CreateThread(NULL, 0, raw_input_thread, NULL, 0, NULL));
++
      return TRUE;
  }
-diff -ru a/dlls/winemac.drv/macdrv.h b/dlls/winemac.drv/macdrv.h
+ 
 --- a/dlls/winemac.drv/macdrv.h
 +++ b/dlls/winemac.drv/macdrv.h
 @@ -42,6 +42,7 @@
@@ -456,22 +887,24 @@ diff -ru a/dlls/winemac.drv/macdrv.h b/dlls/winemac.drv/macdrv.h
  extern BOOL macdrv_RegisterHotKey(HWND hwnd, UINT mod_flags, UINT vkey);
  extern void macdrv_UnregisterHotKey(HWND hwnd, UINT modifiers, UINT vkey);
  extern SHORT macdrv_VkKeyScanEx(WCHAR wChar, HKL hkl);
-diff -ru a/dlls/winemac.drv/macdrv_cocoa.h b/dlls/winemac.drv/macdrv_cocoa.h
 --- a/dlls/winemac.drv/macdrv_cocoa.h
 +++ b/dlls/winemac.drv/macdrv_cocoa.h
-@@ -141,6 +141,8 @@
+@@ -139,6 +139,10 @@
+ extern bool right_command_is_ctrl;
+ extern bool allow_immovable_windows;
  extern bool use_confinement_cursor_clipping;
- extern bool raw_mouse_when_cursor_hidden;
- extern bool ignore_stale_cursor_warps;
++extern bool raw_mouse_when_cursor_hidden;
 +extern bool raw_mouse_game_controller;
 +extern double raw_mouse_game_controller_scale;
++extern bool raw_mouse_match_pointer_speed;
  extern bool cursor_clipping_locks_windows;
  extern bool use_precise_scrolling;
  extern int gl_surface_mode;
-@@ -236,6 +238,16 @@
+@@ -233,6 +237,18 @@
+ /* cursor */
  extern void macdrv_set_cursor(CFStringRef name, CFArrayRef frames);
  extern int macdrv_get_cursor_position(CGPoint *pos);
- extern int macdrv_relative_mouse_mode_active(void);
++extern int macdrv_relative_mouse_mode_active(void);
 +enum {
 +    RAW_MOUSE_SOURCE_NSEVENT,
 +    RAW_MOUSE_SOURCE_GCMOUSE,
@@ -482,33 +915,60 @@ diff -ru a/dlls/winemac.drv/macdrv_cocoa.h b/dlls/winemac.drv/macdrv_cocoa.h
 +extern void macdrv_note_left_out_mouse_move(int dx, int dy);
 +extern void macdrv_note_game_controller_mouse(void);
 +extern int macdrv_mouse_events_pending(void);
++extern double macdrv_raw_mouse_pixels_per_count(unsigned int *samples);
  extern int macdrv_set_cursor_position(CGPoint pos);
  extern int macdrv_clip_cursor(CGRect rect);
  
-diff -ru a/dlls/winemac.drv/macdrv_main.c b/dlls/winemac.drv/macdrv_main.c
+@@ -387,6 +403,7 @@
+             bool            pressed;
+             int             x;
+             int             y;
++            bool            relative;   /* no position: the mouse is disassociated */
+             unsigned long   time_ms;
+         }                                           mouse_button;
+         struct {
+@@ -400,6 +417,7 @@
+             int             y_scroll;
+             int             x;
+             int             y;
++            bool            relative;   /* no position: the mouse is disassociated */
+             unsigned long   time_ms;
+         }                                           mouse_scroll;
+         struct {
 --- a/dlls/winemac.drv/macdrv_main.c
 +++ b/dlls/winemac.drv/macdrv_main.c
-@@ -57,6 +57,9 @@
+@@ -55,6 +55,13 @@
+ BOOL allow_software_rendering = FALSE;
+ bool allow_immovable_windows = true;
  bool use_confinement_cursor_clipping = true;
- bool raw_mouse_when_cursor_hidden = true;
- bool ignore_stale_cursor_warps = true;
++/* off unless the registry turns it on (for ros64.exe only), so every
++   other process keeps the stock behaviour. */
++bool raw_mouse_when_cursor_hidden = false;
 +BOOL raw_mouse_input_thread = TRUE;
 +bool raw_mouse_game_controller = true;
 +double raw_mouse_game_controller_scale = 1.0;
++bool raw_mouse_match_pointer_speed = true;
  bool cursor_clipping_locks_windows = true;
  bool use_precise_scrolling = true;
  int gl_surface_mode = GL_SURFACE_IN_FRONT_OPAQUE;
-@@ -376,6 +379,27 @@
-     if (!get_config_key(hkey, appkey, "IgnoreStaleCursorWarps", buffer, sizeof(buffer)))
-         ignore_stale_cursor_warps = IS_OPTION_TRUE(buffer[0]);
+@@ -368,6 +375,34 @@
+     if (!get_config_key(hkey, appkey, "UseConfinementCursorClipping", buffer, sizeof(buffer)))
+         use_confinement_cursor_clipping = IS_OPTION_TRUE(buffer[0]);
  
++    if (!get_config_key(hkey, appkey, "RawMouseWhenCursorHidden", buffer, sizeof(buffer)))
++        raw_mouse_when_cursor_hidden = IS_OPTION_TRUE(buffer[0]);
++
 +    if (!get_config_key(hkey, appkey, "RawMouseInputThread", buffer, sizeof(buffer)))
 +        raw_mouse_input_thread = IS_OPTION_TRUE(buffer[0]);
 +
 +    if (!get_config_key(hkey, appkey, "RawMouseGameController", buffer, sizeof(buffer)))
 +        raw_mouse_game_controller = IS_OPTION_TRUE(buffer[0]);
 +
-+    /* Windows mickeys per GCMouse device count (a decimal number). */
++    if (!get_config_key(hkey, appkey, "RawMouseMatchPointerSpeed", buffer, sizeof(buffer)))
++        raw_mouse_match_pointer_speed = IS_OPTION_TRUE(buffer[0]);
++
++    /* Windows mickeys per GCMouse device count (a decimal number); with
++       RawMouseMatchPointerSpeed, a factor on the macOS pointer's speed. */
 +    if (!get_config_key(hkey, appkey, "RawMouseGameControllerScale", buffer, sizeof(buffer)))
 +    {
 +        char number[32];
@@ -526,7 +986,15 @@ diff -ru a/dlls/winemac.drv/macdrv_main.c b/dlls/winemac.drv/macdrv_main.c
      if (!get_config_key(hkey, appkey, "CursorClippingLocksWindows", buffer, sizeof(buffer)))
          cursor_clipping_locks_windows = IS_OPTION_TRUE(buffer[0]);
  
-@@ -654,6 +678,7 @@
+@@ -468,6 +503,7 @@
+     }
+ 
+     init_user_driver();
++    params->app_icon_callback = MACDRV_HAS_RAW_INPUT_THREAD;  /* see unixlib.h */
+     return STATUS_SUCCESS;
+ }
+ 
+@@ -646,6 +682,7 @@
  {
      macdrv_init,
      macdrv_quit_result,
@@ -534,7 +1002,25 @@ diff -ru a/dlls/winemac.drv/macdrv_main.c b/dlls/winemac.drv/macdrv_main.c
  };
  
  C_ASSERT( ARRAYSIZE(__wine_unix_call_funcs) == unix_funcs_count );
-@@ -686,6 +711,7 @@
+@@ -664,6 +701,7 @@
+         UINT64 regsetvalueexa_callback;
+     } *params32 = arg;
+     struct init_params params;
++    NTSTATUS status;
+ 
+     params.strings = UlongToPtr(params32->strings);
+     params.app_icon_callback = params32->app_icon_callback;
+@@ -671,13 +709,16 @@
+     params.regcreateopenkeyexa_callback = params32->regcreateopenkeyexa_callback;
+     params.regqueryvalueexa_callback = params32->regqueryvalueexa_callback;
+     params.regsetvalueexa_callback = params32->regsetvalueexa_callback;
+-    return macdrv_init(&params);
++    status = macdrv_init(&params);
++    params32->app_icon_callback = params.app_icon_callback;
++    return status;
+ }
+ 
+ const unixlib_entry_t __wine_unix_call_wow64_funcs[] =
  {
      wow64_init,
      macdrv_quit_result,
@@ -542,10 +1028,9 @@ diff -ru a/dlls/winemac.drv/macdrv_main.c b/dlls/winemac.drv/macdrv_main.c
  };
  
  C_ASSERT( ARRAYSIZE(__wine_unix_call_wow64_funcs) == unix_funcs_count );
-diff -ru a/dlls/winemac.drv/mouse.c b/dlls/winemac.drv/mouse.c
 --- a/dlls/winemac.drv/mouse.c
 +++ b/dlls/winemac.drv/mouse.c
-@@ -26,6 +26,14 @@
+@@ -26,11 +26,20 @@
  
  #include "config.h"
  
@@ -560,10 +1045,17 @@ diff -ru a/dlls/winemac.drv/mouse.c b/dlls/winemac.drv/mouse.c
  #define OEMRESOURCE
  #include "macdrv.h"
  #include "wine/server.h"
-@@ -175,6 +183,331 @@
+ 
+ WINE_DEFAULT_DEBUG_CHANNEL(cursor);
++WINE_DECLARE_DEBUG_CHANNEL(rawmouse);
  
  
- /***********************************************************************
+ static pthread_mutex_t cursor_cache_mutex = PTHREAD_MUTEX_INITIALIZER;
+@@ -162,6 +171,342 @@
+ }
+ 
+ 
++/***********************************************************************
 + *              Raw mouse input thread
 + *
 + * While the mouse is disassociated for mouse-look (relativeMouseMode in
@@ -679,8 +1171,19 @@ diff -ru a/dlls/winemac.drv/mouse.c b/dlls/winemac.drv/mouse.c
 +        len += snprintf(buf + len, sizeof(buf) - len, "%s%s %u events (%d,%d)", i ? ", " : "",
 +                        names[i], events, dx, dy);
 +    }
-+    TRACE("last %.2f s: %s; %d GCMouse device(s)\n", (now - raw_mouse_stats_ns) / 1e9, buf,
-+          __atomic_load_n(&raw_mouse_gc_mice, __ATOMIC_RELAXED));
++    if (WARN_ON(rawmouse))
++    {
++        unsigned int samples;
++        double ratio = macdrv_raw_mouse_pixels_per_count(&samples);
++
++        WARN_(rawmouse)("RAWMOUSE %.2f s: %s; %d GCMouse device(s); pixels/count %.3f (%u samples), speed %.2f\n",
++                        (now - raw_mouse_stats_ns) / 1e9, buf,
++                        __atomic_load_n(&raw_mouse_gc_mice, __ATOMIC_RELAXED), ratio, samples,
++                        raw_mouse_game_controller_scale);
++    }
++    else
++        TRACE("last %.2f s: %s; %d GCMouse device(s)\n", (now - raw_mouse_stats_ns) / 1e9, buf,
++              __atomic_load_n(&raw_mouse_gc_mice, __ATOMIC_RELAXED));
 +    raw_mouse_stats_ns = now;
 +}
 +
@@ -730,7 +1233,7 @@ diff -ru a/dlls/winemac.drv/mouse.c b/dlls/winemac.drv/mouse.c
 +        tail = __atomic_load_n(&raw_moves_tail, __ATOMIC_ACQUIRE);
 +    }
 +
-+    if (TRACE_ON(cursor)) trace_raw_mouse_stats();
++    if (TRACE_ON(cursor) || WARN_ON(rawmouse)) trace_raw_mouse_stats();
 +
 +    pthread_mutex_unlock(&raw_moves_mutex);
 +}
@@ -842,7 +1345,7 @@ diff -ru a/dlls/winemac.drv/mouse.c b/dlls/winemac.drv/mouse.c
 +{
 +    int fds[2], expected = 0;
 +    char buf[64];
-+    ssize_t len;
++    ssize_t len = 0;
 +
 +    if (!raw_mouse_when_cursor_hidden || !raw_mouse_input_thread)
 +    {
@@ -888,11 +1391,21 @@ diff -ru a/dlls/winemac.drv/mouse.c b/dlls/winemac.drv/mouse.c
 +}
 +
 +
-+/***********************************************************************
+ /***********************************************************************
   *              copy_system_cursor_name
   */
- CFStringRef copy_system_cursor_name(ICONINFOEXW *info)
-@@ -900,6 +1233,8 @@
+@@ -690,6 +1035,10 @@
+     CGPoint pt;
+     BOOL ret;
+ 
++    /* In mouse-look the frozen macOS cursor says nothing; keep the server's position. */
++    if (macdrv_relative_mouse_mode_active())
++        return TRUE;
++
+     ret = macdrv_get_cursor_position(&pt);
+     if (ret)
+     {
+@@ -863,6 +1212,8 @@
            event->mouse_button.x, event->mouse_button.y,
            event->mouse_button.time_ms, (NtGetTickCount() - event->mouse_button.time_ms));
  
@@ -901,7 +1414,21 @@ diff -ru a/dlls/winemac.drv/mouse.c b/dlls/winemac.drv/mouse.c
      if (event->mouse_button.pressed)
      {
          switch (event->mouse_button.button)
-@@ -952,6 +1287,8 @@
+@@ -890,7 +1241,12 @@
+         }
+     }
+ 
+-    send_mouse_input(hwnd, event->window, flags | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_MOVE,
++    /* While the mouse is disassociated the macOS location is stale; click where
++       the Windows cursor is. */
++    if (!event->mouse_button.relative)
++        flags |= MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_MOVE;
++
++    send_mouse_input(hwnd, event->window, flags,
+                      event->mouse_button.x, event->mouse_button.y,
+                      data, FALSE, event->mouse_button.time_ms);
+ }
+@@ -910,6 +1266,8 @@
            event->mouse_moved.x, event->mouse_moved.y, event->mouse_moved.drag,
            event->mouse_moved.time_ms, (NtGetTickCount() - event->mouse_moved.time_ms));
  
@@ -910,16 +1437,30 @@ diff -ru a/dlls/winemac.drv/mouse.c b/dlls/winemac.drv/mouse.c
      if (event->type == MOUSE_MOVED_ABSOLUTE)
          flags |= MOUSEEVENTF_ABSOLUTE;
  
-@@ -973,6 +1310,8 @@
+@@ -925,17 +1283,21 @@
+  */
+ void macdrv_mouse_scroll(HWND hwnd, const macdrv_event *event)
+ {
++    UINT move = event->mouse_scroll.relative ? 0 : MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_MOVE;
++
+     TRACE("win %p/%p scroll (%d,%d) at (%d,%d) time %lu (%lu ticks ago)\n", hwnd,
            event->window, event->mouse_scroll.x_scroll, event->mouse_scroll.y_scroll,
            event->mouse_scroll.x, event->mouse_scroll.y,
            event->mouse_scroll.time_ms, (NtGetTickCount() - event->mouse_scroll.time_ms));
-+
-+    flush_raw_mouse_moves();
  
++    flush_raw_mouse_moves();
++
      if (event->mouse_scroll.y_scroll)
-         send_mouse_input(hwnd, event->window, MOUSEEVENTF_WHEEL | move,
-diff -ru a/dlls/winemac.drv/unixlib.h b/dlls/winemac.drv/unixlib.h
+-        send_mouse_input(hwnd, event->window, MOUSEEVENTF_WHEEL | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_MOVE,
++        send_mouse_input(hwnd, event->window, MOUSEEVENTF_WHEEL | move,
+                          event->mouse_scroll.x, event->mouse_scroll.y,
+                          event->mouse_scroll.y_scroll, FALSE, event->mouse_scroll.time_ms);
+     if (event->mouse_scroll.x_scroll)
+-        send_mouse_input(hwnd, event->window, MOUSEEVENTF_HWHEEL | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_MOVE,
++        send_mouse_input(hwnd, event->window, MOUSEEVENTF_HWHEEL | move,
+                          event->mouse_scroll.x, event->mouse_scroll.y,
+                          event->mouse_scroll.x_scroll, FALSE, event->mouse_scroll.time_ms);
+ }
 --- a/dlls/winemac.drv/unixlib.h
 +++ b/dlls/winemac.drv/unixlib.h
 @@ -23,6 +23,7 @@
@@ -930,3 +1471,17 @@ diff -ru a/dlls/winemac.drv/unixlib.h b/dlls/winemac.drv/unixlib.h
      unix_funcs_count
  };
  
+@@ -46,6 +47,13 @@
+     UINT64 regsetvalueexa_callback;
+ };
+ 
++/* A unix side that has unix_raw_input_thread sets the init
++   params' app_icon_callback (already taken over by then) to this.  A PE side
++   paired with an older unix side (a downgrade that swapped only winemac.so)
++   must not make that call: unix calls are not range-checked.  The struct
++   stays as it is, so neither side writes past the other's. */
++#define MACDRV_HAS_RAW_INPUT_THREAD 0x5357544f52524954ull
++
+ /* macdrv_quit_result params */
+ struct quit_result_params
+ {

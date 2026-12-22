@@ -1,6 +1,6 @@
 import Foundation
 
-/// The launcher's Clear Data… button (patch 034) opens the app with
+/// The launcher's Clear Data… button (patch 027) opens the app with
 /// `--clear-data <launcher pid>`. The app then clears instead of launching.
 package struct ClearDataRequest: Equatable, Sendable {
     package static let flag = "--clear-data"
