@@ -84,7 +84,8 @@ struct ComponentBuilder {
                 try Files.copy(patch, to: copy)
                 applied.append("  patches/\(patch.lastPathComponent) sha256 \(try Files.sha256(copy))")
                 // Apple's --posix also prevents patches from adding files (patch 036).
-                try tools.run("/usr/bin/patch", ["-p1", "--quiet", "-V", "none", "-f"], in: stage, input: copy)
+                // Without -F0 a patch still applies when some of its context has changed.
+                try tools.run("/usr/bin/patch", ["-p1", "--quiet", "-V", "none", "-f", "-F0"], in: stage, input: copy)
             }
             let actual = applied.isEmpty ? "  (none)" : applied.joined(separator: "\n")
             guard actual == manifest else { throw Failure("The patches changed while preparing the build.") }
