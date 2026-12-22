@@ -23,10 +23,13 @@ the size on screen and the size Wine knows, as are the clicks and scrolls still 
 cursor is warped.  The position mouse-look tracks (006) follows the scale too.  A size the
 program sets itself is taken at a scale of 1.
 
-Limits.  The first time Wine asks for the window's min and max sizes, which is before any drag,
-Fill or full screen can change it, the window's size is remembered.  It becomes the minimum
-track size, unless the program's own WM_GETMINMAXINFO minimum is larger, and its aspect ratio
-is kept during a drag.  Fill and full screen fill the screen whatever the ratio.
+Limits.  Scaling starts the first time Wine asks for the window's min and max sizes, which is
+before any drag, Fill or full screen can change it.  From then on the window can be made as
+small as half the program's size; the program's own WM_GETMINMAXINFO minimum is for its window,
+which does not change size.  A size the program sets itself later moves the limit too: a game
+that opens at 1600x900 and then switches to 1366x768 must not jump back to 1600x900 when it is
+dragged.  A drag keeps the aspect ratio (scaled_drag.h).  Fill and full screen fill the screen
+whatever the ratio.
 
 --- a/dlls/winemac.drv/cocoa_app.m
 +++ b/dlls/winemac.drv/cocoa_app.m
@@ -138,7 +141,16 @@ is kept during a drag.  Fill and full screen fill the screen whatever the ratio.
  
 --- a/dlls/winemac.drv/cocoa_window.h
 +++ b/dlls/winemac.drv/cocoa_window.h
-@@ -39,6 +39,9 @@
+@@ -21,6 +21,8 @@
+ #import <AppKit/AppKit.h>
+ #import <QuartzCore/QuartzCore.h>
+ 
++#include "scaled_drag.h"
++
+ 
+ @class WineEventQueue;
+ 
+@@ -39,6 +41,9 @@
      BOOL savedVisibleState;
      BOOL drawnSinceShown;
      BOOL closing;
@@ -148,7 +160,15 @@ is kept during a drag.  Fill and full screen fill the screen whatever the ratio.
      WineWindow* latentParentWindow;
      NSMutableArray* latentChildWindows;
  
-@@ -116,4 +119,10 @@
+@@ -58,6 +63,7 @@
+     NSUInteger lastModifierFlags;
+ 
+     NSRect frameAtResizeStart;
++    struct scaled_drag scaledDrag;
+     BOOL resizingFromLeft, resizingFromTop;
+ 
+     void* himc;
+@@ -116,4 +122,10 @@
  
      - (void) setRetinaMode:(BOOL)mode;
  
@@ -169,7 +189,7 @@ is kept during a drag.  Fill and full screen fill the screen whatever the ratio.
  
          wineFrame = frame;
          roundedWineFrame = self.frame;
-@@ -1988,6 +1989,21 @@
+@@ -1988,6 +1989,22 @@
  
      - (void) setFrameFromWine:(NSRect)contentRect
      {
@@ -185,13 +205,26 @@ is kept during a drag.  Fill and full screen fill the screen whatever the ratio.
 +            {
 +                unscaledContentSize = contentRect.size;
 +                lockedAspect = contentRect.size;
++                [self setWineMinSize:savedContentMinSize maxSize:savedContentMaxSize]; /* goes by the new size */
 +            }
 +        }
 +
          /* Origin is (left, top) in a top-down space.  Need to convert it to
             (left, bottom) in a bottom-up space. */
          [[WineApplicationController sharedController] flipRect:&contentRect];
-@@ -2233,6 +2249,7 @@
+@@ -2193,6 +2210,11 @@
+ 
+     - (void) setWineMinSize:(NSSize)minSize maxSize:(NSSize)maxSize
+     {
++        /* For a scaled window (patch 011), the program's own minimum means nothing: its window
++           does not change size. */
++        if (scalesContent) minSize = NSMakeSize(unscaledContentSize.width * SCALED_WINDOW_MIN,
++                                                unscaledContentSize.height * SCALED_WINDOW_MIN);
++
+         savedContentMinSize = minSize;
+         savedContentMaxSize = maxSize;
+         if (![self preventResizing])
+@@ -2233,6 +2255,7 @@
          else
              style &= ~NSWindowStyleMaskFullScreen;
          frame = [[self class] contentRectForFrameRect:frame styleMask:style];
@@ -199,7 +232,7 @@ is kept during a drag.  Fill and full screen fill the screen whatever the ratio.
          [[WineApplicationController sharedController] flipRect:&frame];
  
          /* Coalesce events by discarding any previous ones still in the queue. */
-@@ -3130,7 +3147,7 @@
+@@ -3130,7 +3153,7 @@
  
      - (void) windowDidEndLiveResize:(NSNotification *)notification
      {
@@ -208,7 +241,7 @@ is kept during a drag.  Fill and full screen fill the screen whatever the ratio.
          {
              macdrv_event* event = macdrv_create_event(WINDOW_RESIZE_ENDED, self);
              [queue postEvent:event];
-@@ -3216,6 +3233,8 @@
+@@ -3216,6 +3239,8 @@
  
          if (ignore_windowResize || exitingFullScreen) return;
  
@@ -217,7 +250,7 @@ is kept during a drag.  Fill and full screen fill the screen whatever the ratio.
          if ([self preventResizing])
          {
              NSRect contentRect = [self contentRectForFrameRect:frame];
-@@ -3302,6 +3321,144 @@
+@@ -3302,6 +3327,128 @@
          [self grabDockIconSnapshotFromWindow:nil force:NO];
      }
  
@@ -306,7 +339,8 @@ is kept during a drag.  Fill and full screen fill the screen whatever the ratio.
 +
 +            if (![window isKindOfClass:[WineWindow class]]) continue;
 +            if (![(WineWindow*)window wine_scaledContent:&a unscaled:&u]) continue;
-+            if (CGRectContainsPoint(a, pt)) return [(WineWindow*)window wine_unscalePoint:pt];
++            /* A window scaled down is larger for Wine: a point next to it must not end up inside it. */
++            if (CGRectContainsPoint(a, pt) || CGRectContainsPoint(u, pt)) return [(WineWindow*)window wine_unscalePoint:pt];
 +        }
 +        return pt;
 +    }
@@ -342,27 +376,10 @@ is kept during a drag.  Fill and full screen fill the screen whatever the ratio.
 +        return CGRectMake(min.x, min.y, max.x - min.x, max.y - min.y);
 +    }
 +
-+    /* Content size for a drag-resize: the smallest one with the locked aspect ratio that covers
-+     * size, kept within the content min and max sizes.  size is returned unchanged if no ratio is
-+     * locked.  Window > Fill and full screen do not use this: they fill the screen whatever the
-+     * ratio. */
-+    - (NSSize) wine_aspectContentSize:(NSSize)size
-+    {
-+        NSSize min = [self contentMinSize], max = [self contentMaxSize];
-+        double scale;
-+
-+        if (lockedAspect.width < 1 || lockedAspect.height < 1) return size;
-+
-+        scale = MAX(size.width / lockedAspect.width, size.height / lockedAspect.height);
-+        scale = MIN(scale, MIN(max.width / lockedAspect.width, max.height / lockedAspect.height));
-+        scale = MAX(scale, MAX(min.width / lockedAspect.width, min.height / lockedAspect.height));
-+        return NSMakeSize(floor(lockedAspect.width * scale + 0.5), floor(lockedAspect.height * scale + 0.5));
-+    }
-+
      - (NSSize) windowWillResize:(NSWindow*)sender toSize:(NSSize)frameSize
      {
          if ([self inLiveResize])
-@@ -3328,7 +3485,7 @@
+@@ -3328,7 +3475,7 @@
              query->resize_size.from_left = resizingFromLeft;
              query->resize_size.from_top = resizingFromTop;
  
@@ -371,7 +388,7 @@ is kept during a drag.  Fill and full screen fill the screen whatever the ratio.
              {
                  rect = NSRectFromCGRect(cgrect_mac_from_win(query->resize_size.rect));
                  rect = [self frameRectForContentRect:rect];
-@@ -3336,6 +3493,14 @@
+@@ -3336,6 +3483,15 @@
              }
  
              macdrv_release_query(query);
@@ -379,14 +396,15 @@ is kept during a drag.  Fill and full screen fill the screen whatever the ratio.
 +            if (lockedAspect.width >= 1)
 +            {
 +                NSRect content = [self contentRectForFrameRect:NSMakeRect(0, 0, frameSize.width, frameSize.height)];
++                NSSize now = [self contentRectForFrameRect:[self frame]].size;
 +
-+                content.size = [self wine_aspectContentSize:content.size];
++                content.size = scaled_drag_size(&scaledDrag, lockedAspect, now, content.size, [self contentMaxSize]);
 +                frameSize = [self frameRectForContentRect:content].size;
 +            }
          }
  
          return frameSize;
-@@ -3358,6 +3523,17 @@
+@@ -3358,10 +3514,22 @@
              [queue postEvent:event];
              macdrv_release_event(event);
          }
@@ -404,7 +422,12 @@ is kept during a drag.  Fill and full screen fill the screen whatever the ratio.
          else
              [self sendResizeStartQuery];
  
-@@ -3824,6 +4000,7 @@
+         frameAtResizeStart = [self frame];
++        scaledDrag = (struct scaled_drag){ [self contentRectForFrameRect:frameAtResizeStart].size };
+         resizingFromLeft = resizingFromTop = FALSE;
+     }
+ 
+@@ -3824,6 +3992,7 @@
          NSRect frame;
  
          frame = [window contentRectForFrameRect:[window wine_fractionalFrame]];
@@ -412,7 +435,7 @@ is kept during a drag.  Fill and full screen fill the screen whatever the ratio.
          [[WineApplicationController sharedController] flipRect:&frame];
          *out_frame = cgrect_win_from_mac(NSRectToCGRect(frame));
      });
-@@ -4004,6 +4181,21 @@
+@@ -4004,6 +4173,21 @@
      });
  }
  
@@ -434,16 +457,6 @@ is kept during a drag.  Fill and full screen fill the screen whatever the ratio.
  /***********************************************************************
   *              macdrv_create_view
   *
---- a/dlls/winemac.drv/macdrv.h
-+++ b/dlls/winemac.drv/macdrv.h
-@@ -196,6 +196,7 @@
-     unsigned int        per_pixel_alpha : 1;    /* is window using per-pixel alpha? */
-     unsigned int        minimized : 1;          /* is window minimized? */
-     unsigned int        fullscreen : 1;         /* is the window visible rect fullscreen? (unrelated to native AppKit/Cocoa fullscreen) */
-+    SIZE                open_size;              /* AllowResize: window size when first resized, the minimum size (0 if not yet known) */
- 
-     /* CW HACK 22435 */
-     CFMutableArrayRef   d3dmetal_client_surfaces;
 --- a/dlls/winemac.drv/macdrv_cocoa.h
 +++ b/dlls/winemac.drv/macdrv_cocoa.h
 @@ -567,6 +567,7 @@
@@ -454,6 +467,62 @@ is kept during a drag.  Fill and full screen fill the screen whatever the ratio.
  extern macdrv_view macdrv_create_view(CGRect rect);
  extern void macdrv_dispose_view(macdrv_view v);
  extern void macdrv_set_view_frame(macdrv_view v, CGRect rect);
+--- /dev/null
++++ b/dlls/winemac.drv/scaled_drag.h
+@@ -0,0 +1,53 @@
++/* The size of a scaled window (patch 011) while the mouse drags one of its sides or corners. */
++
++#ifndef __WINE_MACDRV_SCALED_DRAG_H
++#define __WINE_MACDRV_SCALED_DRAG_H
++
++#include <math.h>
++#include <stdbool.h>
++#include <CoreGraphics/CoreGraphics.h>
++
++#define SCALED_WINDOW_MIN 0.5 /* the smallest a window gets, as a share of the program's size */
++
++struct scaled_drag
++{
++    CGSize start;   /* the window's size when the drag began */
++    char followed;  /* what the last step followed: 'w'idth, 'h'eight, or 0 before the first */
++};
++
++/* The size for one step, always at the program's aspect ratio.  macOS asks for a size at each
++ * step, but only part of it says where the mouse is: while a side is dragged, or a corner that
++ * is below the top of the Dock, macOS repeats the size the window has now in the other direction.
++ * Following that part would undo every step that makes the window smaller. */
++static inline CGSize scaled_drag_size(struct scaled_drag *drag, CGSize program, CGSize now, CGSize asked, CGSize max)
++{
++    double scale = fmin(drag->start.width / program.width, drag->start.height / program.height);
++    double x = (asked.width - drag->start.width) / program.width;
++    double y = (asked.height - drag->start.height) / program.height;
++    bool width = fabs(asked.width - now.width) >= 1, height = fabs(asked.height - now.height) >= 1;
++
++    if (!width && !height) return now;
++    if (width && !height && drag->followed != 'h')
++    {
++        scale += x;
++        drag->followed = 'w';
++    }
++    else if (height && !width && drag->followed != 'w')
++    {
++        scale += y;
++        drag->followed = 'h';
++    }
++    else
++    {
++        /* A corner follows the direction the mouse has moved further, or the sum if one makes the
++         * window larger and the other smaller, so that the size never jumps from one to the other. */
++        scale += fmax(fmax(x, y), 0) + fmin(fmin(x, y), 0);
++        drag->followed = fabs(x) > fabs(y) ? 'w' : 'h';
++    }
++
++    scale = fmin(scale, fmin(max.width / program.width, max.height / program.height));
++    scale = fmax(scale, SCALED_WINDOW_MIN);
++    return CGSizeMake(floor(program.width * scale + 0.5), floor(program.height * scale + 0.5));
++}
++
++#endif /* __WINE_MACDRV_SCALED_DRAG_H */
 --- a/dlls/winemac.drv/window.c
 +++ b/dlls/winemac.drv/window.c
 @@ -87,6 +87,35 @@
@@ -504,38 +573,23 @@ is kept during a drag.  Fill and full screen fill the screen whatever the ratio.
          }
      }
      if (style & WS_THICKFRAME)
-@@ -523,6 +557,30 @@
+@@ -523,6 +557,15 @@
      TRACE("app's ptMaxSize %s ptMaxPosition %s ptMinTrackSize %s ptMaxTrackSize %s\n", wine_dbgstr_point(&minmax.ptMaxSize),
            wine_dbgstr_point(&minmax.ptMaxPosition), wine_dbgstr_point(&minmax.ptMinTrackSize), wine_dbgstr_point(&minmax.ptMaxTrackSize));
  
-+    /* AllowResize: the window may grow but not shrink below the size it was opened at.  This runs
-+     * before a resize, zoom or full screen starts, so the first time it sees a normal window
-+     * is the size the window opened at. */
-+    if (is_resize_allowed_process() && (style & WS_CAPTION) == WS_CAPTION &&
++    /* AllowResize: this runs before a resize, zoom or full screen starts, so it is where the window
++     * begins to be scaled instead.  Only the first call does anything. */
++    if (is_resize_allowed_process() && (style & WS_CAPTION) == WS_CAPTION && !(style & (WS_MINIMIZE | WS_MAXIMIZE)) &&
 +        !(exstyle & WS_EX_TOOLWINDOW) && (data = get_win_data(hwnd)))
 +    {
-+        if (!data->open_size.cx && !(style & (WS_MINIMIZE | WS_MAXIMIZE)) && !data->minimized)
-+        {
-+            data->open_size.cx = win_rect.right - win_rect.left;
-+            data->open_size.cy = win_rect.bottom - win_rect.top;
-+        }
-+        /* The first time can come before the window has its Cocoa window (patch 011): lock the
-+         * aspect, and start scaling the window, as soon as it has one.  Only the first call that
-+         * gets there does anything. */
-+        if (data->open_size.cx && data->cocoa_window)
-+            macdrv_lock_window_aspect(data->cocoa_window);
-+        if (data->open_size.cx)
-+        {
-+            minmax.ptMinTrackSize.x = max(minmax.ptMinTrackSize.x, data->open_size.cx);
-+            minmax.ptMinTrackSize.y = max(minmax.ptMinTrackSize.y, data->open_size.cy);
-+        }
++        if (data->cocoa_window && !data->minimized) macdrv_lock_window_aspect(data->cocoa_window);
 +        release_win_data(data);
 +    }
 +
      /* if the app didn't change the values, adapt them for the window's monitor */
      if ((monitor = NtUserMonitorFromWindow(hwnd, MONITOR_DEFAULTTOPRIMARY)))
      {
-@@ -914,7 +972,7 @@
+@@ -914,7 +957,7 @@
          if (frame.size.width < 1 || frame.size.height < 1)
              frame.size.width = frame.size.height = 1;
  
@@ -544,7 +598,7 @@ is kept during a drag.  Fill and full screen fill the screen whatever the ratio.
              macdrv_set_cocoa_window_frame(data->cocoa_window, &frame);
      }
  
-@@ -1972,7 +2030,9 @@
+@@ -1972,7 +2015,9 @@
          bool send_sizemove = !event->window_frame_changed.in_resize && !being_dragged && !event->window_frame_changed.skip_size_move_loop;
          if (send_sizemove)
              send_message(hwnd, WM_ENTERSIZEMOVE, 0, 0);

@@ -7,11 +7,11 @@ patches, in this order:
   patches/004-winemac-fit-and-minimize.patch sha256 0ce907750369f2c40339839b72ce5680154edf961e63f772cb021996a9aa819c
   patches/006-winemac-raw-mouse.patch sha256 4e702fcd1657d740c81a1facef8bc8e4d399d84988ba136a958e3026ab483280
   patches/009-winemac-window.patch sha256 39251e19c673790209292d89d4931251275914d7ecd1a39c9550d39bab8e8f88
-  patches/011-winemac-scale-window.patch sha256 7c27ebd8af129ec551281ff7042c531552257fbf472c23657602056b90bad3cc
+  patches/011-winemac-scale-window.patch sha256 29a8a24093465cfaff3de20688d593ba0bfe7cfc8853b9e61e01ea1e34a497f1
   patches/017-winemac-restore-after-game.patch sha256 e036b364f43ea04adb7a4db3e71fb97cc4adee77aa14290d059e47184c3fa683
   patches/019-winemac-force-quit.patch sha256 b3c33cfc87c33038c60d55580db7ef1bef0c66e0986872918b11bee7296f8521
   patches/021-winemac-drop-dock-icon.patch sha256 d7baddf9d39c01793c12ac0431eb3e297767a867788211e7678c9f14d0610f6f
-  patches/024-winemac-native-fullscreen.patch sha256 f2211f1035b00e7e4198e8d0674e3d79785506daa44fb605a163249073b5b9e2
+  patches/024-winemac-native-fullscreen.patch sha256 4559477b71ad0fcde3e091e4009c7b2a197643317d7fb36d4210c2fe96c0f5c3
   patches/025-winemac-keep-first-position.patch sha256 65f12656bbb321ec2299dafcb2c3c74a3d72ac543a0d2db4e2082fbb08bfe73b
   patches/027-winemac-launcher-menu.patch sha256 757d1f61744e75dacef49139f5b6cb1b0b2d9612336590c410cb14aefa593c82
   patches/029-winemac-quit-wine-with-launcher.patch sha256 fad0de20c52c1af7c4cd0658dfe66f9293f30f9297554efa3748932324bb414d

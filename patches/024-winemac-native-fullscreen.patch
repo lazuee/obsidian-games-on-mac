@@ -301,7 +301,7 @@ a windowed request. Don't replay the borderless frame on the desktop.
             (left, bottom) in a bottom-up space. */
          [[WineApplicationController sharedController] flipRect:&contentRect];
 @@ -2210,7 +2371,7 @@
-     {
+ 
          savedContentMinSize = minSize;
          savedContentMaxSize = maxSize;
 -        if (![self preventResizing])
