@@ -48,7 +48,7 @@ extension Installer {
         let system = ProcessInfo.processInfo.operatingSystemVersionString
         let arch = try? ProcessRunner.capture("/usr/bin/uname", ["-m"])
         let renderer = engine.descriptor.files.filter { $0.source.hasPrefix("mtld3d/") }.map { file in
-            let live = engine.layout.libraries.appending(path: file.target)
+            let live = engine.layout.live(file)
             return "\(file.target): \(live.exists ? "\(live.size) bytes" : "missing")"
         }
         let versions = build.prebuilt.children.sorted { $0.path < $1.path }.compactMap { $0.appending(path: "VERSION").text }

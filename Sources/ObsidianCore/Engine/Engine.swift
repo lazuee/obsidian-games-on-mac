@@ -32,8 +32,7 @@ package struct Engine: Sendable {
         for tool in [layout.wine, layout.server] where !tool.regularFile || !tool.executable { return tool }
         guard descriptor.validLoader(layout.loader) else { return layout.loader }
         for file in descriptor.files {
-            let dest = layout.libraries.appending(path: file.target)
-            let backup = dest.appendingPathExtension("stock")
+            let dest = layout.live(file), backup = layout.backup(file)
             // A component first patched in a newer release has no backup yet.
             let original = backup.exists ? backup : dest
             guard original.regularFile, (try? Files.sha256(original)) == file.stock else { return original }
@@ -44,8 +43,8 @@ package struct Engine: Sendable {
     /// Live files that differ from their prebuilt replacement or have no backup.
     func unpatched() -> [URL] {
         descriptor.files.compactMap { file in
-            let dest = layout.libraries.appending(path: file.target)
-            guard dest.appendingPathExtension("stock").regularFile,
+            let dest = layout.live(file)
+            guard layout.backup(file).regularFile,
                   Files.matches(prebuilt.appending(path: file.source), dest, mode: file.mode) else { return dest }
             return nil
         }
@@ -58,9 +57,7 @@ package struct Engine: Sendable {
             throw Failure("Wine does not match the expected build: \(file.relative(to: layout.root)). Choose Install Engine.")
         }
         for file in descriptor.files {
-            let dest = layout.libraries.appending(path: file.target)
-            let backup = dest.appendingPathExtension("stock")
-            let src = prebuilt.appending(path: file.source)
+            let dest = layout.live(file), backup = layout.backup(file), src = prebuilt.appending(path: file.source)
             if !backup.exists { try Files.copy(dest, to: backup, mode: file.mode) }
             if !Files.matches(src, dest, mode: file.mode) { try Files.copy(src, to: dest, mode: file.mode) }
         }
@@ -92,6 +89,11 @@ package struct EngineLayout: Sendable {
     package var libraries: URL { root.appending(path: "lib/wine") }
     package var loader: URL { libraries.appending(path: "x86_64-unix/wine") }
     var stamp: URL { root.appending(path: ".eng-source") }
+
+    /// The file Wine loads, which a patch replaces.
+    package func live(_ file: EngineDescriptor.Patch) -> URL { libraries.appending(path: file.target) }
+    /// Its original, kept beside it.
+    func backup(_ file: EngineDescriptor.Patch) -> URL { live(file).appendingPathExtension("stock") }
 }
 
 package struct EngineDescriptor: Encodable, Sendable {

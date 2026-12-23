@@ -17,7 +17,7 @@ extension ComponentBuilder {
 
     func checkABI() throws {
         for file in component.outputs {
-            let original = engine.libraries.appending(path: file.target)
+            let original = engine.live(file)
             let stock = product(file, variant: "stock")
             let patched = product(file, variant: "patched")
             if file.mode == 0o644 {

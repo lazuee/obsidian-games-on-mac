@@ -67,7 +67,7 @@ struct ComponentBuilder {
         }
         try await Archive.engine.unpack(into: engine.root, from: downloads, requiring: engineFiles, members: engineFiles.map { "wine/" + $0 })
         for file in EngineDescriptor.current.files where engineFiles.contains("lib/wine/" + file.target) {
-            let original = engine.libraries.appending(path: file.target)
+            let original = engine.live(file)
             guard try Files.sha256(original) == file.stock else { throw Failure("Wrong stock file: \(original.path).") }
         }
     }
