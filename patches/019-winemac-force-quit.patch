@@ -2,7 +2,7 @@ Cmd+Q quits the focused Wine app: its windows are asked to close, and it is kill
 
 CrossOver's Mac driver makes the app's Quit Cmd+Option+Q (Cmd+Q goes to the program), and treats
 every Quit as the end of the Windows session (WM_QUERYENDSESSION), which ROS Origin refuses.
-With WINE_MAC_FORCE_QUIT set (launch.sh sets it for the launcher, and every process it starts
+With WINE_MAC_FORCE_QUIT set (the app sets it for the launcher, and every process it starts
 inherits it): Cmd+Q is Quit again (the menu item's key, and taken in -handleEvent: before the
 program sees it, menu bar or not), and a Quit the user chose (Cmd+Q, the menu, the Dock) posts
 WM_CLOSE to the program's visible top-level windows without an owner, as their close buttons
@@ -27,12 +27,13 @@ The WM_CLOSE part follows harbor's 0015-winemac-quit-asks-windows-to-close.patch
  #include <time.h>
  #import <GameController/GameController.h>
  
-@@ -58,6 +60,14 @@
+@@ -58,6 +60,15 @@
  static NSString* const WineExternalQuitNotificationWineConfigDirKey = @"WineConfigDir";
  static NSString* const WineExternalQuitNotificationWinePrefixKey = @"WinePrefix";
  
-+/* WINE_MAC_FORCE_QUIT (the Obsidian Games launch script sets it): Cmd+Q ends this process at
-+   once, without asking the program (window.c) */
++/* WINE_MAC_FORCE_QUIT (the Obsidian Games app sets it for the launcher): Cmd+Q asks the program's
++   windows to close (window.c, dllmain.c), and the process is killed if it is still running five
++   seconds later */
 +static BOOL force_quit_enabled(void)
 +{
 +    const char *force_quit = getenv("WINE_MAC_FORCE_QUIT");
@@ -42,7 +43,7 @@ The WM_CLOSE part follows harbor's 0015-winemac-quit-asks-windows-to-close.patch
  bool macdrv_err_on;
  
  
-@@ -468,7 +478,12 @@
+@@ -473,7 +484,12 @@
              else
                  title = WineLocalizedString(STRING_MENU_ITEM_QUIT);
              item = [submenu addItemWithTitle:title action:@selector(terminate:) keyEquivalent:@"q"];
@@ -56,12 +57,12 @@ The WM_CLOSE part follows harbor's 0015-winemac-quit-asks-windows-to-close.patch
              item = [[[NSMenuItem alloc] init] autorelease];
              [item setTitle:WineLocalizedString(STRING_MENU_WINE)];
              [item setSubmenu:submenu];
-@@ -2556,6 +2571,18 @@
+@@ -2512,6 +2528,18 @@
          }
          else if (type == NSEventTypeKeyDown)
          {
-+            /* WINE_MAC_FORCE_QUIT: Cmd+Q quits (window.c ends this process), before the
-+               program sees it, with or without a menu bar */
++            /* WINE_MAC_FORCE_QUIT: Cmd+Q is Quit (-applicationShouldTerminate:), taken before
++               the program sees it, with or without a menu bar */
 +            if (force_quit_enabled() && ![anEvent isARepeat] &&
 +                ([anEvent modifierFlags] & NSEventModifierFlagDeviceIndependentFlagsMask &
 +                 (NSEventModifierFlagCommand | NSEventModifierFlagOption | NSEventModifierFlagControl |
@@ -75,11 +76,10 @@ The WM_CLOSE part follows harbor's 0015-winemac-quit-asks-windows-to-close.patch
              // -[NSApplication sendEvent:] seems to consume presses of the Help
              // key (Insert key on PC keyboards), so we have to bypass it and
              // send the event directly to the window.
-@@ -3257,6 +3284,15 @@
-         [eventQueuesLock unlock];
+@@ -3238,6 +3266,15 @@
  
          macdrv_release_event(event);
-+
+ 
 +        /* WINE_MAC_FORCE_QUIT: a Win32 thread asks the program's windows to close when it gets
 +           the event (window.c, dllmain.c).  If the process is still running five seconds later
 +           (it refused, hung, or no thread took the event), it is killed here. */
@@ -88,9 +88,10 @@ The WM_CLOSE part follows harbor's 0015-winemac-quit-asks-windows-to-close.patch
 +                           dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_HIGH, 0), ^{
 +                kill(getpid(), SIGKILL);
 +            });
- 
++
          return ret;
      }
+ 
 --- a/dlls/winemac.drv/dllmain.c
 +++ b/dlls/winemac.drv/dllmain.c
 @@ -207,6 +207,36 @@
@@ -142,15 +143,15 @@ The WM_CLOSE part follows harbor's 0015-winemac-quit-asks-windows-to-close.patch
  /* macdrv_dnd_query_exited params */
 --- a/dlls/winemac.drv/window.c
 +++ b/dlls/winemac.drv/window.c
-@@ -2365,8 +2365,20 @@
+@@ -2365,9 +2365,21 @@
      struct app_quit_request_params params = {.dispatch = {.callback = app_quit_request_callback}};
      void *ret_ptr;
      ULONG ret_len;
 +    const char *force_quit = getenv("WINE_MAC_FORCE_QUIT");
  
      TRACE("reason %d\n", event->app_quit_requested.reason);
-+
-+    /* WINE_MAC_FORCE_QUIT (set by the Obsidian Games launch script): a Quit the user chose
+ 
++    /* WINE_MAC_FORCE_QUIT (set by the Obsidian Games app): a Quit the user chose
 +       (Cmd+Q, the menu, the Dock) asks the program's windows to close, as their close buttons
 +       would (dllmain.c); the Cocoa side kills the process if it is still running five seconds
 +       later.  A logout, restart or shutdown ends it at once.  Other processes are left alone. */
@@ -160,6 +161,7 @@ The WM_CLOSE part follows harbor's 0015-winemac-quit-asks-windows-to-close.patch
 +            NtTerminateProcess(NtCurrentProcess(), 0);
 +        params.close_windows = TRUE;
 +    }
- 
++
      if (event->app_quit_requested.reason == QUIT_REASON_LOGOUT)
          params.flags = ENDSESSION_LOGOFF;
+ 

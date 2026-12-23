@@ -1,6 +1,6 @@
 Keep an installer's windows under another app's Dock icon, without a minimize button, and on top.
 
-Three environment variables, set by build.sh only for the game's setup run:
+Three environment variables, set by the app only for the game's setup run:
 
 WINE_MAC_NO_DOCK       The process does not become a regular app: no Dock icon of its own and
                        no menu bar.  It uses the existing path of CW HACK 24141, which leaves

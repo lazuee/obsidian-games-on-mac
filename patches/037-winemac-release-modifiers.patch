@@ -1,0 +1,92 @@
+Release held modifiers when a window loses focus.
+
+Command is Alt in Windows. After Command-Tab the release of Command goes to
+another app, and the key state is shared by every Wine process, so switching
+from the launcher to the game could leave Alt down there. The next Space was
+then Alt+Space, which opened the window's system menu (Restore, Move, Size...)
+and took the keyboard from the game.
+
+A window now releases its modifiers as it loses focus, and reads the current
+ones instead of replaying the last event when it gains focus. Alt+Space no
+longer opens the system menu, as a single Alt press already did not.
+
+diff --git a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
+index 5f1ff35..1d6995a 100644
+--- a/dlls/winemac.drv/cocoa_window.m
++++ b/dlls/winemac.drv/cocoa_window.m
+@@ -2398,7 +2398,8 @@ - (void) postKey:(uint16_t)keyCode
+         event = macdrv_create_event(pressed ? KEY_PRESS : KEY_RELEASE, self);
+         event->key.keycode   = keyCode;
+         event->key.modifiers = modifiers;
+-        event->key.time_ms   = [controller ticksForEventTime:[theEvent timestamp]];
++        event->key.time_ms   = [controller ticksForEventTime:theEvent ? [theEvent timestamp]
++                                                                      : [[NSProcessInfo processInfo] systemUptime]];
+ 
+         if ((cgevent = [theEvent CGEvent]))
+             controller.keyboardType = CGEventGetIntegerValueField(cgevent, kCGKeyboardEventKeyboardType);
+@@ -3199,6 +3200,12 @@ - (void) cursorUpdate:(NSEvent*)event
+     }
+ 
+     - (void) flagsChanged:(NSEvent *)theEvent
++    {
++        [self syncModifiers:[theEvent modifierFlags] event:theEvent];
++    }
++
++    /* theEvent is nil when the change does not come from a key event */
++    - (void) syncModifiers:(NSUInteger)flags event:(NSEvent *)theEvent
+     {
+         static const struct {
+             NSUInteger  mask;
+@@ -3215,7 +3222,7 @@ - (void) flagsChanged:(NSEvent *)theEvent
+             { NX_DEVICERCMDKEYMASK,     kVK_RightCommand },
+         };
+ 
+-        NSUInteger modifierFlags = adjusted_modifiers_for_settings([theEvent modifierFlags]);
++        NSUInteger modifierFlags = adjusted_modifiers_for_settings(flags);
+         NSUInteger changed;
+         int i, last_changed;
+ 
+@@ -3315,9 +3322,12 @@ - (NSSize) window:(NSWindow*)window willUseFullScreenContentSize:(NSSize)propose
+     - (void)windowDidBecomeKey:(NSNotification *)notification
+     {
+         WineApplicationController* controller = [WineApplicationController sharedController];
+-        NSEvent* event = [controller lastFlagsChanged];
+-        if (event)
+-            [self flagsChanged:event];
++
++        /* The last flagsChanged event may predate the switch to another app, so ask for the
++           current state. Command is left out: it is usually the end of a Command-Tab whose
++           release may never arrive. If it is really held, the next key event reports it. */
++        [self syncModifiers:[NSEvent modifierFlags] & ~(NX_COMMANDMASK | NX_DEVICELCMDKEYMASK | NX_DEVICERCMDKEYMASK)
++                      event:nil];
+ 
+         /* CrossOver Hack #18896: don't return here based on causing_becomeKeyWindow */
+ 
+@@ -3448,6 +3458,10 @@ - (void)windowDidResignKey:(NSNotification *)notification
+     {
+         macdrv_event* event;
+ 
++        /* The release of held modifiers goes to the next app. The key state is shared by every Wine process,
++           so a Command-Tab from the launcher would leave Alt down in the game. */
++        [self syncModifiers:lastModifierFlags & NX_ALPHASHIFTMASK event:nil];
++
+         if (causing_becomeKeyWindow) return;
+         if ([[WineApplicationController sharedController] temporarilyIgnoreResignEventsForDialog]) return;
+ 
+diff --git a/dlls/winemac.drv/window.c b/dlls/winemac.drv/window.c
+index 399681b..68418dd 100644
+--- a/dlls/winemac.drv/window.c
++++ b/dlls/winemac.drv/window.c
+@@ -1759,9 +1759,9 @@ LRESULT macdrv_SysCommand(HWND hwnd, WPARAM wparam, LPARAM lparam, const POINT *
+     if (!(data = get_win_data(hwnd))) goto done;
+     if (!data->cocoa_window || !data->on_screen) goto done;
+ 
+-    /* prevent a simple ALT press+release from activating the system menu,
+-       as that can get confusing */
+-    if (command == SC_KEYMENU && !(WCHAR)lparam &&
++    /* prevent a simple ALT press+release or ALT+Space from activating the
++       system menu, as that can get confusing */
++    if (command == SC_KEYMENU && (!(WCHAR)lparam || (WCHAR)lparam == ' ') &&
+         !NtUserGetWindowLongPtrW(hwnd, GWLP_ID) &&
+         (NtUserGetWindowLongW(hwnd, GWL_STYLE) & WS_SYSMENU))
+     {

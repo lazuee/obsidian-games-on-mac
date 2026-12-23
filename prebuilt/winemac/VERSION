@@ -2,26 +2,18 @@ winemac.so: Wine's Mac driver (x86_64 unix side) for the cx-26.3.0-8 engine
 sources: athei/wine d23b39774528237cafe49f9a073286f854b779c0 (codeload tar.gz sha256 7002111d61bbf28e88cc2504080747d27d074907a7e278f6c78cf6cefe09746e)
 x86_64-windows/winemac.drv, i386-windows/winemac.drv: its PE sides, from the same build
 patches, in this order:
-  patches/001-winemac-app-icon.patch sha256 39640fc7f7936c5b516fa73136f638e63fb74198ae6b50a0f88e01c8818a19f2
-  patches/003-winemac-borderless-win.patch sha256 d5b4ce231a08e81a5ce23a5de98503d4559872c1eefb940cbedbac0d12f37c01
-  patches/004-winemac-native-win-size.patch sha256 0a3e4e2121192bf36eec0354092fcc1b5c0c964e3409665e4991c1927955a6a3
-  patches/006-winemac-gl-relative-mouse.patch sha256 f837230c46d9092797f090357fd030eccab528f77cdc2d04d28ec3ba852f0552
-  patches/007-winemac-gl-input-thread.patch sha256 9a22d60a2dafd5575b192f5419a701fac886b7d1f7621b9afd202401b40bd32d
-  patches/008-winemac-mouse.patch sha256 c3a25c6b6b94194d6981d8a81f0b1edae7dc0324753962e91f9cdcde6a9e9767
-  patches/009-winemac-window.patch sha256 1d8eb53fa2b6890cab56d7a51954a02bded4f02ca860b60ca77af61b466966a7
-  patches/010-winemac-borderless-cover.patch sha256 5f98ab1d0b78a1d0c6a3c6dbe5e63abbd4100594dd8a3bb8fbb5278b4b20c451
-  patches/011-winemac-allow-resize.patch sha256 d28a28d14b632728d030789868eab3e01d8de1688668ef607b4c7f516d0e2f64
-  patches/012-winemac-min-size.patch sha256 7e2981e32298004bc483b478caf2ac559e8296d5e58a757af8acff4ac9566782
-  patches/013-winemac-keep-aspect.patch sha256 0db32a0e75f1925b1547e92efdeb59004a1b6bf02d448d930d375949afdb106e
+  patches/001-winemac-app-icon.patch sha256 07f880497774cb881440f8923f653e1e97456f31d55373fde403ec60f7a3613b
+  patches/003-winemac-borderless-window.patch sha256 b9caec68820a33ddf0564ed18e3d8e67533bb6c0c533cf73c0c0504067345fe4
+  patches/004-winemac-fit-and-minimize.patch sha256 0ce907750369f2c40339839b72ce5680154edf961e63f772cb021996a9aa819c
+  patches/006-winemac-raw-mouse.patch sha256 4e702fcd1657d740c81a1facef8bc8e4d399d84988ba136a958e3026ab483280
+  patches/009-winemac-window.patch sha256 39251e19c673790209292d89d4931251275914d7ecd1a39c9550d39bab8e8f88
+  patches/011-winemac-scale-window.patch sha256 29a8a24093465cfaff3de20688d593ba0bfe7cfc8853b9e61e01ea1e34a497f1
   patches/017-winemac-restore-after-game.patch sha256 e036b364f43ea04adb7a4db3e71fb97cc4adee77aa14290d059e47184c3fa683
-  patches/018-winemac-scale-window.patch sha256 df27bcf5458515bc1706902659690a615255a9ffcb40d2cd783cbee82d0ade1b
-  patches/019-winemac-force-quit.patch sha256 92cca08fa565d4b59bed0bfb22d695dab9534cbb1bd66c135a1a45cbd1fd73af
+  patches/019-winemac-force-quit.patch sha256 b3c33cfc87c33038c60d55580db7ef1bef0c66e0986872918b11bee7296f8521
   patches/021-winemac-drop-dock-icon.patch sha256 d7baddf9d39c01793c12ac0431eb3e297767a867788211e7678c9f14d0610f6f
-  patches/024-winemac-native-fullscreen.patch sha256 8b5734c8c2e23b4561a16d4f0035e35329f363804361ce03bf93562c81fd705b
+  patches/024-winemac-native-fullscreen.patch sha256 4559477b71ad0fcde3e091e4009c7b2a197643317d7fb36d4210c2fe96c0f5c3
   patches/025-winemac-keep-first-position.patch sha256 65f12656bbb321ec2299dafcb2c3c74a3d72ac543a0d2db4e2082fbb08bfe73b
-  patches/027-winemac-launcher-settings.patch sha256 5f155cf4bdec1f605280102d8a9eee929bb7977ee9ff37c815385ab834dcad50
-  patches/028-winemac-check-for-updates.patch sha256 8e8007493a6cf3ddc8505db0c3cc8cffb53ac4fbb4f5ae4e8abdaf598feda94d
+  patches/027-winemac-launcher-menu.patch sha256 757d1f61744e75dacef49139f5b6cb1b0b2d9612336590c410cb14aefa593c82
   patches/029-winemac-quit-wine-with-launcher.patch sha256 fad0de20c52c1af7c4cd0658dfe66f9293f30f9297554efa3748932324bb414d
-  patches/034-winemac-clear-data.patch sha256 4c963b4aea3297694425a9a7ad1bf46c6668f784a029bc710b56cefa300f67bc
-  patches/035-winemac-update-focus.patch sha256 a771ee108bd5ea293dc6ae70591ca69b5f897900e61f92814f5a8b7201a6b45d
   patches/036-winemac-discord-rpc.patch sha256 483e0756cf2aae1666681e2bec89f9486581eb42c1a77be90be9e98bca3a5f65
+  patches/037-winemac-release-modifiers.patch sha256 c8937a0c3786d2597a4dbe2bcc09ccdd18c94f6e850d5e13e3dbaa873660c74b

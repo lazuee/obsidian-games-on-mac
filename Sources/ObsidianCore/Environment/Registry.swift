@@ -27,10 +27,8 @@ struct Registry {
             Setting(game, "AllowResize", "y", "window resizing"),
             Setting(game, "NativeFullscreen", "y", "full screen"),
             Setting(game, "KeepFirstWindowPosition", "y", "window position"),
-            Setting(game, "PhysicalKeyboard", "y", "keyboard"),
             Setting(game, "RawMouseGameControllerScale", "1.5", "mouse scale"),
             Setting(game, "RawMouseWhenCursorHidden", "y", "hidden cursor"),
-            Setting(game, "ThreadCpuStats", "n", "button polling"),
             Setting(#"Software\Wine\AppDefaults\ros64.exe\X11 Driver"#, "GrabPointer", "n", "pointer grab"),
         ]
     }()

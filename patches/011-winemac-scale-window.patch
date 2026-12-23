@@ -1,0 +1,610 @@
+Let a process that asks for it be resized, zoomed and made full screen from the Mac side, by
+scaling its window's picture instead of resizing the program's window.
+
+A process has this if AllowResize is y in its own Mac Driver key,
+HKCU\Software\Wine\AppDefaults\<exe>\Mac Driver (the same key BorderLess, MaxWidth and
+MaxHeight use).
+
+Without it, a game whose window has no WS_THICKFRAME gets a Cocoa window whose content size
+is pinned to the Win32 size (preventResizing), so Window > Fill and the corner drag do nothing,
+and macOS full screen centres the unchanged window on black.  With it, the process's titled,
+non-utility windows are reported to Cocoa as resizable with a zoom button, which lifts that
+pin.  Patch 004 would cut a frame the user chose back to MaxWidth/MaxHeight and re-centre it,
+so a frame that comes from Cocoa is applied as it is; the limit still applies to the size the
+program asks for.
+
+Scaling.  Resizing ros64.exe's Win32 window crashes it: on WM_SIZE, mtld3d replaces the back
+buffer and the game's device breaks.  Wine keeps the size the window had when it first could be
+resized: a drag, Fill or full screen only changes the Cocoa window, whose content view keeps
+that size as its bounds, so AppKit stretches the picture (the game's Metal layer included).
+The program is sent no WM_SIZE, WM_SIZING, WM_ENTERSIZEMOVE or WM_EXITSIZEMOVE for it.  Mouse
+moves, clicks, scrolling, the cursor position, cursor warps and cursor clips are mapped between
+the size on screen and the size Wine knows, as are the clicks and scrolls still queued when the
+cursor is warped.  The position mouse-look tracks (006) follows the scale too.  A size the
+program sets itself is taken at a scale of 1.
+
+Limits.  Scaling starts the first time Wine asks for the window's min and max sizes, which is
+before any drag, Fill or full screen can change it.  From then on the window can be made as
+small as half the program's size; the program's own WM_GETMINMAXINFO minimum is for its window,
+which does not change size.  A size the program sets itself later moves the limit too: a game
+that opens at 1600x900 and then switches to 1366x768 must not jump back to 1600x900 when it is
+dragged.  A drag keeps the aspect ratio (scaled_drag.h).  Fill and full screen fill the screen
+whatever the ratio.
+
+--- a/dlls/winemac.drv/cocoa_app.m
++++ b/dlls/winemac.drv/cocoa_app.m
+@@ -1366,8 +1366,11 @@
+         CGRect bounds = CGRectMake(frame.origin.x, [self primaryScreenHeight] - NSMaxY(frame),
+                                    frame.size.width, frame.size.height);
+ 
+-        relativeModeCursorPosition.x += dx;
+-        relativeModeCursorPosition.y += dy;
++        /* The position is where the cursor is on screen, the motion is Wine's (patch 011). */
++        CGPoint motion = CGPointMake(dx, dy);
++        if (lastTargetWindow) motion = [lastTargetWindow wine_scaleMotion:motion];
++        relativeModeCursorPosition.x += motion.x;
++        relativeModeCursorPosition.y += motion.y;
+         if (!CGRectIsEmpty(bounds))
+         {
+             relativeModeCursorPosition.x = fmin(fmax(relativeModeCursorPosition.x, CGRectGetMinX(bounds)), CGRectGetMaxX(bounds) - 1);
+@@ -2075,6 +2078,8 @@
+             {
+                 if (self.clippingCursor)
+                     [clipCursorHandler clipCursorLocation:&point];
++                point = [targetWindow isKindOfClass:[WineWindow class]] ? [targetWindow wine_unscalePoint:point]
++                                                                    : [WineWindow wine_unscaleScreenPoint:point];
+                 point = cgpoint_win_from_mac(point);
+ 
+                 event = macdrv_create_event(MOUSE_MOVED_ABSOLUTE, targetWindow);
+@@ -2264,7 +2269,7 @@
+             {
+                 macdrv_event* event;
+ 
+-                pt = cgpoint_win_from_mac(pt);
++                pt = cgpoint_win_from_mac([window wine_unscalePoint:pt]);
+ 
+                 event = macdrv_create_event(MOUSE_BUTTON, window);
+                 event->mouse_button.button = [theEvent buttonNumber];
+@@ -2348,7 +2353,7 @@
+                 double x, y;
+                 BOOL continuous = FALSE;
+ 
+-                pt = cgpoint_win_from_mac(pt);
++                pt = cgpoint_win_from_mac([window wine_unscalePoint:pt]);
+ 
+                 event = macdrv_create_event(MOUSE_SCROLL, window);
+                 event->mouse_scroll.x = floor(pt.x);
+@@ -3430,7 +3435,7 @@
+     OnMainThread(^{
+         NSPoint location = [NSEvent mouseLocation];
+         location = [[WineApplicationController sharedController] flippedMouseLocation:location];
+-        *pos = cgpoint_win_from_mac(NSPointToCGPoint(location));
++        *pos = cgpoint_win_from_mac([WineWindow wine_unscaleScreenPoint:NSPointToCGPoint(location)]);
+     });
+ 
+     return TRUE;
+@@ -3458,7 +3463,7 @@
+     __block int ret;
+ 
+     OnMainThread(^{
+-        ret = [[WineApplicationController sharedController] setCursorPosition:cgpoint_mac_from_win(pos)];
++        ret = [[WineApplicationController sharedController] setCursorPosition:[WineWindow wine_scaleScreenPoint:cgpoint_mac_from_win(pos)]];
+     });
+ 
+     return ret;
+@@ -3481,7 +3486,7 @@
+         CGRect rect = r;
+ 
+         if (!CGRectIsInfinite(rect))
+-            rect = cgrect_mac_from_win(rect);
++            rect = [WineWindow wine_scaleScreenRect:cgrect_mac_from_win(rect)];
+ 
+         if (!CGRectIsInfinite(rect))
+         {
+--- a/dlls/winemac.drv/cocoa_event.m
++++ b/dlls/winemac.drv/cocoa_event.m
+@@ -347,21 +347,28 @@
+     {
+         MacDrvEvent* event;
+ 
+-        pos = cgpoint_win_from_mac(pos);
+-
+         [eventsLock lock];
+ 
+         for (event in events)
+         {
++            WineWindow* window = (WineWindow*)event->event->window;
++            CGPoint pt;
++
++            if (event->event->type != MOUSE_BUTTON && event->event->type != MOUSE_SCROLL)
++                continue;
++
++            /* A scaled window (patch 011): the event's position is where Wine has it. */
++            pt = cgpoint_win_from_mac(window ? [window wine_unscalePoint:pos]
++                                             : [WineWindow wine_unscaleScreenPoint:pos]);
+             if (event->event->type == MOUSE_BUTTON)
+             {
+-                event->event->mouse_button.x = pos.x;
+-                event->event->mouse_button.y = pos.y;
++                event->event->mouse_button.x = pt.x;
++                event->event->mouse_button.y = pt.y;
+             }
+-            else if (event->event->type == MOUSE_SCROLL)
++            else
+             {
+-                event->event->mouse_scroll.x = pos.x;
+-                event->event->mouse_scroll.y = pos.y;
++                event->event->mouse_scroll.x = pt.x;
++                event->event->mouse_scroll.y = pt.y;
+             }
+         }
+ 
+--- a/dlls/winemac.drv/cocoa_window.h
++++ b/dlls/winemac.drv/cocoa_window.h
+@@ -21,6 +21,8 @@
+ #import <AppKit/AppKit.h>
+ #import <QuartzCore/QuartzCore.h>
+ 
++#include "scaled_drag.h"
++
+ 
+ @class WineEventQueue;
+ 
+@@ -39,6 +41,9 @@
+     BOOL savedVisibleState;
+     BOOL drawnSinceShown;
+     BOOL closing;
++    NSSize lockedAspect;
++    BOOL scalesContent;
++    NSSize unscaledContentSize;
+     WineWindow* latentParentWindow;
+     NSMutableArray* latentChildWindows;
+ 
+@@ -58,6 +63,7 @@
+     NSUInteger lastModifierFlags;
+ 
+     NSRect frameAtResizeStart;
++    struct scaled_drag scaledDrag;
+     BOOL resizingFromLeft, resizingFromTop;
+ 
+     void* himc;
+@@ -116,4 +122,10 @@
+ 
+     - (void) setRetinaMode:(BOOL)mode;
+ 
++    - (CGPoint) wine_unscalePoint:(CGPoint)pt;
++    - (CGPoint) wine_scaleMotion:(CGPoint)motion;
++    + (CGPoint) wine_unscaleScreenPoint:(CGPoint)pt;
++    + (CGPoint) wine_scaleScreenPoint:(CGPoint)pt;
++    + (CGRect) wine_scaleScreenRect:(CGRect)rect;
++
+ @end
+--- a/dlls/winemac.drv/cocoa_window.m
++++ b/dlls/winemac.drv/cocoa_window.m
+@@ -1963,6 +1963,7 @@
+     - (void) setFrameAndWineFrame:(NSRect)frame
+     {
+         [self setFrame:frame display:YES];
++        [self wine_applyContentScale];
+ 
+         wineFrame = frame;
+         roundedWineFrame = self.frame;
+@@ -1988,6 +1989,22 @@
+ 
+     - (void) setFrameFromWine:(NSRect)contentRect
+     {
++        /* A scaled window (patch 011): Wine's size for it is the unscaled one.  That size keeps
++           the window as large as it is on screen (top-left stays); any other size is a new one
++           the program chose, which the window takes at a scale of 1. */
++        if (scalesContent && !NSIsEmptyRect(contentRect))
++        {
++            if (fabs(contentRect.size.width - unscaledContentSize.width) < 1 &&
++                fabs(contentRect.size.height - unscaledContentSize.height) < 1)
++                contentRect.size = [self contentRectForFrameRect:[self frame]].size;
++            else
++            {
++                unscaledContentSize = contentRect.size;
++                lockedAspect = contentRect.size;
++                [self setWineMinSize:savedContentMinSize maxSize:savedContentMaxSize]; /* goes by the new size */
++            }
++        }
++
+         /* Origin is (left, top) in a top-down space.  Need to convert it to
+            (left, bottom) in a bottom-up space. */
+         [[WineApplicationController sharedController] flipRect:&contentRect];
+@@ -2193,6 +2210,11 @@
+ 
+     - (void) setWineMinSize:(NSSize)minSize maxSize:(NSSize)maxSize
+     {
++        /* For a scaled window (patch 011), the program's own minimum means nothing: its window
++           does not change size. */
++        if (scalesContent) minSize = NSMakeSize(unscaledContentSize.width * SCALED_WINDOW_MIN,
++                                                unscaledContentSize.height * SCALED_WINDOW_MIN);
++
+         savedContentMinSize = minSize;
+         savedContentMaxSize = maxSize;
+         if (![self preventResizing])
+@@ -2233,6 +2255,7 @@
+         else
+             style &= ~NSWindowStyleMaskFullScreen;
+         frame = [[self class] contentRectForFrameRect:frame styleMask:style];
++        frame = [self wine_unscaledContentRect:frame];
+         [[WineApplicationController sharedController] flipRect:&frame];
+ 
+         /* Coalesce events by discarding any previous ones still in the queue. */
+@@ -3130,7 +3153,7 @@
+ 
+     - (void) windowDidEndLiveResize:(NSNotification *)notification
+     {
+-        if (!maximized)
++        if (!maximized && !scalesContent)
+         {
+             macdrv_event* event = macdrv_create_event(WINDOW_RESIZE_ENDED, self);
+             [queue postEvent:event];
+@@ -3216,6 +3239,8 @@
+ 
+         if (ignore_windowResize || exitingFullScreen) return;
+ 
++        [self wine_applyContentScale];
++
+         if ([self preventResizing])
+         {
+             NSRect contentRect = [self contentRectForFrameRect:frame];
+@@ -3302,6 +3327,128 @@
+         [self grabDockIconSnapshotFromWindow:nil force:NO];
+     }
+ 
++    /* AllowResize: remember the aspect ratio of the window's content as it is now. */
++    - (void) lockAspectToCurrentContent
++    {
++        NSSize size;
++
++        if (lockedAspect.width >= 1) return;
++        if ([self styleMask] & NSWindowStyleMaskFullScreen) return;
++        size = [self contentRectForFrameRect:[self frame]].size;
++        if (size.width >= 1 && size.height >= 1) lockedAspect = size;
++
++        /* and from now on, the window is scaled instead of resized (patch 011) */
++        if (size.width >= 1 && size.height >= 1 && !scalesContent)
++        {
++            unscaledContentSize = size;
++            scalesContent = TRUE;
++            [self wine_applyContentScale];
++        }
++    }
++
++    /* AllowResize (patch 011): a drag, Fill or full screen stretches the window's picture
++     * instead of resizing the program's window.  Wine keeps the size the window had
++     * (unscaledContentSize, same top-left); the content view's bounds stay that size, so
++     * AppKit scales everything in it, the game's Metal layer included. */
++    - (void) wine_applyContentScale
++    {
++        NSView* view = [self contentView];
++
++        if (!scalesContent || !view) return;
++        if (!NSEqualSizes([view bounds].size, unscaledContentSize))
++            [view setBoundsSize:unscaledContentSize];
++    }
++
++    /* a content rect (bottom-up) as Wine knows it: the unscaled size, same top-left */
++    - (NSRect) wine_unscaledContentRect:(NSRect)contentRect
++    {
++        if (!scalesContent) return contentRect;
++        contentRect.origin.y = NSMaxY(contentRect) - unscaledContentSize.height;
++        contentRect.size = unscaledContentSize;
++        return contentRect;
++    }
++
++    /* the content on screen and as Wine knows it, top-down; NO if the window is not scaled */
++    - (BOOL) wine_scaledContent:(CGRect*)actual unscaled:(CGRect*)unscaled
++    {
++        NSRect rect;
++
++        if (!scalesContent || ![self isVisible] || [self isMiniaturized]) return NO;
++        rect = [self contentRectForFrameRect:[self frame]];
++        if (rect.size.width < 1 || rect.size.height < 1) return NO;
++        [[WineApplicationController sharedController] flipRect:&rect];
++        *actual = NSRectToCGRect(rect);
++        *unscaled = CGRectMake(rect.origin.x, rect.origin.y, unscaledContentSize.width, unscaledContentSize.height);
++        return YES;
++    }
++
++    /* a point on screen (top-down) to where Wine has it */
++    - (CGPoint) wine_unscalePoint:(CGPoint)pt
++    {
++        CGRect a, u;
++
++        if (![self wine_scaledContent:&a unscaled:&u]) return pt;
++        pt.x = a.origin.x + (pt.x - a.origin.x) * u.size.width / a.size.width;
++        pt.y = a.origin.y + (pt.y - a.origin.y) * u.size.height / a.size.height;
++        return pt;
++    }
++
++    /* a distance as Wine knows it to the distance on screen */
++    - (CGPoint) wine_scaleMotion:(CGPoint)motion
++    {
++        CGRect a, u;
++
++        if (![self wine_scaledContent:&a unscaled:&u]) return motion;
++        motion.x *= a.size.width / u.size.width;
++        motion.y *= a.size.height / u.size.height;
++        return motion;
++    }
++
++    + (CGPoint) wine_unscaleScreenPoint:(CGPoint)pt
++    {
++        for (NSWindow* window in [NSApp orderedWindows])
++        {
++            CGRect a, u;
++
++            if (![window isKindOfClass:[WineWindow class]]) continue;
++            if (![(WineWindow*)window wine_scaledContent:&a unscaled:&u]) continue;
++            /* A window scaled down is larger for Wine: a point next to it must not end up inside it. */
++            if (CGRectContainsPoint(a, pt) || CGRectContainsPoint(u, pt)) return [(WineWindow*)window wine_unscalePoint:pt];
++        }
++        return pt;
++    }
++
++    /* a point where Wine has it to the screen (top-down) */
++    + (CGPoint) wine_scaleScreenPoint:(CGPoint)pt
++    {
++        for (NSWindow* window in [NSApp orderedWindows])
++        {
++            CGRect a, u;
++
++            if (![window isKindOfClass:[WineWindow class]]) continue;
++            if (![(WineWindow*)window wine_scaledContent:&a unscaled:&u]) continue;
++            if (pt.x >= CGRectGetMinX(u) && pt.x <= CGRectGetMaxX(u) &&
++                pt.y >= CGRectGetMinY(u) && pt.y <= CGRectGetMaxY(u))
++            {
++                pt.x = a.origin.x + (pt.x - a.origin.x) * a.size.width / u.size.width;
++                pt.y = a.origin.y + (pt.y - a.origin.y) * a.size.height / u.size.height;
++                return pt;
++            }
++        }
++        return pt;
++    }
++
++    /* a rect where Wine has it (a cursor clip) to the screen, if it lies in a scaled window */
++    + (CGRect) wine_scaleScreenRect:(CGRect)rect
++    {
++        CGPoint min, max;
++
++        if (CGRectIsInfinite(rect) || CGRectIsEmpty(rect)) return rect;
++        min = [self wine_scaleScreenPoint:CGPointMake(CGRectGetMinX(rect), CGRectGetMinY(rect))];
++        max = [self wine_scaleScreenPoint:CGPointMake(CGRectGetMaxX(rect), CGRectGetMaxY(rect))];
++        return CGRectMake(min.x, min.y, max.x - min.x, max.y - min.y);
++    }
++
+     - (NSSize) windowWillResize:(NSWindow*)sender toSize:(NSSize)frameSize
+     {
+         if ([self inLiveResize])
+@@ -3328,7 +3475,7 @@
+             query->resize_size.from_left = resizingFromLeft;
+             query->resize_size.from_top = resizingFromTop;
+ 
+-            if ([self.queue query:query timeout:0.1])
++            if (!scalesContent && [self.queue query:query timeout:0.1])
+             {
+                 rect = NSRectFromCGRect(cgrect_mac_from_win(query->resize_size.rect));
+                 rect = [self frameRectForContentRect:rect];
+@@ -3336,6 +3483,15 @@
+             }
+ 
+             macdrv_release_query(query);
++
++            if (lockedAspect.width >= 1)
++            {
++                NSRect content = [self contentRectForFrameRect:NSMakeRect(0, 0, frameSize.width, frameSize.height)];
++                NSSize now = [self contentRectForFrameRect:[self frame]].size;
++
++                content.size = scaled_drag_size(&scaledDrag, lockedAspect, now, content.size, [self contentMaxSize]);
++                frameSize = [self frameRectForContentRect:content].size;
++            }
+         }
+ 
+         return frameSize;
+@@ -3358,10 +3514,22 @@
+             [queue postEvent:event];
+             macdrv_release_event(event);
+         }
++        else if (scalesContent)
++        {
++            /* A scaled window (patch 011) is not resized, so the program gets no
++               WM_ENTERSIZEMOVE / WM_EXITSIZEMOVE: a game may rebuild its swap chain on them.
++               Only its min and max sizes are brought up to date. */
++            macdrv_query* query = macdrv_create_query();
++            query->type = QUERY_MIN_MAX_INFO;
++            query->window = (macdrv_window)[self retain];
++            [self.queue query:query timeout:0.5];
++            macdrv_release_query(query);
++        }
+         else
+             [self sendResizeStartQuery];
+ 
+         frameAtResizeStart = [self frame];
++        scaledDrag = (struct scaled_drag){ [self contentRectForFrameRect:frameAtResizeStart].size };
+         resizingFromLeft = resizingFromTop = FALSE;
+     }
+ 
+@@ -3824,6 +3992,7 @@
+         NSRect frame;
+ 
+         frame = [window contentRectForFrameRect:[window wine_fractionalFrame]];
++        frame = [window wine_unscaledContentRect:frame];
+         [[WineApplicationController sharedController] flipRect:&frame];
+         *out_frame = cgrect_win_from_mac(NSRectToCGRect(frame));
+     });
+@@ -4004,6 +4173,21 @@
+     });
+ }
+ 
++/***********************************************************************
++ *              macdrv_lock_window_aspect
++ *
++ * Keeps the window's content at its current aspect ratio during a drag, and from
++ * now on scales its picture instead of resizing the program's window.
++ */
++void macdrv_lock_window_aspect(macdrv_window w)
++{
++    WineWindow* window = (WineWindow*)w;
++
++    OnMainThread(^{
++        [window lockAspectToCurrentContent];
++    });
++}
++
+ /***********************************************************************
+  *              macdrv_create_view
+  *
+--- a/dlls/winemac.drv/macdrv_cocoa.h
++++ b/dlls/winemac.drv/macdrv_cocoa.h
+@@ -567,6 +567,7 @@
+ extern void macdrv_set_window_mask(macdrv_window w, CGRect rect);
+ extern void macdrv_give_cocoa_window_focus(macdrv_window w, bool activate);
+ extern void macdrv_set_window_min_max_sizes(macdrv_window w, CGSize min_size, CGSize max_size);
++extern void macdrv_lock_window_aspect(macdrv_window w);
+ extern macdrv_view macdrv_create_view(CGRect rect);
+ extern void macdrv_dispose_view(macdrv_view v);
+ extern void macdrv_set_view_frame(macdrv_view v, CGRect rect);
+--- /dev/null
++++ b/dlls/winemac.drv/scaled_drag.h
+@@ -0,0 +1,53 @@
++/* The size of a scaled window (patch 011) while the mouse drags one of its sides or corners. */
++
++#ifndef __WINE_MACDRV_SCALED_DRAG_H
++#define __WINE_MACDRV_SCALED_DRAG_H
++
++#include <math.h>
++#include <stdbool.h>
++#include <CoreGraphics/CoreGraphics.h>
++
++#define SCALED_WINDOW_MIN 0.5 /* the smallest a window gets, as a share of the program's size */
++
++struct scaled_drag
++{
++    CGSize start;   /* the window's size when the drag began */
++    char followed;  /* what the last step followed: 'w'idth, 'h'eight, or 0 before the first */
++};
++
++/* The size for one step, always at the program's aspect ratio.  macOS asks for a size at each
++ * step, but only part of it says where the mouse is: while a side is dragged, or a corner that
++ * is below the top of the Dock, macOS repeats the size the window has now in the other direction.
++ * Following that part would undo every step that makes the window smaller. */
++static inline CGSize scaled_drag_size(struct scaled_drag *drag, CGSize program, CGSize now, CGSize asked, CGSize max)
++{
++    double scale = fmin(drag->start.width / program.width, drag->start.height / program.height);
++    double x = (asked.width - drag->start.width) / program.width;
++    double y = (asked.height - drag->start.height) / program.height;
++    bool width = fabs(asked.width - now.width) >= 1, height = fabs(asked.height - now.height) >= 1;
++
++    if (!width && !height) return now;
++    if (width && !height && drag->followed != 'h')
++    {
++        scale += x;
++        drag->followed = 'w';
++    }
++    else if (height && !width && drag->followed != 'w')
++    {
++        scale += y;
++        drag->followed = 'h';
++    }
++    else
++    {
++        /* A corner follows the direction the mouse has moved further, or the sum if one makes the
++         * window larger and the other smaller, so that the size never jumps from one to the other. */
++        scale += fmax(fmax(x, y), 0) + fmin(fmin(x, y), 0);
++        drag->followed = fabs(x) > fabs(y) ? 'w' : 'h';
++    }
++
++    scale = fmin(scale, fmin(max.width / program.width, max.height / program.height));
++    scale = fmax(scale, SCALED_WINDOW_MIN);
++    return CGSizeMake(floor(program.width * scale + 0.5), floor(program.height * scale + 0.5));
++}
++
++#endif /* __WINE_MACDRV_SCALED_DRAG_H */
+--- a/dlls/winemac.drv/window.c
++++ b/dlls/winemac.drv/window.c
+@@ -87,6 +87,35 @@
+ }
+ 
+ 
++/* AllowResize (y or 1) in that key: the process's main window can be resized, zoomed (Window > Fill)
++ * and made full screen from the Mac side even though its Windows style does not allow it, and a
++ * size the user chose is not cut back to MaxWidth/MaxHeight.  Only the window's picture is scaled:
++ * the Win32 window keeps its size, and the program gets no WM_SIZE for it. */
++static BOOL is_resize_allowed_process(void)
++{
++    static int allowed = -1;
++    static const WCHAR allow_resizeW[] = {'A','l','l','o','w','R','e','s','i','z','e',0};
++    char buffer[256];
++    KEY_VALUE_PARTIAL_INFORMATION *info = (void *)buffer;
++    HKEY key;
++
++    if (allowed != -1) return allowed;
++    allowed = FALSE;
++    if (!(key = open_app_mac_driver_key())) return allowed;
++    if (query_reg_value(key, allow_resizeW, info, sizeof(buffer)) &&
++        info->Type == REG_SZ && info->DataLength >= sizeof(WCHAR))
++    {
++        WCHAR c = ((WCHAR *)info->Data)[0];
++        allowed = (c == 'y' || c == 'Y' || c == 't' || c == 'T' || c == '1');
++    }
++    NtClose(key);
++    return allowed;
++}
++
++/* TRUE while a frame change that came from Cocoa (the user dragged, zoomed or went full screen) is
++ * being applied to the Win32 window. */
++static BOOL cocoa_frame_change;
++
+ static pthread_mutex_t win_data_mutex;
+ static CFMutableDictionaryRef win_datas;
+ static double registry_fraction(const WCHAR *value)
+@@ -206,6 +235,11 @@
+             if (style & WS_MINIMIZEBOX) wf.minimize_button = TRUE;
+             if (style & WS_MAXIMIZEBOX) wf.maximize_button = TRUE;
+             if (ex_style & WS_EX_TOOLWINDOW) wf.utility = TRUE;
++            if (!wf.utility && is_resize_allowed_process())
++            {
++                wf.resizable = TRUE;
++                wf.maximize_button = TRUE;
++            }
+         }
+     }
+     if (style & WS_THICKFRAME)
+@@ -523,6 +557,15 @@
+     TRACE("app's ptMaxSize %s ptMaxPosition %s ptMinTrackSize %s ptMaxTrackSize %s\n", wine_dbgstr_point(&minmax.ptMaxSize),
+           wine_dbgstr_point(&minmax.ptMaxPosition), wine_dbgstr_point(&minmax.ptMinTrackSize), wine_dbgstr_point(&minmax.ptMaxTrackSize));
+ 
++    /* AllowResize: this runs before a resize, zoom or full screen starts, so it is where the window
++     * begins to be scaled instead.  Only the first call does anything. */
++    if (is_resize_allowed_process() && (style & WS_CAPTION) == WS_CAPTION && !(style & (WS_MINIMIZE | WS_MAXIMIZE)) &&
++        !(exstyle & WS_EX_TOOLWINDOW) && (data = get_win_data(hwnd)))
++    {
++        if (data->cocoa_window && !data->minimized) macdrv_lock_window_aspect(data->cocoa_window);
++        release_win_data(data);
++    }
++
+     /* if the app didn't change the values, adapt them for the window's monitor */
+     if ((monitor = NtUserMonitorFromWindow(hwnd, MONITOR_DEFAULTTOPRIMARY)))
+     {
+@@ -914,7 +957,7 @@
+         if (frame.size.width < 1 || frame.size.height < 1)
+             frame.size.width = frame.size.height = 1;
+ 
+-        if (!fit_cocoa_window_frame(data, &frame))
++        if ((cocoa_frame_change && is_resize_allowed_process()) || !fit_cocoa_window_frame(data, &frame))
+             macdrv_set_cocoa_window_frame(data->cocoa_window, &frame);
+     }
+ 
+@@ -1972,7 +2015,9 @@
+         bool send_sizemove = !event->window_frame_changed.in_resize && !being_dragged && !event->window_frame_changed.skip_size_move_loop;
+         if (send_sizemove)
+             send_message(hwnd, WM_ENTERSIZEMOVE, 0, 0);
++        cocoa_frame_change = TRUE;
+         NtUserSetRawWindowPos(hwnd, rect, flags, FALSE);
++        cocoa_frame_change = FALSE;
+         if (send_sizemove)
+             send_message(hwnd, WM_EXITSIZEMOVE, 0, 0);
+     }

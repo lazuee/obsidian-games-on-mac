@@ -84,7 +84,6 @@ private extension Installer {
         let exe = installer.locations.prefix.appending(path: "drive_c/obs_launcher.exe")
         let command = try installer.engineWine.command(for: .launcher(executable: exe))
         #expect(command.environment["WINEDEBUG"] == "+seh")
-        #expect(command.environment["WINE_MAC_LAUNCHER_VERSION"] == "1.2.3")
         // Check for Updates… opens the Dockless helper inside the installed app, not the app itself.
         #expect(command.environment["WINE_MAC_UPDATE_APP"]
             == installer.build.installedApp.appending(path: "Contents/Helpers/Obsidian Games Helper.app").path)

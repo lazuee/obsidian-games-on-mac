@@ -1,0 +1,195 @@
+Borderless windows use the app's own title bar and controls instead of
+adding a second Cocoa title bar in Wine, and never show the Windows frame.
+
+A process is borderless if BorderLess is y in its own Mac Driver key,
+HKCU\Software\Wine\AppDefaults\<exe>\Mac Driver.
+
+Its Cocoa title bar is removed, and its client view is stretched over the whole Cocoa window
+so Wine's own non-client painting (the white frame and the blue caption of the Windows window)
+stays hidden behind it.  Until the app creates its first client view, and again when that view
+goes away on close, the left, bottom and right frame lines would show through.
+
+So an opaque black view sits under all the client views, filling the content view.  It is
+created together with the Cocoa window (and again, harmlessly, on client view update), and it
+is added synchronously on the main thread so it exists before the window is first shown.  It
+hides the window's own surface for good.  Only borderless windows get it; it takes no mouse
+events.
+
+--- a/dlls/winemac.drv/cocoa_window.m
++++ b/dlls/winemac.drv/cocoa_window.m
+@@ -3640,6 +3640,60 @@
+ }
+ 
+ /***********************************************************************
++ *              WineBorderlessCoverView
++ *
++ * An opaque black view under a borderless window's client views.  It
++ * covers the window's own surface, where Windows paints its frame.
++ */
++@interface WineBorderlessCoverView : NSView
++@end
++
++@implementation WineBorderlessCoverView
++
++- (BOOL) isOpaque { return YES; }
++- (BOOL) acceptsFirstResponder { return NO; }
++- (NSView*) hitTest:(NSPoint)point { return nil; }
++
++- (void) drawRect:(NSRect)dirtyRect
++{
++    [[NSColor blackColor] setFill];
++    NSRectFill(dirtyRect);
++}
++
++@end
++
++/***********************************************************************
++ *              macdrv_ensure_borderless_cover
++ *
++ * Adds the black cover view to the window's content view, below all of
++ * its other views, unless it is there already.  Runs synchronously on the
++ * main thread so the cover exists before the window is first shown.
++ */
++void macdrv_ensure_borderless_cover(macdrv_window w)
++{
++@autoreleasepool
++{
++    WineWindow* window = (WineWindow*)w;
++
++    OnMainThread(^{
++        NSView* content = [window contentView];
++        WineBorderlessCoverView* cover;
++
++        if (!content) return;
++        for (NSView* subview in [content subviews])
++            if ([subview isKindOfClass:[WineBorderlessCoverView class]]) return;
++
++        cover = [[WineBorderlessCoverView alloc] initWithFrame:[content bounds]];
++        [cover setAutoresizingMask:NSViewWidthSizable | NSViewHeightSizable];
++        [cover setWantsLayer:YES];
++        [[cover layer] setBackgroundColor:CGColorGetConstantColor(kCGColorBlack)];
++        [content addSubview:cover positioned:NSWindowBelow relativeTo:nil];
++        [cover release];
++    });
++}
++}
++
++/***********************************************************************
+  *              macdrv_get_cocoa_window_frame
+  *
+  * Gets the frame of a Cocoa window.
+--- a/dlls/winemac.drv/macdrv_cocoa.h
++++ b/dlls/winemac.drv/macdrv_cocoa.h
+@@ -537,6 +537,7 @@
+         macdrv_window next, bool activate);
+ extern void macdrv_hide_cocoa_window(macdrv_window w);
+ extern void macdrv_set_cocoa_window_frame(macdrv_window w, const CGRect* new_frame);
++extern void macdrv_ensure_borderless_cover(macdrv_window w);
+ extern void macdrv_get_cocoa_window_frame(macdrv_window w, CGRect* out_frame);
+ extern void macdrv_set_cocoa_parent_window(macdrv_window w, macdrv_window parent);
+ extern void macdrv_window_set_color_image(macdrv_window w, CGImageRef image, CGRect rect, CGRect dirty);
+--- a/dlls/winemac.drv/window.c
++++ b/dlls/winemac.drv/window.c
+@@ -39,7 +39,54 @@
+ 
+ WINE_DEFAULT_DEBUG_CHANNEL(macdrv);
+ 
++/* HKCU\Software\Wine\AppDefaults\<this exe>\Mac Driver, where the Mac driver's per-application
++ * options live (the same key setup_options() reads).  NULL if the process has none. */
++static HKEY open_app_mac_driver_key(void)
++{
++    static const char prefix[] = "Software\\Wine\\AppDefaults\\";
++    static const char suffix[] = "\\Mac Driver";
++    WCHAR *name, *basename;
++    char path[256];
++    size_t len = sizeof(prefix) - 1, i;
+ 
++    name = NtCurrentTeb()->Peb->ProcessParameters->ImagePathName.Buffer;
++    if (!name) return NULL;
++    basename = wcsrchr(name, '\\');
++    basename = basename ? basename + 1 : name;
++
++    memcpy(path, prefix, len);
++    for (i = 0; basename[i]; i++)
++    {
++        if (basename[i] >= 0x80 || len + sizeof(suffix) >= sizeof(path)) return NULL;
++        path[len++] = basename[i];
++    }
++    memcpy(path + len, suffix, sizeof(suffix));
++    return open_hkcu_key(path);
++}
++
++/* BorderLess (y or 1) in that key: the process draws its own title bar and controls. */
++static BOOL is_borderless_process(void)
++{
++    static int borderless = -1;
++    static const WCHAR borderlessW[] = {'B','o','r','d','e','r','L','e','s','s',0};
++    char buffer[256];
++    KEY_VALUE_PARTIAL_INFORMATION *info = (void *)buffer;
++    HKEY key;
++
++    if (borderless != -1) return borderless;
++    borderless = FALSE;
++    if (!(key = open_app_mac_driver_key())) return borderless;
++    if (query_reg_value(key, borderlessW, info, sizeof(buffer)) &&
++        info->Type == REG_SZ && info->DataLength >= sizeof(WCHAR))
++    {
++        WCHAR c = ((WCHAR *)info->Data)[0];
++        borderless = (c == 'y' || c == 'Y' || c == 't' || c == 'T' || c == '1');
++    }
++    NtClose(key);
++    return borderless;
++}
++
++
+ static pthread_mutex_t win_data_mutex;
+ static CFMutableDictionaryRef win_datas;
+ 
+@@ -90,7 +137,7 @@
+     if ((style & WS_CAPTION) == WS_CAPTION && !(ex_style & WS_EX_LAYERED))
+     {
+         wf.shadow = TRUE;
+-        if (!shaped)
++        if (!shaped && !is_borderless_process())
+         {
+             wf.title_bar = TRUE;
+             if (style & WS_SYSMENU) wf.close_button = TRUE;
+@@ -517,6 +564,11 @@
+     data->cocoa_window = macdrv_create_cocoa_window(&wf, frame, data->hwnd, thread_data->queue);
+     if (!data->cocoa_window) goto done;
+ 
++    /* Hide the Windows frame from the moment the window exists, not only once the
++     * app's client view has been created (which can take a long time). */
++    if (is_borderless_process() && (style & WS_CAPTION) == WS_CAPTION)
++        macdrv_ensure_borderless_cover(data->cocoa_window);
++
+     set_cocoa_window_properties(data);
+ 
+     /* set the window text */
+@@ -1180,11 +1232,22 @@
+ 
+     TRACE("%s\n", debugstr_client_surface(client));
+ 
+-    NtUserGetClientRect(hwnd, &rect, NtUserGetWinMonitorDpi(hwnd, MDT_RAW_DPI));
+-    NtUserMapWindowPoints(hwnd, toplevel, (POINT *)&rect, 2, NtUserGetWinMonitorDpi(toplevel, MDT_RAW_DPI));
+-
+     if (!(data = get_win_data(toplevel))) return;
+-    OffsetRect(&rect, data->rects.client.left - data->rects.visible.left, data->rects.client.top - data->rects.visible.top);
++    if (is_borderless_process())
++    {
++        /* The Windows caption remains in the style, but its Cocoa counterpart is absent. */
++        /* Keep the Windows frame, painted into the window's own surface, hidden for good. */
++        if (data->cocoa_window) macdrv_ensure_borderless_cover(data->cocoa_window);
++
++        SetRect(&rect, 0, 0, data->rects.visible.right - data->rects.visible.left,
++                data->rects.visible.bottom - data->rects.visible.top);
++    }
++    else
++    {
++        NtUserGetClientRect(hwnd, &rect, NtUserGetWinMonitorDpi(hwnd, MDT_RAW_DPI));
++        NtUserMapWindowPoints(hwnd, toplevel, (POINT *)&rect, 2, NtUserGetWinMonitorDpi(toplevel, MDT_RAW_DPI));
++        OffsetRect(&rect, data->rects.client.left - data->rects.visible.left, data->rects.client.top - data->rects.visible.top);
++    }
+     macdrv_set_view_frame(surface->cocoa_view, cgrect_from_rect(rect));
+     macdrv_set_view_superview(surface->cocoa_view, toplevel == hwnd ? NULL : data->client_view, data->cocoa_window, NULL, NULL);
+     release_win_data(data);

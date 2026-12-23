@@ -29,7 +29,7 @@ package enum BundleInfo {
     /// from the version tag, without the `.zip` extension.
     package static func releaseZip(version: String) -> String { "Obsidian-Games-\(version)" }
 
-    /// The launcher's Check for Updates… (patch 028) and Clear Data… (patch 034) open this app.
+    /// The launcher's Check for Updates… and Clear Data… (patch 027) open this app.
     /// Its Info.plist keeps it out of the Dock from launch on, which the main app cannot do for itself.
     package static func helper(in app: URL) -> URL {
         app.appending(path: "Contents/Helpers/\(appName) Helper.app")

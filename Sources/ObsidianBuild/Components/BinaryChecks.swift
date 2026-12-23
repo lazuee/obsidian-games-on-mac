@@ -85,7 +85,7 @@ extension ComponentBuilder {
             throw Failure("Stock imports or sections differ from the engine for \(stock.path).")
         }
         if component == .winemac {
-            // Patches 007, 019 and 036 add these imports. Compare multisets, not sets.
+            // Patches 006, 019 and 036 add these imports. Compare multisets, not sets.
             var extra = after
             for symbol in before {
                 guard let index = extra.firstIndex(of: symbol) else { throw Failure("Lost import: \(symbol).") }

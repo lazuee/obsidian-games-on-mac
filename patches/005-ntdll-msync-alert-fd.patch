@@ -1,3 +1,8 @@
+Don't close another file when a thread exits with msync on.
+
+With msync, alert_fd holds the shared-memory index of the thread's alert object, not a file
+descriptor.  Closing it on thread exit closed whatever file had that number.
+
 --- a/dlls/ntdll/unix/thread.c
 +++ b/dlls/ntdll/unix/thread.c
 @@ -76,6 +76,7 @@

@@ -141,7 +141,7 @@ struct AppBuilder {
             "NSDesktopFolderUsageDescription": BundleInfo.desktopUsage,
             "NSMicrophoneUsageDescription": BundleInfo.microphoneUsage,
             "NSHumanReadableCopyright": BundleInfo.copyright,
-            // Only the launcher's Check for Updates… (patch 028) starts Sparkle.
+            // Only the launcher's Check for Updates… (patch 027) starts Sparkle.
             "SUFeedURL": BundleInfo.feedURL, "SUPublicEDKey": BundleInfo.updateKey,
             "SUEnableAutomaticChecks": false, "SUVerifyUpdateBeforeExtraction": true,
         ]

@@ -1,7 +1,7 @@
 import Foundation
 
 enum ResourceSync {
-    // Patch 028 invokes the new app's build.sh and mirrors these files before
+    // The old patch 028 updater invokes the new app's build.sh and mirrors these files before
     // relaunching. Manual Sync should leave the same bottle as the updater.
     static let folders = ["prebuilt", "scripts"]
 

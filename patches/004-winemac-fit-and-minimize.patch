@@ -11,129 +11,6 @@ A frame within 2 points of the limit is not fitted again: Wine's integer window 
 under a pixel larger than the fitted Cocoa frame, so every sync of a window already at the
 limit (each step of a drag) re-centered it and shrank it a little, and it never moved.
 
---- a/dlls/winemac.drv/window.c
-+++ b/dlls/winemac.drv/window.c
-@@ -96,6 +96,68 @@
- 
- static pthread_mutex_t win_data_mutex;
- static CFMutableDictionaryRef win_datas;
-+static double registry_fraction(const WCHAR *value)
-+{
-+    double result = 0;
-+    double divisor = 1;
-+    BOOL fraction = FALSE;
-+
-+    while (*value)
-+    {
-+        if (*value == '.')
-+        {
-+            fraction = TRUE;
-+            value++;
-+            continue;
-+        }
-+        if (*value < '0' || *value > '9') return 0;
-+        if (fraction) divisor *= 10;
-+        result = result * 10 + (*value - '0');
-+        value++;
-+    }
-+    return fraction ? result / divisor : result;
-+}
-+
-+static BOOL get_window_size_limit(double *width, double *height)
-+{
-+    static const WCHAR max_widthW[] = {'M','a','x','W','i','d','t','h',0};
-+    static const WCHAR max_heightW[] = {'M','a','x','H','e','i','g','h','t',0};
-+    char buffer[256];
-+    KEY_VALUE_PARTIAL_INFORMATION *info = (void *)buffer;
-+    HKEY key;
-+
-+    /* MaxWidth and MaxHeight (fractions of the visible area) in the process's own
-+     * HKCU\Software\Wine\AppDefaults\<exe>\Mac Driver key */
-+    if (!(key = open_app_mac_driver_key())) return FALSE;
-+    if (!query_reg_value(key, max_widthW, info, sizeof(buffer)) ||
-+        info->Type != REG_SZ || info->DataLength < sizeof(WCHAR))
-+    {
-+        NtClose(key);
-+        return FALSE;
-+    }
-+    *width = registry_fraction((WCHAR *)info->Data);
-+    if (!query_reg_value(key, max_heightW, info, sizeof(buffer)) ||
-+        info->Type != REG_SZ || info->DataLength < sizeof(WCHAR))
-+    {
-+        NtClose(key);
-+        return FALSE;
-+    }
-+    *height = registry_fraction((WCHAR *)info->Data);
-+    NtClose(key);
-+    return *width > 0 && *width <= 1 && *height > 0 && *height <= 1;
-+}
-+
-+/* Fit the frame Windows asked for to the configured share of the visible area
-+ * of its screen.  Returns TRUE if the fitted frame was applied to the Cocoa
-+ * window; the frame is then written exactly once, so neither the Cocoa frame
-+ * nor Wine's stored frame ever passes through the unfitted size. */
-+static BOOL fit_cocoa_window_frame(struct macdrv_win_data *data, const CGRect *frame)
-+{
-+    double max_width, max_height;
-+
-+    if (!get_window_size_limit(&max_width, &max_height)) return FALSE;
-+    return macdrv_fit_cocoa_window_frame(data->cocoa_window, frame, max_width, max_height) != 0;
-+}
- 
- static unsigned int activate_on_focus_time;
- 
-@@ -571,6 +633,7 @@
-     data->cocoa_window = macdrv_create_cocoa_window(&wf, frame, data->hwnd, thread_data->queue);
-     if (!data->cocoa_window) goto done;
- 
-+    fit_cocoa_window_frame(data, &frame);
-     set_cocoa_window_properties(data);
- 
-     /* set the window text */
-@@ -843,12 +906,18 @@
-     if (data->cocoa_window)
-     {
-         if (data->minimized) return;
-+        /* data->minimized is only set once set_cocoa_window_properties() has asked
-+         * Cocoa to miniaturize, which is after this function runs.  While Windows
-+         * minimizes, its rect is the iconic one at -32000,-32000.  Leave the Cocoa
-+         * frame alone so AppKit animates the window as it is actually displayed. */
-+        if (NtUserGetWindowLongW(data->hwnd, GWL_STYLE) & WS_MINIMIZE) return;
- 
-         constrain_window_frame(&frame.origin, &frame.size);
-         if (frame.size.width < 1 || frame.size.height < 1)
-             frame.size.width = frame.size.height = 1;
- 
--        macdrv_set_cocoa_window_frame(data->cocoa_window, &frame);
-+        if (!fit_cocoa_window_frame(data, &frame))
-+            macdrv_set_cocoa_window_frame(data->cocoa_window, &frame);
-     }
- 
-     if (old_rects &&
-@@ -1235,6 +1304,13 @@
-     TRACE("%s\n", debugstr_client_surface(client));
- 
-     if (!(data = get_win_data(toplevel))) return;
-+    /* While Windows minimizes the window, its rects shrink to the iconic ones.
-+     * Keep the view at the size it was displayed at until the window is restored. */
-+    if (data->minimized || (NtUserGetWindowLongW(toplevel, GWL_STYLE) & WS_MINIMIZE))
-+    {
-+        release_win_data(data);
-+        return;
-+    }
-     if (is_borderless_process())
-     {
-         /* The Windows caption remains in the style, but its Cocoa counterpart is absent. */
---- a/dlls/winemac.drv/macdrv_cocoa.h
-+++ b/dlls/winemac.drv/macdrv_cocoa.h
-@@ -537,6 +537,7 @@
-         macdrv_window next, bool activate);
- extern void macdrv_hide_cocoa_window(macdrv_window w);
- extern void macdrv_set_cocoa_window_frame(macdrv_window w, const CGRect* new_frame);
-+extern int macdrv_fit_cocoa_window_frame(macdrv_window w, const CGRect *new_frame, double max_width, double max_height);
- extern void macdrv_get_cocoa_window_frame(macdrv_window w, CGRect* out_frame);
- extern void macdrv_set_cocoa_parent_window(macdrv_window w, macdrv_window parent);
- extern void macdrv_window_set_color_image(macdrv_window w, CGImageRef image, CGRect rect, CGRect dirty);
 --- a/dlls/winemac.drv/cocoa_window.m
 +++ b/dlls/winemac.drv/cocoa_window.m
 @@ -3640,6 +3640,86 @@
@@ -220,6 +97,130 @@ limit (each step of a drag) re-centered it and shrank it a little, and it never 
 +}
 +
 +/***********************************************************************
-  *              macdrv_get_cocoa_window_frame
+  *              WineBorderlessCoverView
   *
-  * Gets the frame of a Cocoa window.
+  * An opaque black view under a borderless window's client views.  It
+--- a/dlls/winemac.drv/macdrv_cocoa.h
++++ b/dlls/winemac.drv/macdrv_cocoa.h
+@@ -538,6 +538,7 @@
+ extern void macdrv_hide_cocoa_window(macdrv_window w);
+ extern void macdrv_set_cocoa_window_frame(macdrv_window w, const CGRect* new_frame);
+ extern void macdrv_ensure_borderless_cover(macdrv_window w);
++extern int macdrv_fit_cocoa_window_frame(macdrv_window w, const CGRect *new_frame, double max_width, double max_height);
+ extern void macdrv_get_cocoa_window_frame(macdrv_window w, CGRect* out_frame);
+ extern void macdrv_set_cocoa_parent_window(macdrv_window w, macdrv_window parent);
+ extern void macdrv_window_set_color_image(macdrv_window w, CGImageRef image, CGRect rect, CGRect dirty);
+--- a/dlls/winemac.drv/window.c
++++ b/dlls/winemac.drv/window.c
+@@ -89,7 +89,69 @@
+ 
+ static pthread_mutex_t win_data_mutex;
+ static CFMutableDictionaryRef win_datas;
++static double registry_fraction(const WCHAR *value)
++{
++    double result = 0;
++    double divisor = 1;
++    BOOL fraction = FALSE;
+ 
++    while (*value)
++    {
++        if (*value == '.')
++        {
++            fraction = TRUE;
++            value++;
++            continue;
++        }
++        if (*value < '0' || *value > '9') return 0;
++        if (fraction) divisor *= 10;
++        result = result * 10 + (*value - '0');
++        value++;
++    }
++    return fraction ? result / divisor : result;
++}
++
++static BOOL get_window_size_limit(double *width, double *height)
++{
++    static const WCHAR max_widthW[] = {'M','a','x','W','i','d','t','h',0};
++    static const WCHAR max_heightW[] = {'M','a','x','H','e','i','g','h','t',0};
++    char buffer[256];
++    KEY_VALUE_PARTIAL_INFORMATION *info = (void *)buffer;
++    HKEY key;
++
++    /* MaxWidth and MaxHeight (fractions of the visible area) in the process's own
++     * HKCU\Software\Wine\AppDefaults\<exe>\Mac Driver key */
++    if (!(key = open_app_mac_driver_key())) return FALSE;
++    if (!query_reg_value(key, max_widthW, info, sizeof(buffer)) ||
++        info->Type != REG_SZ || info->DataLength < sizeof(WCHAR))
++    {
++        NtClose(key);
++        return FALSE;
++    }
++    *width = registry_fraction((WCHAR *)info->Data);
++    if (!query_reg_value(key, max_heightW, info, sizeof(buffer)) ||
++        info->Type != REG_SZ || info->DataLength < sizeof(WCHAR))
++    {
++        NtClose(key);
++        return FALSE;
++    }
++    *height = registry_fraction((WCHAR *)info->Data);
++    NtClose(key);
++    return *width > 0 && *width <= 1 && *height > 0 && *height <= 1;
++}
++
++/* Fit the frame Windows asked for to the configured share of the visible area
++ * of its screen.  Returns TRUE if the fitted frame was applied to the Cocoa
++ * window; the frame is then written exactly once, so neither the Cocoa frame
++ * nor Wine's stored frame ever passes through the unfitted size. */
++static BOOL fit_cocoa_window_frame(struct macdrv_win_data *data, const CGRect *frame)
++{
++    double max_width, max_height;
++
++    if (!get_window_size_limit(&max_width, &max_height)) return FALSE;
++    return macdrv_fit_cocoa_window_frame(data->cocoa_window, frame, max_width, max_height) != 0;
++}
++
+ static unsigned int activate_on_focus_time;
+ 
+ 
+@@ -569,6 +631,7 @@
+     if (is_borderless_process() && (style & WS_CAPTION) == WS_CAPTION)
+         macdrv_ensure_borderless_cover(data->cocoa_window);
+ 
++    fit_cocoa_window_frame(data, &frame);
+     set_cocoa_window_properties(data);
+ 
+     /* set the window text */
+@@ -841,12 +904,18 @@
+     if (data->cocoa_window)
+     {
+         if (data->minimized) return;
++        /* data->minimized is only set once set_cocoa_window_properties() has asked
++         * Cocoa to miniaturize, which is after this function runs.  While Windows
++         * minimizes, its rect is the iconic one at -32000,-32000.  Leave the Cocoa
++         * frame alone so AppKit animates the window as it is actually displayed. */
++        if (NtUserGetWindowLongW(data->hwnd, GWL_STYLE) & WS_MINIMIZE) return;
+ 
+         constrain_window_frame(&frame.origin, &frame.size);
+         if (frame.size.width < 1 || frame.size.height < 1)
+             frame.size.width = frame.size.height = 1;
+ 
+-        macdrv_set_cocoa_window_frame(data->cocoa_window, &frame);
++        if (!fit_cocoa_window_frame(data, &frame))
++            macdrv_set_cocoa_window_frame(data->cocoa_window, &frame);
+     }
+ 
+     if (old_rects &&
+@@ -1233,6 +1302,13 @@
+     TRACE("%s\n", debugstr_client_surface(client));
+ 
+     if (!(data = get_win_data(toplevel))) return;
++    /* While Windows minimizes the window, its rects shrink to the iconic ones.
++     * Keep the view at the size it was displayed at until the window is restored. */
++    if (data->minimized || (NtUserGetWindowLongW(toplevel, GWL_STYLE) & WS_MINIMIZE))
++    {
++        release_win_data(data);
++        return;
++    }
+     if (is_borderless_process())
+     {
+         /* The Windows caption remains in the style, but its Cocoa counterpart is absent. */
