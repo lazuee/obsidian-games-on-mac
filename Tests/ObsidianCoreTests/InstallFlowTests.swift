@@ -42,7 +42,8 @@ private func withGame(_ body: (Installer, FakeWine) throws -> Void) throws {
         let locations = installer.locations
         let engine = locations.home.appending(path: "engine")
         try Files.fm.copyItem(at: locations.engine.root, to: engine)
-        let launcher = Registry(locations).launcher
+        let system = locations.prefix.appending(path: "system.reg")
+        let computer = try #require(system.text), launcher = Registry(locations).launcher
         try installer.perform(.uninstall)
         #expect(!locations.bottle.exists)
 
@@ -53,13 +54,14 @@ private func withGame(_ body: (Installer, FakeWine) throws -> Void) throws {
 
         #expect(wine.plans.filter { $0 == "setup" }.count == 1)
         #expect(installer.status().ready)
-        // The launcher finds its own entries.
+        // The launcher finds the PC it signed in on, and its own entries.
+        #expect(system.isLink && system.text == computer)
         let registry = Registry(locations)
         #expect(registry.version == "1.0.0")
         #expect(registry.gameFolder?.appending(path: "x64/ros64.exe").text == "MZ game")
         let error = #expect(throws: FakeWine.Launched.self) { try installer.launch(from: .helper) }
         guard case .launcher(let exe) = error?.plan else { Issue.record("Expected the launcher plan"); return }
-        #expect(exe.physicalPath == launcher?.physicalPath)
+        #expect(exe == launcher)
     }
 }
 
@@ -189,27 +191,34 @@ private func moveBack(_ folder: SharedFolder) throws {
     try Files.fm.moveItem(at: folder.mac, to: folder.windows)
 }
 
+private func moveBack(_ registry: SharedRegistry) throws {
+    for name in SharedRegistry.names { try Files.copy(registry.mac.appending(path: name), to: registry.windows.appending(path: name)) }
+    try Files.fm.removeItem(at: registry.mac)
+}
+
 @Test func anOlderInstallMovesOutOfTheBottleWhenItOpens() throws {
     try withGame { installer, wine in
-        let programs = SharedData(locations: installer.locations).programs
+        let shared = SharedData(locations: installer.locations), programs = shared.programs
         try moveBack(programs)
+        try moveBack(shared.registry)
         #expect(installer.status().ready)
 
         // Not under a running game, whose paths would break for a moment.
         wine.running = [4242]
         #expect(throws: FakeWine.Launched.self) { try installer.launch(from: .helper) }
-        #expect(programs.inPrefix && !programs.mac.exists)
+        #expect(programs.inPrefix && !programs.mac.exists && !shared.registry.mac.exists)
 
         // Nor when there is no telling whether one runs.
         wine.running = []
         wine.processesReadable = false
         #expect(throws: FakeWine.Launched.self) { try installer.launch(from: .helper) }
-        #expect(programs.inPrefix)
+        #expect(programs.inPrefix && !shared.registry.mac.exists)
 
         wine.processesReadable = true
         #expect(throws: FakeWine.Launched.self) { try installer.launch(from: .helper) }
         #expect(programs.windows.isLink)
         #expect(programs.mac.appending(path: "RosOrigin/obs_launcher.exe").text == "MZ launcher")
+        #expect(SharedRegistry.names.allSatisfy { shared.registry.windows.appending(path: $0).isLink })
         #expect(installer.status().ready)
     }
 }

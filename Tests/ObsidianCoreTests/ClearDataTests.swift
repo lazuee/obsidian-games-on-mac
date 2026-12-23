@@ -54,15 +54,21 @@ private func withData(_ body: (Installer, Locations) throws -> Void) throws {
     func check(_ remove: (Installer) throws -> Void, linked: Bool) throws {
         try withData { installer, locations in
             let shared = SharedData(locations: locations)
+            let system = shared.registry.mac.appending(path: "system.reg"), computer = system.text
             if !linked {
                 // As earlier releases left them: all of it in the prefix itself.
                 for folder in shared.folders {
                     try Files.removeFile(folder.windows)
                     try Files.fm.moveItem(at: folder.mac, to: folder.windows)
                 }
+                for name in SharedRegistry.names {
+                    try Files.copy(shared.registry.mac.appending(path: name), to: shared.registry.windows.appending(path: name))
+                }
+                try Files.fm.removeItem(at: shared.registry.mac)
             }
             try remove(installer)
             #expect(!locations.bottle.exists)
+            #expect(system.text == computer && computer?.contains("MachineGuid") == true)
             #expect(shared.account.mac.appending(path: "settings.json").text == "signed in")
             #expect(shared.programs.mac.appending(path: "Launcher/obs_launcher.exe").text == "MZ launcher")
             // The game only needs an engine again.
@@ -92,6 +98,18 @@ private func withData(_ body: (Installer, Locations) throws -> Void) throws {
             #expect(!locations.ready.exists && !installer.status().game)
             #expect(installer.engine.issue == nil && Prefix.isIntel(locations.prefix))
             #expect(shared.account.windows.appending(path: "settings.json").text == "signed in")
+        }
+    }
+}
+
+@Test func theRegistryGoesWithTheLastOfTheEngineAndTheGame() throws {
+    for order in [[DataItem.engine, .game], [.game, .engine]] {
+        try withData { installer, locations in
+            let registry = SharedData(locations: locations).registry.mac
+            try installer.perform(.clearData([order[0]]))
+            #expect(SharedRegistry.isValid(registry.appending(path: "system.reg")))
+            try installer.perform(.clearData([order[1]]))
+            #expect(!registry.exists)
         }
     }
 }
@@ -131,7 +149,7 @@ private func withData(_ body: (Installer, Locations) throws -> Void) throws {
             try Files.write("", to: folder.appending(path: ".DS_Store"))
         }
         try installer.perform(.clearData([.engine]))
-        #expect(!shared.gameRoot.exists && !shared.account.mac.exists)
+        #expect(!shared.gameRoot.exists && !shared.account.mac.exists && !shared.registry.mac.exists)
     }
 }
 
@@ -149,7 +167,7 @@ private func withData(_ body: (Installer, Locations) throws -> Void) throws {
             #expect(!locations.bottle.exists && !installer.status().game)
 
             try Files.fm.moveItem(at: unplugged, to: disk)
-            #expect(installer.status().game)
+            #expect(installer.status().game && shared.registry.mac.exists)
         }
     }
 }

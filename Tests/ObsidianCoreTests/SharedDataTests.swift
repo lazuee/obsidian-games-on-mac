@@ -68,6 +68,96 @@ private func withShared(_ body: (SharedData, Locations) throws -> Void) throws {
     try check(removing: true)
 }
 
+/// A registry file Wine can load, told apart by `id`.
+private func registry(_ id: String) -> String { "WINE REGISTRY Version 2\n\n#arch=win64\n\n\"Id\"=\"\(id)\"\n" }
+
+@Test func theRegistryIsLinkedOutOfTheBottle() throws {
+    try withShared { data, locations in
+        let names = ["system.reg", "user.reg", "userdef.reg"]
+        for name in names { try Files.write(registry(name), to: locations.inPrefix(name)) }
+        for _ in 1...2 {
+            try data.link()
+            for name in names {
+                #expect(locations.inPrefix(name).isLink)
+                #expect(locations.outside("registry/\(name)").text == registry(name))
+            }
+            #expect(try Files.fm.contentsOfDirectory(atPath: locations.outside("registry").path).sorted() == names)
+        }
+        // The app may start Wine before it links again, so the links can't depend on the path.
+        let moved = locations.home.appending(path: "Moved")
+        try Files.fm.moveItem(at: locations.support, to: moved)
+        for name in names {
+            #expect(moved.appending(path: "bottle.app/Contents/Resources/prefix/\(name)").text == registry(name))
+        }
+    }
+}
+
+@Test func theRegistryInUseReplacesAnOlderOne() throws {
+    func check(removing: Bool) throws {
+        try withShared { data, locations in
+            let kept = locations.outside("registry/user.reg")
+            try Files.write(registry("used"), to: locations.inPrefix("user.reg"))
+            try Files.write(registry("older"), to: kept)
+            for _ in 1...2 {
+                if removing { try data.preserveBeforeRemoval(keepingGame: true) } else { try data.link() }
+                #expect(kept.text == registry("used"))
+                #expect(Files.previous(kept).text == registry("older"))
+            }
+        }
+    }
+    try check(removing: false)
+    try check(removing: true)
+}
+
+@Test func aDamagedRegistryIsNeverLinked() throws {
+    try withShared { data, locations in
+        let file = locations.inPrefix("system.reg"), kept = locations.outside("registry/system.reg")
+        try Files.write(registry("first"), to: file)
+        try data.link()
+
+        // What a save that ran out of space leaves behind the link.
+        try Files.write("", to: kept)
+        try data.link()
+        #expect(!file.exists && !file.isLink)
+
+        // Wine then starts a new one, which takes its place.
+        try Files.write(registry("second"), to: file)
+        try data.link()
+        #expect(file.isLink && kept.text == registry("second"))
+        #expect(!Files.previous(kept).exists)
+
+        // A damaged file in the prefix doesn't replace a good one either.
+        try Files.write("", to: file)
+        try data.link()
+        #expect(file.isLink && kept.text == registry("second"))
+    }
+}
+
+@Test func aRegistryLinkedElsewhereIsCopiedHere() throws {
+    try withShared { data, locations in
+        let file = locations.inPrefix("user.reg"), other = locations.outside("data/user.reg")
+        try Files.write(registry("other"), to: other)
+        try Files.fm.createSymbolicLink(at: file, withDestinationURL: other)
+        try data.link()
+        #expect(file.physicalPath == locations.outside("registry/user.reg").physicalPath)
+        #expect(file.text == registry("other") && other.text == registry("other"))
+    }
+}
+
+@Test func aBottleLinkedToAnotherDiskKeepsItsRegistry() throws {
+    try withShared { data, locations in
+        let file = locations.inPrefix("user.reg"), disk = locations.home.appending(path: "Disk/bottle.app")
+        try Files.write(registry("used"), to: file)
+        try disk.parent.makeDirectory()
+        try Files.fm.moveItem(at: locations.bottle, to: disk)
+        try Files.fm.createSymbolicLink(at: locations.bottle, withDestinationURL: disk)
+        var reasons: [String] = []
+        data.linkGame { reasons.append($0) }
+        #expect(reasons.count == 1 && reasons.first?.hasPrefix("The registry stays in the bottle: ") == true)
+        #expect(!file.isLink && file.text == registry("used"))
+    }
+}
+
 @Test func anEmptyFolderGivesWayToTheOneWithFiles() throws {
     try withShared { data, locations in
         try Files.write("kept", to: data.programs.mac.appending(path: "file"))

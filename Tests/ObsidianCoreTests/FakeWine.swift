@@ -32,8 +32,7 @@ final class FakeWine: Wine, @unchecked Sendable {
         switch plan {
         case .boot(let prefix, let fresh):
             plans.append(fresh ? "boot fresh" : "boot")
-            try boot(prefix)
-            return true
+            return try boot(prefix)
         case .registry(let args):
             plans.append("registry")
             guard registryWorks, args.count == 9, args[0] == "add", args[1].hasPrefix(#"HKCU\"#) else { return false }
@@ -66,13 +65,17 @@ final class FakeWine: Wine, @unchecked Sendable {
         guard serverSaves, ["-k", "-w"].contains(action) else { return }
         let prefix = prefix ?? locations.prefix
         for (section, line) in pending.removeValue(forKey: prefix.path) ?? [] {
-            Self.append(section, line, to: prefix)
+            Self.append(section, line, to: prefix.appending(path: "user.reg"))
         }
     }
 
     func serverRunning() -> Bool { false }
 
-    private func boot(_ prefix: URL) throws {
+    @discardableResult
+    private func boot(_ prefix: URL) throws -> Bool {
+        // Wine takes a prefix with a damaged system.reg for a 32-bit one and stops.
+        let system = prefix.appending(path: "system.reg")
+        guard !system.exists || SharedRegistry.isValid(system) else { return false }
         let kernel = prefix.appending(path: "drive_c/windows/system32/kernel32.dll")
         if !kernel.exists {
             try kernel.parent.makeDirectory()
@@ -83,8 +86,19 @@ final class FakeWine: Wine, @unchecked Sendable {
             try drive.parent.makeDirectory()
             try FileManager.default.createSymbolicLink(atPath: drive.path, withDestinationPath: "../drive_c")
         }
-        let registry = prefix.appending(path: "user.reg")
-        if !registry.exists { try Files.write("WINE REGISTRY Version 2\n", to: registry) }
+        try Self.startRegistry(in: prefix)
+        return true
+    }
+
+    /// The registry files Wine makes for a prefix without them, with a new ID for the PC.
+    static func startRegistry(in prefix: URL) throws {
+        for name in ["system.reg", "user.reg", "userdef.reg"] {
+            let file = prefix.appending(path: name)
+            guard !file.exists else { continue }
+            try Files.write("WINE REGISTRY Version 2\n\n#arch=win64\n", to: file)
+            guard name == "system.reg" else { continue }
+            append(#"Software\Microsoft\Cryptography"#, "\"MachineGuid\"=\"\(UUID())\"", to: file)
+        }
     }
 
     private func installGame() throws {
@@ -101,8 +115,11 @@ final class FakeWine: Wine, @unchecked Sendable {
         ]
     }
 
-    private static func append(_ section: String, _ line: String, to prefix: URL) {
-        let file = prefix.appending(path: "user.reg")
+    private static func append(_ section: String, _ line: String, to registry: URL) {
+        // Wine saves through a link and leaves it in place.
+        let file = registry.regularFileTarget ?? registry
+        // It never saves a file it could not load.
+        guard !file.exists || SharedRegistry.isValid(file) else { return }
         let escaped = section.replacingOccurrences(of: #"\"#, with: #"\\"#)
         let text = ((try? String(contentsOf: file, encoding: .utf8)) ?? "") + "\n[\(escaped)] 0\n\(line)\n"
         try? Files.write(text, to: file)
