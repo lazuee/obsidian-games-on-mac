@@ -85,6 +85,14 @@ struct SharedData {
 
     var folders: [SharedFolder] { [account] + game }
 
+    /// The kept launcher, by the path it has in a linked prefix.
+    var launcher: URL? {
+        guard !programs.inPrefix, let names = try? Files.fm.contentsOfDirectory(atPath: programs.mac.path) else { return nil }
+        return names.sorted().map { "\($0)/\(BundleInfo.launcherProgram)" }
+            .first { programs.mac.appending(path: $0).regularFile }
+            .map { programs.windows.appending(path: $0) }
+    }
+
     /// The game also runs from the prefix, so what can't move out yet is no
     /// reason to stop: `explain` gets the reason, and it stays.
     func linkGame(explain: (String) -> Void) {

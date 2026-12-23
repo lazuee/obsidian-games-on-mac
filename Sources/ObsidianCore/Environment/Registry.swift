@@ -74,7 +74,11 @@ struct Registry {
         return URL(filePath: root).appending(path: rest)
     }
 
-    var launcher: URL? {
+    /// The launcher the setup registered. A game kept from an earlier bottle isn't
+    /// registered in this one, but its launcher is in the same folder.
+    var launcher: URL? { registeredLauncher ?? SharedData(locations: locations).launcher }
+
+    private var registeredLauncher: URL? {
         for icon in icons {
             let name = icon.replacingOccurrences(of: #",\s*-?[0-9]+$"#, with: "", options: .regularExpression)
             // Keep the registered working directory even for a symlink, but
@@ -85,7 +89,18 @@ struct Registry {
         return nil
     }
 
-    private var pending: [Setting] { Self.settings.filter { sections[$0.section]?[$0.name] != $0.value } }
+    /// What the setup registers for the launcher, for a kept game in a prefix the setup never ran in.
+    /// Anything registered here already is the launcher's to change.
+    private var unregisteredGame: [Setting] {
+        guard sections[game]?["InstallPath"] == nil, registeredLauncher == nil,
+              let version = GameIndex.installedVersion(in: locations) else { return [] }
+        return [Setting(game, "InstallPath", Locations.windowsClient, "game folder"),
+                Setting(game, "Version", version, "game version")]
+    }
+
+    private var pending: [Setting] {
+        Self.settings.filter { sections[$0.section]?[$0.name] != $0.value } + unregisteredGame
+    }
     var missing: [String] {
         pending.filter { $0.name != "GrabPointer" }.map { "\($0.label): \($0.section) \($0.name)" }
     }

@@ -95,6 +95,19 @@ struct GameIndex {
         }
     }
 
+    /// The version of the client in the game's folder, or nil when there is none. The
+    /// launcher's index comes first: the setup can leave another version's manifest behind.
+    static func installedVersion(in locations: Locations) -> String? {
+        let manifest = Manifest(root: locations.client)
+        let index = try? JSONSerialization.jsonObject(with: Data(contentsOf: self.index(in: locations.roaming))) as? [String: Any]
+        let entry = index?[BundleInfo.gameSlug] as? [String: Any]
+        guard let version = entry?["version"] as? String ?? manifest?.version, !version.isEmpty,
+              executable(in: locations.client, manifest: manifest, version: version) != nil else { return nil }
+        return version
+    }
+
+    private static func index(in roaming: URL) -> URL { roaming.appending(path: "ObsidianGames/installs.json") }
+
     /// Indexes the client in `root`, which may be a link. Warns instead of
     /// writing when there is no version, no client executable or no single
     /// user profile, and leaves a profile's index it can't merge into alone.
@@ -144,7 +157,7 @@ struct GameIndex {
             report.warn("Could not identify the Wine user profile; installs.json remains in the cache.")
             return
         }
-        let index = roaming.appending(path: "ObsidianGames/installs.json")
+        let index = Self.index(in: roaming)
         // Other games share this file. Never discard their entries or
         // replace a custom link or an index we can't read.
         if index.exists || index.isLink {
