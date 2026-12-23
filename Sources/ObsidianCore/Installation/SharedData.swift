@@ -10,6 +10,7 @@ struct SharedFolder {
 
     /// The prefix holds the folder itself: nothing has moved it out yet.
     var inPrefix: Bool { windows.exists && !windows.isLink }
+    var files: [URL] { inPrefix ? [mac, windows] : [mac] }
 
     /// A previous installation can have files on either side. Only empty
     /// folders may be discarded; never merge two folders automatically.
@@ -57,7 +58,7 @@ struct SharedFolder {
     }
 }
 
-/// What is kept outside the bottle: the launcher's account and the game.
+/// What outlives the engine and its prefix: the launcher's account and the game.
 struct SharedData {
     let locations: Locations
     private static let profile = "Origin Games/Origin Games Launcher"
@@ -93,6 +94,19 @@ struct SharedData {
             .map { programs.windows.appending(path: $0) }
     }
 
+    /// Whether there is a game to come back to. One on a disk that isn't connected
+    /// shows only as the user's link to it.
+    var keepsGame: Bool { launcher != nil || programs.mac.isLink || gameRoot.isLink }
+
+    /// The game's folder, when it isn't one of the shared ones: the launcher can
+    /// install the game in any folder of the prefix, and it stays there.
+    var gameLeftInBottle: URL? {
+        func isInside(_ folder: URL, _ parent: URL) -> Bool { (try? Files.requireOutside(folder, of: parent)) == nil }
+        guard let folder = Registry(locations).gameFolder, folder.isDirectory, isInside(folder, locations.bottle),
+              !(programs.inPrefix && isInside(folder, programs.windows)) else { return nil }
+        return folder
+    }
+
     /// The game also runs from the prefix, so what can't move out yet is no
     /// reason to stop: `explain` gets the reason, and it stays.
     func linkGame(explain: (String) -> Void) {
@@ -103,7 +117,7 @@ struct SharedData {
     }
 
     /// Moves what outlives the bottle out of it, or throws when something would be lost with it.
-    func preserveBeforeRemoval() throws {
+    func preserveBeforeRemoval(keepingGame: Bool) throws {
         // A shell release could be interrupted between its two renames.
         // Don't discard a second prefix.
         try Files.recover(locations.prefix)
@@ -121,7 +135,20 @@ struct SharedData {
             if other.isDirectory, try Files.fm.contentsOfDirectory(atPath: other.path).isEmpty { continue }
             throw Failure("Back up the other launcher profile at \(other.path) and move it outside the bottle before uninstalling.")
         }
-        try account.moveOut()
-        try Files.requireOutside(account.mac, of: locations.bottle)
+        for folder in keepingGame ? folders : [account] {
+            try folder.moveOut()
+            try Files.requireOutside(folder.mac, of: locations.bottle)
+        }
+        if keepingGame, let folder = gameLeftInBottle {
+            throw Failure("The game is in \(folder.path) and would be removed with the engine. Copy it somewhere else first, or remove the game files too.")
+        }
+    }
+
+    /// Linking makes every folder, used or not. Once the bottle is gone, the empty ones
+    /// have no purpose.
+    func removeUnused() {
+        for folder in folders { Files.removeEmptyDirectory(folder.mac) }
+        for name in ["AppData/Local", "AppData/Roaming", "AppData"] { Files.removeEmptyDirectory(gameRoot.appending(path: name)) }
+        Files.removeEmptyDirectory(gameRoot)
     }
 }

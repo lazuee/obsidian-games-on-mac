@@ -2,7 +2,7 @@ import Foundation
 
 package enum Action: Equatable, Sendable {
     case engine, game(URL), configure, patches, sync, uninstall
-    /// Removes what the user chose. Uninstall is the game and the settings.
+    /// Removes what the user chose. Uninstall is the engine and the settings.
     case clearData(Set<DataItem>)
     /// Zips the logs to the Desktop. Its done event carries the zip's path,
     /// for the caller to show.
@@ -93,7 +93,8 @@ package struct Installer: Sendable {
             }
         case .uninstall: try run(action, owning: .removal) { try clear(DataItem.uninstall) }
         case .clearData(let items):
-            let owning: AppBundles.Ownership = items.contains(.game) ? .removal : items.contains(.profile) ? .bottle : .nothing
+            let owning: AppBundles.Ownership = items.contains(.engine) ? .removal
+                : items.isDisjoint(with: [.game, .profile]) ? .nothing : .bottle
             try run(action, owning: owning) { try clear(items) }
         case .copyScripts(let files):
             try run(action, owning: .bottle) { try ResourceSync.copyScripts(files, in: locations) }

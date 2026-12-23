@@ -65,7 +65,7 @@ package enum HelperRole: String, Sendable {
         }
     }
 
-    /// `all`, or the items by name: game, profile, settings, downloads, caches, logs.
+    /// `all`, or the items by name: engine, game, profile, settings, downloads, caches, logs.
     private static func items(_ args: [String]) throws -> Set<DataItem> {
         if args == ["all"] { return Set(DataItem.allCases) }
         let names = DataItem.allCases.map(\.rawValue).joined(separator: ", ")

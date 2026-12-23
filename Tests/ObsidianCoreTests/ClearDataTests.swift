@@ -36,7 +36,8 @@ private func withData(_ body: (Installer, Locations) throws -> Void) throws {
 
 @Test func eachItemRemovesOnlyItsOwnFiles() throws {
     let kept: [DataItem: (Locations) -> URL] = [
-        .game: { $0.prefix }, .profile: { SharedData(locations: $0).account.mac }, .settings: { $0.config },
+        .engine: { $0.prefix }, .game: { SharedData(locations: $0).programs.mac },
+        .profile: { SharedData(locations: $0).account.mac }, .settings: { $0.config },
         .downloads: { $0.downloads }, .caches: { $0.cache.appending(path: "d3dcompiler") }, .logs: { $0.log },
     ]
     for item in DataItem.allCases {
@@ -49,11 +50,11 @@ private func withData(_ body: (Installer, Locations) throws -> Void) throws {
     }
 }
 
-@Test func removingTheGameKeepsTheAccountForTheNextInstall() throws {
+@Test func removingTheEngineAndTheGameKeepsTheAccountForTheNextInstall() throws {
     try withData { installer, locations in
         let shared = SharedData(locations: locations)
         let profile = shared.account.mac.appending(path: "settings.json")
-        try installer.perform(.clearData([.game]))
+        try installer.perform(.clearData([.engine, .game]))
         #expect(!locations.bottle.exists && !shared.gameRoot.exists && !locations.ready.exists)
         #expect(try String(contentsOf: profile, encoding: .utf8) == "signed in")
     }

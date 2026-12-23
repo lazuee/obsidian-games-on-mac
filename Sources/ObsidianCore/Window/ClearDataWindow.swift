@@ -37,7 +37,7 @@ package struct ClearDataWindow: Sendable {
         /// Run the action, sending its events, then `failed` if it threw, then `finished`.
         case perform(Action)
         /// Open a new instance of the app and quit; answer `reopenFailed` if it can't. With the
-        /// game kept it opens the launcher, without it the installer.
+        /// engine and the game kept it opens the launcher, otherwise the installer.
         case reopen
         case terminate
     }

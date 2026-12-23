@@ -67,7 +67,7 @@ private func withShared(_ body: (SharedData, Locations) throws -> Void) throws {
 @Test func theAccountMovesOutBeforeTheBottleIsRemoved() throws {
     try withShared { data, _ in
         try Files.write("signed in", to: data.account.windows.appending(path: "settings.json"))
-        try data.preserveBeforeRemoval()
+        try data.preserveBeforeRemoval(keepingGame: false)
         #expect(data.account.mac.appending(path: "settings.json").text == "signed in")
         #expect(!data.account.windows.exists)
     }
