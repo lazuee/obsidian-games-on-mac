@@ -111,10 +111,7 @@ package struct Installer: Sendable {
     /// prebuilt files can change under it, so they're checked under its lock.
     private func install(_ action: Action, _ body: () throws -> Void) throws {
         guard build.checkout else { return try run(action, owning: .everything, body) }
-        try Prebuilt.locked(build.prebuilt) {
-            try Prebuilt.verify(build.prebuilt, patches: build.patches)
-            try run(action, owning: .everything, body)
-        }
+        try Prebuilt.verified(build) { try run(action, owning: .everything, body) }
     }
 
     private func run(_ action: Action, owning bundles: AppBundles.Ownership, _ body: () throws -> Void) throws {

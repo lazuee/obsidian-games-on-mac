@@ -77,6 +77,14 @@ package enum Prebuilt {
         }
     }
 
+    /// Runs `body` with a checkout's prebuilt files checked, and keeps component builds from replacing them.
+    package static func verified<T>(_ build: Build, _ body: () throws -> T) throws -> T {
+        try locked(build.prebuilt) {
+            try verify(build.prebuilt, patches: build.patches)
+            return try body()
+        }
+    }
+
     package static func verify(_ root: URL, patches: URL) throws {
         try EngineDescriptor.current.verifyPrebuilt(at: root)
         guard patches.isDirectory else { throw Failure("Missing patches at \(patches.path).") }

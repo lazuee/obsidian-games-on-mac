@@ -56,8 +56,7 @@ enum BuildCLI {
                 try Files.publishNewDirectory(target) { try Archive.expand(file, into: $0) }
                 return
             }
-            try Prebuilt.locked(build.prebuilt) {
-                try Prebuilt.verify(build.prebuilt, patches: build.patches)
+            try Prebuilt.verified(build) {
                 try Files.publishNewDirectory(target) { stage in
                     try Engine(.current, root: stage, prebuilt: build.prebuilt).unpack(file)
                 }
