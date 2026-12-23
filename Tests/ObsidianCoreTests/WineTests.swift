@@ -90,6 +90,9 @@ private extension Installer {
         // So does Clear Data…, under its own name so an older helper never gets the button.
         #expect(command.environment["WINE_MAC_CLEAR_DATA_APP"] == command.environment["WINE_MAC_UPDATE_APP"])
         #expect(command.log == installer.locations.wineLog)
+        // The folder is a link: only PWD tells Wine its path on C:.
+        #expect(command.workingDirectory == exe.parent)
+        #expect(command.environment["PWD"] == exe.parent.path)
         // Without the launcher's own app, Wine starts from the bottle.
         #expect(command.loader == installer.engine.layout.wine)
         #expect(command.environment["WINE_MAC_APP_BUNDLE"] == installer.locations.bottle.path)
