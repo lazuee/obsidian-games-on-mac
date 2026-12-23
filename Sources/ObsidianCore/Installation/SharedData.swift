@@ -17,8 +17,8 @@ struct SharedFolder {
         guard windows.isDirectory else { throw Failure("Expected a launcher data folder at \(windows.path).") }
         try mac.parent.makeDirectory()
         if mac.exists {
-            if rmdir(windows.path) == 0 { return }
-            guard rmdir(mac.path) == 0 else {
+            if Files.removeEmptyDirectory(windows) { return }
+            guard Files.removeEmptyDirectory(mac) else {
                 throw Failure("Launcher data exists in both \(windows.path) and \(mac.path). Back up and merge the folders first.")
             }
         }

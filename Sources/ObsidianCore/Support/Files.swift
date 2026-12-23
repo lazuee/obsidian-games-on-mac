@@ -196,6 +196,15 @@ package enum Files {
         }
     }
 
+    /// Removes a folder that holds nothing, or only what Finder leaves in one it showed.
+    @discardableResult
+    static func removeEmptyDirectory(_ directory: URL) -> Bool {
+        if !directory.isLink, (try? fm.contentsOfDirectory(atPath: directory.path)) == [".DS_Store"] {
+            unlink(directory.appending(path: ".DS_Store").path)
+        }
+        return rmdir(directory.path) == 0
+    }
+
     package static func removeFile(_ file: URL) throws {
         if unlink(file.path) != 0 && errno != ENOENT { throw Failure("Could not remove \(file.path).") }
     }
