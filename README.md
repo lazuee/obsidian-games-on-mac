@@ -118,8 +118,8 @@ before Wine shuts down. Other Wine bottles aren't affected.
 
 With the launcher in front, choose **Obsidian Games → Settings…** (⌘,). This menu item
 is only in the launcher, not the installer or the game. Choose a game frame limit or
-type one (`0` for unlimited), adjust HDR boost, Wine synchronization or logging, and
-click **Save**.
+type one (`0` matches your display), adjust HDR boost, Wine synchronization or logging,
+and click **Save**.
 
 - **Frame limit and HDR:** Take effect the next time the game starts. If it’s running,
   quit just the game and click **Play** again. The launcher can stay open.
@@ -135,7 +135,7 @@ comments are supported. The last assignment wins. The app also accepts `RUST_LOG
 
 | Default in `config.conf` | Effect |
 |---|---|
-| `MAX_FPS=60` | Caps the game at 60 frames per second. Set it to `0` for no cap. |
+| `MAX_FPS=60` | Caps the game at 60 frames per second. `0` matches the refresh rate of your fastest display, read each time the app opens. |
 | `GAME_HDR=0` | Keeps the game in SDR. Set it to `1` for HDR boost. |
 | `DISCORD_RPC=0` | Set to `1` to forward Rich Presence to Discord or Equibop. |
 | `WINEMSYNC=1` | Enables Wine's macOS thread synchronization. |

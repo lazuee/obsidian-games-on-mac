@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 package struct Settings {
@@ -8,7 +9,7 @@ package struct Settings {
     static let defaults: [(key: String, value: String, comment: String?)] = [
         ("WINEMSYNC", "1", nil),
         ("WINEDEBUG", "-all", "# Wine's log channels (-all = quiet)"),
-        ("MAX_FPS", "60", "# The game's frame cap (frames per second; 0 for none)"),
+        ("MAX_FPS", "60", "# The game's frame cap (frames per second; 0 matches the display)"),
         ("GAME_HDR", "0", "# 1 enables HDR boost; 0 keeps the game SDR."),
         ("DISCORD_RPC", "0", "# 1 shares the game's Rich Presence with Discord or Equibop."),
     ]
@@ -79,10 +80,13 @@ package enum RendererConfig {
 
     /// Writes the file beside every ros64.exe in the game's folder and its
     /// subfolders. `custom` wins when any of them is the user's own.
-    package static func write(fps: String, hdr: String, in locations: Locations) throws -> Result {
+    package static func write(fps: String, hdr: String, in locations: Locations,
+                              refreshRate: @autoclosure () -> UInt = displayRefreshRate()) throws -> Result {
         let enable = ["1", "y", "yes", "true", "on"].contains(hdr)
-        var text = "\(marker)\ncolor.hdr.enable = \(enable)\n"
-        if let limit = UInt(fps), limit > 0 { text += "present.maxFps = \(limit)\n" }
+        // Always write a cap. Without one mtld3d never holds the game back, and it spends
+        // several cores and most of the GPU on frames that no display shows.
+        let cap = UInt(fps).flatMap { $0 > 0 ? $0 : nil } ?? refreshRate()
+        let text = "\(marker)\ncolor.hdr.enable = \(enable)\npresent.maxFps = \(cap)\n"
         let root = locations.client
         guard root.isDirectory else { return .missing }
         let children = try Files.fm.contentsOfDirectory(atPath: root.path)
@@ -99,5 +103,15 @@ package enum RendererConfig {
             if result != .custom { result = .written }
         }
         return result
+    }
+
+    /// The fastest connected display's rate, so that matching it slows none of them down,
+    /// or 60 when macOS reports none.
+    package static func displayRefreshRate() -> UInt {
+        var displays = [CGDirectDisplayID](repeating: 0, count: 16), count: UInt32 = 0
+        CGGetActiveDisplayList(UInt32(displays.count), &displays, &count)
+        let rates = displays.prefix(Int(count)).compactMap { CGDisplayCopyDisplayMode($0)?.refreshRate }
+        let fastest = UInt((rates.max() ?? 0).rounded())
+        return fastest > 0 ? fastest : 60
     }
 }
