@@ -184,3 +184,35 @@ extension ContentView {
         }
     }
 }
+
+/// Uninstall…: what Clear Data offers, starting from what Uninstall always removed.
+struct UninstallSheet: View {
+    let remove: (Set<DataItem>) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var selection = DataItem.uninstall
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            header("trash", "Uninstall", "Choose what to remove. Downloaded installer zips stay where they are.")
+            GroupBox {
+                ClearDataList(isOn: { item in
+                    Binding(get: { selection.contains(item) },
+                            set: { if $0 { selection.insert(item) } else { selection.remove(item) } })
+                }, disabled: false)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(4)
+            }
+            HStack {
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Spacer()
+                Button("Remove", role: .destructive) {
+                    dismiss()
+                    remove(selection)
+                }
+                .disabled(selection.isEmpty)
+            }
+        }
+        .padding(20)
+        .frame(width: 540)
+    }
+}

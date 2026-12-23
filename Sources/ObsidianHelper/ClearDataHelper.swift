@@ -88,3 +88,104 @@ final class ClearDataHelper: NSObject, NSApplicationDelegate, NSWindowDelegate {
         NSApp.terminate(nil)
     }
 }
+
+/// Runs what ClearDataWindow decides.
+@Observable @MainActor
+final class ClearDataRunner {
+    private(set) var window: ClearDataWindow
+    /// The Obsidian Games app this helper is in: it opens again afterward.
+    private let app: URL
+
+    init(_ request: ClearDataRequest, app: URL) {
+        window = ClearDataWindow(request)
+        self.app = app
+    }
+
+    func send(_ input: ClearDataWindow.Input) {
+        for effect in window.handle(input) { run(effect) }
+    }
+
+    private func run(_ effect: ClearDataWindow.Effect) {
+        switch effect {
+        case .closeLauncher(let pid): closeLauncher(pid)
+        case .perform(let action):
+            AppActions.perform(action, event: { self.send(.event($0)) }, failed: { self.send(.failed($0)) },
+                               finished: { _ in self.send(.finished) })
+        case .reopen: AppActions.relaunch(app) { self.send(.reopenFailed) }
+        case .terminate: NSApp.terminate(nil)
+        }
+    }
+
+    /// Quit it the way its Quit item does, so Wine shuts down with it (patch 029). The clear
+    /// itself waits for Wine and says so if the launcher or the game keeps running.
+    private func closeLauncher(_ pid: pid_t) {
+        guard let app = NSRunningApplication(processIdentifier: pid) else { return send(.launcherClosed) }
+        app.terminate()
+        Task {
+            for _ in 0..<100 where !app.isTerminated { try? await Task.sleep(for: .milliseconds(200)) }
+            send(.launcherClosed)
+        }
+    }
+}
+
+/// Opened in the helper app by the launcher's Clear Data… button. Nothing is removed until Remove.
+struct ClearDataView: View {
+    let runner: ClearDataRunner
+
+    var body: some View {
+        let window = runner.window
+        VStack(alignment: .leading, spacing: 14) {
+            header("trash", "Clear Data",
+                   "Quit the game first. Remove closes Obsidian Games, then removes what you check.")
+            GroupBox {
+                ClearDataList(isOn: { item in
+                    Binding(get: { runner.window.selection.contains(item) }, set: { _ in runner.send(.toggle(item)) })
+                }, disabled: !window.choosing)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(4)
+            }
+            if window.progress.phase.isEmpty {
+                Text(window.selection.contains(.game)
+                     ? "The installer opens afterward." : "Obsidian Games opens again afterward.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+            progress(window)
+            HStack {
+                if window.phase == .failed {
+                    Button("Open Obsidian Games") { runner.send(.reopen) }.keyboardShortcut(.defaultAction)
+                    Spacer()
+                    Button("Quit") { runner.send(.cancel) }
+                } else {
+                    Button("Cancel") { runner.send(.cancel) }
+                        .keyboardShortcut(.cancelAction)
+                        .disabled(!window.choosing)
+                    Spacer()
+                    Button("Remove", role: .destructive) { runner.send(.clear) }
+                        .disabled(!window.canClear)
+                }
+            }
+        }
+        .padding(20)
+        .frame(width: 540)
+        .task { NSApp.activate() }
+    }
+
+    @ViewBuilder private func progress(_ window: ClearDataWindow) -> some View {
+        let progress = window.progress
+        if !progress.phase.isEmpty {
+            GroupBox {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(progress.phase).font(.headline)
+                    if window.phase == .closing || window.phase == .clearing {
+                        ProgressView().progressViewStyle(.linear)
+                    }
+                    if !progress.step.isEmpty { Text(progress.step).font(.callout).foregroundStyle(.secondary) }
+                    if !progress.warning.isEmpty { Notice(text: progress.warning, tint: .orange) }
+                    if progress.failed { Notice(text: progress.problem) }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(4)
+            }
+        }
+    }
+}
