@@ -83,7 +83,7 @@ package enum RendererConfig {
         let enable = ["1", "y", "yes", "true", "on"].contains(hdr)
         var text = "\(marker)\ncolor.hdr.enable = \(enable)\n"
         if let limit = UInt(fps), limit > 0 { text += "present.maxFps = \(limit)\n" }
-        let root = locations.game.appending(path: "RosOrigin")
+        let root = locations.client
         guard root.isDirectory else { return .missing }
         let children = try Files.fm.contentsOfDirectory(atPath: root.path)
             .filter { !$0.hasPrefix(".") }.map { root.appending(path: $0) }

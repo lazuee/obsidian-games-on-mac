@@ -128,7 +128,7 @@ package enum ShaderCache {
     static let metalBundle = "com.codeweavers.CrossOver.wineloader"
 
     static func entries(in locations: Locations) -> [(name: String, url: URL)] {
-        var result = [("mtld3d", locations.game.appending(path: "RosOrigin/x64/mtld3d_shaders.bin")),
+        var result = [("mtld3d", locations.client.appending(path: "x64/mtld3d_shaders.bin")),
                       ("d3dcompiler", locations.cache.appending(path: "d3dcompiler"))]
         if let root = locations.userCache { result.append(("Metal", root.appending(path: metalBundle))) }
         return result

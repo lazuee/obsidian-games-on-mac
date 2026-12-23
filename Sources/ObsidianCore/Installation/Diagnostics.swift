@@ -89,7 +89,7 @@ extension Installer {
 
     private func executableFacts() -> String {
         let registry = Registry(locations)
-        let root = registry.gameFolder ?? locations.game.appending(path: "RosOrigin")
+        let root = registry.gameFolder ?? locations.client
         // Newer clients have the launcher start AlphaGuard rather than
         // ros64.exe. Describe both, in the folder the registry names.
         let manifest = GameIndex.Manifest(root: root)

@@ -38,7 +38,7 @@ struct EngineWine: Wine {
                                  environment: env, log: locations.log)
         case .setup(let exe, let log):
             let args = [exe.path, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/NOCANCEL", "/SP-",
-                        #"/DIR=C:\ObsidianGames\RosOrigin"#, "/LOG=Z:\(log.path)"]
+                        "/DIR=\(Locations.windowsClient)", "/LOG=Z:\(log.path)"]
             env["WINE_MAC_NO_DOCK"] = "1"
             env["WINE_MAC_NO_MINIMIZE"] = "1"
             env["WINE_MAC_ALWAYS_TOP"] = "1"
