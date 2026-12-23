@@ -55,8 +55,7 @@ enum Appcast {
         }
         guard signer.executable else { throw Failure("Missing \(signer.path). Run swift package resolve.") }
         let signature = try sign(zip, key: key, with: signer)
-        let length = try Files.fm.attributesOfItem(atPath: zip.path)[.size] as? Int ?? 0
-        let xml = feed(version: version, zip: zip.lastPathComponent, length: length, signature: signature,
+        let xml = feed(version: version, zip: zip.lastPathComponent, length: Int(zip.size), signature: signature,
                        notes: notes, date: Date())
         _ = try XMLDocument(data: Data(xml.utf8))
         let file = output.appending(path: name)

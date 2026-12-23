@@ -98,8 +98,7 @@ extension ComponentBuilder {
     private func checkRenderer(_ stage: URL) throws {
         let root = try tools.output("rustc", ["+\(Self.rust)", "--print", "sysroot"])
         let rustlib = URL(filePath: root).appending(path: "lib/rustlib")
-        let hosts = try Files.fm.contentsOfDirectory(at: rustlib, includingPropertiesForKeys: nil)
-        guard let reader = hosts.map({ $0.appending(path: "bin/llvm-readobj") }).first(where: \.executable) else {
+        guard let reader = rustlib.children.map({ $0.appending(path: "bin/llvm-readobj") }).first(where: \.executable) else {
             throw Failure("No llvm-readobj in Rust \(Self.rust).")
         }
         for file in component.outputs {

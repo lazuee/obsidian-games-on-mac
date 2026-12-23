@@ -55,8 +55,7 @@ struct ComponentBuilder {
         } else {
             let seed = Paths.path("WINE_SRC_CACHE", work.parent.appending(path: "athei-wine-\(pin.commit.prefix(12)).tar.gz"))
             try await archive.unpack(into: source, from: downloads, requiring: ["VERSION", "configure", "COPYING.LIB", "LICENSE"], seed: seed) {
-                let version = try? String(contentsOf: $0.appending(path: "VERSION"), encoding: .utf8)
-                return version?.trimmingCharacters(in: .newlines) == "Wine version 11.0"
+                $0.appending(path: "VERSION").text?.trimmingCharacters(in: .newlines) == "Wine version 11.0"
             }
             targets = ["bin/x86_64-w64-mingw32-clang", "bin/i686-w64-mingw32-clang"]
             let needs: [Component] = component == .winemac ? [.ntdll, .win32u, .winemac] : [component]

@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 import ObsidianCore
 
@@ -9,10 +8,7 @@ struct Archive: Sendable {
     static let engine = Self(url: EngineDescriptor.current.url, hash: EngineDescriptor.current.sha256)
 
     static let wineInputs = [SourceArchive.wine.hash, mingw.hash, engine.hash]
-    static var cacheKey: String {
-        let data = Data((wineInputs.joined(separator: "\n") + "\n").utf8)
-        return "og-downloads-" + SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
-    }
+    static var cacheKey: String { "og-downloads-" + Files.sha256(Data((wineInputs.joined(separator: "\n") + "\n").utf8)) }
 
     func cached(in downloads: URL) -> URL { downloads.appending(path: hash).appending(path: url.lastPathComponent) }
 
@@ -55,8 +51,7 @@ struct Archive: Sendable {
         func complete(_ root: URL) -> Bool {
             files.allSatisfy { root.appending(path: $0).size > 0 } && validate(root)
         }
-        let existing = try? String(contentsOf: dest.appending(path: stamp), encoding: .utf8)
-        if existing == hash + "\n", complete(dest) { return }
+        if dest.appending(path: stamp).text == hash + "\n", complete(dest) { return }
         let archive = try await fetch(into: downloads, seed: seed)
         print("Unpacking \(dest.lastPathComponent)")
         try Files.stage(dest) { stage in

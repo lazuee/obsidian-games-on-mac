@@ -86,7 +86,7 @@ extension Wine {
             guard Prefix.isIntel(prefix) else {
                 throw Failure("This engine needs an x86_64 Wine prefix. Keep the existing bottle and use a separate one.")
             }
-        } else if try !FileManager.default.contentsOfDirectory(atPath: prefix.path).isEmpty {
+        } else if try !Files.fm.contentsOfDirectory(atPath: prefix.path).isEmpty {
             throw Failure("The existing prefix has no drive_c. Back up and move \(prefix.path) first.")
         }
     }

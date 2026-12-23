@@ -79,7 +79,7 @@ struct EngineWine: Wine {
     var hasRosetta: Bool { (try? ProcessRunner.run("/usr/bin/arch", ["-x86_64", "/usr/bin/true"])) == 0 }
 
     var freeBytes: Int64? {
-        let attributes = try? FileManager.default.attributesOfFileSystem(forPath: locations.support.path)
+        let attributes = try? Files.fm.attributesOfFileSystem(forPath: locations.support.path)
         return (attributes?[.systemFreeSize] as? NSNumber)?.int64Value
     }
 
@@ -118,7 +118,7 @@ struct EngineWine: Wine {
     /// inode of the prefix, in hex). Asking who holds the lock reads nothing
     /// from the server.
     func serverRunning() -> Bool {
-        guard let attributes = try? FileManager.default.attributesOfItem(atPath: locations.prefix.path),
+        guard let attributes = try? Files.fm.attributesOfItem(atPath: locations.prefix.path),
               let device = attributes[.systemNumber] as? Int, let inode = attributes[.systemFileNumber] as? Int else { return false }
         let lock = String(format: "/tmp/.wine-%d/server-%llx-%llx/lock", getuid(), UInt64(device), UInt64(inode))
         let fd = open(lock, O_RDONLY | O_CLOEXEC | O_NOFOLLOW)
@@ -166,6 +166,6 @@ struct LaunchCommand: Sendable {
         let envp = environment.map { strdup("\($0.key)=\($0.value)") } + [nil]
         defer { (argv + envp).forEach { free($0) } }
         execve(loader.path, argv, envp)
-        throw Failure("Could not launch Wine: \(String(cString: strerror(errno)))")
+        throw Failure.system("Could not launch Wine")
     }
 }

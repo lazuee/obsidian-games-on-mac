@@ -10,16 +10,11 @@ package enum Setup {
 
     package static func findDownload(in locations: Locations) -> URL? {
         let directory = locations.home.appending(path: "Downloads")
-        let urls = try? Files.fm.contentsOfDirectory(at: directory.resolvingSymlinksInPath(),
-                                                    includingPropertiesForKeys: [.contentModificationDateKey])
-        func modified(_ file: URL) -> Date {
-            (try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-        }
-        return urls?.filter {
+        return directory.resolvingSymlinksInPath().children.filter {
             let name = $0.lastPathComponent.lowercased()
             return (isSetup(name) || (name.hasPrefix("ros_origin_") && name.hasSuffix(".zip"))) &&
                 $0.regularFileTarget != nil
-        }.max { modified($0) < modified($1) }
+        }.max { ($0.modified ?? .distantPast) < ($1.modified ?? .distantPast) }
     }
 
     private static func checkSize(_ zip: URL, minimum: Int64) throws {

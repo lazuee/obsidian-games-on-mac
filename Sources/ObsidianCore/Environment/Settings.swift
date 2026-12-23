@@ -92,7 +92,7 @@ package enum RendererConfig {
             let conf = folder.appending(path: "mtld3d.conf")
             if conf.isLink { result = .custom; continue }
             if conf.exists {
-                let first = (try? String(contentsOf: conf, encoding: .utf8))?.components(separatedBy: .newlines).first
+                let first = conf.text?.components(separatedBy: .newlines).first
                 guard first == marker || first == previous else { result = .custom; continue }
             }
             try Files.write(text, to: conf)

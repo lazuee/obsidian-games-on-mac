@@ -23,8 +23,7 @@ package struct Engine: Sendable {
     /// nil. Sync can restore a live file only when its original is still
     /// available, so a patched file is judged by its backup.
     var issue: URL? {
-        guard (try? String(contentsOf: layout.stamp, encoding: .utf8).trimmingCharacters(in: .newlines))
-                == descriptor.marker else { return layout.stamp }
+        guard layout.stamp.text?.trimmingCharacters(in: .newlines) == descriptor.marker else { return layout.stamp }
         return invalidOriginal
     }
 

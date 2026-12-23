@@ -35,9 +35,7 @@ package enum Component: String, CaseIterable, Sendable {
 
     /// Why `directory` is not this component as built from `patches` today, or nil when it is.
     package func staleness(_ directory: URL, patches: URL) -> String? {
-        guard let text = try? String(contentsOf: directory.appending(path: "VERSION"), encoding: .utf8) else {
-            return "no VERSION"
-        }
+        guard let text = directory.appending(path: "VERSION").text else { return "no VERSION" }
         let parts = text.components(separatedBy: "patches, in this order:\n")
         guard parts.count == 2 else { return "VERSION lists no patches" }
         guard parts[0].split(separator: "\n").contains(Substring(archive.provenance)) else { return "built from other sources" }

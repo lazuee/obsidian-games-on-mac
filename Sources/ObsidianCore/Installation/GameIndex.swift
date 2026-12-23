@@ -53,8 +53,7 @@ struct GameIndex {
         var hasPartialFiles = false
         for case let file as URL in items {
             hasPartialFiles = true
-            if file.pathExtension == "chunks",
-               let date = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
+            if file.pathExtension == "chunks", let date = file.modified,
                patience.now().timeIntervalSince(date) < 120 { return true }
         }
         guard hasPartialFiles, let files = Files.fm.enumerator(at: root, includingPropertiesForKeys: [.isRegularFileKey])

@@ -78,7 +78,7 @@ package struct Locations: Sendable, Equatable {
 
     func roamingProfiles() throws -> [URL] {
         guard users.isDirectory else { return [] }
-        return try FileManager.default.contentsOfDirectory(atPath: users.path)
+        return try Files.fm.contentsOfDirectory(atPath: users.path)
             .map { users.appending(path: "\($0)/AppData/Roaming") }.filter(\.isDirectory)
     }
 }

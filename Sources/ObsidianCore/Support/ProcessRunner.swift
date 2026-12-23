@@ -24,10 +24,13 @@ package enum ProcessRunner {
         try process.run()
         process.waitUntilExit()
         if requireSuccess && process.terminationStatus != 0 {
-            let hint = log.map { " See \($0.path)." } ?? ""
-            throw Failure("\(URL(filePath: path).lastPathComponent) failed (status \(process.terminationStatus)).\(hint)")
+            throw failure(of: URL(filePath: path).lastPathComponent, status: process.terminationStatus, log: log)
         }
         return process.terminationStatus
+    }
+
+    package static func failure(of tool: String, status: Int32, log: URL?) -> Failure {
+        Failure("\(tool) failed (status \(status)).\(log.map { " See \($0.path)." } ?? "")")
     }
 
     /// With `input`, the data reaches the tool only through a pipe, never a file or its arguments.

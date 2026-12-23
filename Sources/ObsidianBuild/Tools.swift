@@ -20,8 +20,7 @@ struct Tools {
                                          input: input, inheritOutput: true)
         guard code == 0 else {
             if let log { _ = try? ProcessRunner.run("/usr/bin/tail", ["-30", log.path], inheritOutput: true) }
-            let hint = log.map { " See \($0.path)." } ?? ""
-            throw Failure("\(tool) failed (status \(code)).\(hint)")
+            throw ProcessRunner.failure(of: tool, status: code, log: log)
         }
     }
 

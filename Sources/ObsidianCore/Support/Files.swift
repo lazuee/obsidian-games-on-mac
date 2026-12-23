@@ -4,17 +4,20 @@ import Foundation
 package struct Failure: LocalizedError {
     package let errorDescription: String?
     package init(_ message: String) { errorDescription = message }
+
+    /// A system call failed: `message`, then the reason errno holds.
+    static func system(_ message: String) -> Failure { Failure("\(message): \(String(cString: strerror(errno)))") }
 }
 
 package extension URL {
     var parent: URL { deletingLastPathComponent() }
-    var exists: Bool { FileManager.default.fileExists(atPath: path) }
-    var executable: Bool { FileManager.default.isExecutableFile(atPath: path) }
+    var exists: Bool { Files.fm.fileExists(atPath: path) }
+    var executable: Bool { Files.fm.isExecutableFile(atPath: path) }
     var isDirectory: Bool {
         var directory: ObjCBool = false
-        return FileManager.default.fileExists(atPath: path, isDirectory: &directory) && directory.boolValue
+        return Files.fm.fileExists(atPath: path, isDirectory: &directory) && directory.boolValue
     }
-    var isLink: Bool { (try? FileManager.default.destinationOfSymbolicLink(atPath: path)) != nil }
+    var isLink: Bool { (try? Files.fm.destinationOfSymbolicLink(atPath: path)) != nil }
     var regularFile: Bool { (try? resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true }
 
     // Match the old -f check for read-only inputs, not files we replace.
@@ -31,11 +34,17 @@ package extension URL {
         return String(cString: resolved)
     }
 
-    var permissions: Int? { (try? FileManager.default.attributesOfItem(atPath: path)[.posixPermissions]) as? Int }
-    var size: Int64 { (try? FileManager.default.attributesOfItem(atPath: path)[.size]) as? Int64 ?? 0 }
+    var permissions: Int? { (try? Files.fm.attributesOfItem(atPath: path)[.posixPermissions]) as? Int }
+    var size: Int64 { (try? Files.fm.attributesOfItem(atPath: path)[.size]) as? Int64 ?? 0 }
+    var modified: Date? { (try? resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate }
+
+    /// The file's text, or nil when it can't be read.
+    var text: String? { try? String(contentsOf: self, encoding: .utf8) }
+    /// What the folder holds, or nothing when it can't be read.
+    var children: [URL] { (try? Files.fm.contentsOfDirectory(at: self, includingPropertiesForKeys: nil)) ?? [] }
 
     func makeDirectory() throws {
-        try FileManager.default.createDirectory(at: self, withIntermediateDirectories: true)
+        try Files.fm.createDirectory(at: self, withIntermediateDirectories: true)
     }
 
     func relative(to base: URL) -> String {
@@ -52,8 +61,12 @@ package enum Files {
         defer { try? input.close() }
         var hash = SHA256()
         while let data = try input.read(upToCount: 4 << 20), !data.isEmpty { hash.update(data: data) }
-        return hash.finalize().map { String(format: "%02x", $0) }.joined()
+        return hex(hash.finalize())
     }
+
+    package static func sha256(_ data: Data) -> String { hex(SHA256.hash(data: data)) }
+
+    private static func hex(_ digest: SHA256.Digest) -> String { digest.map { String(format: "%02x", $0) }.joined() }
 
     /// The last `bytes` of a file, or all of a shorter one.
     static func tail(_ file: URL, bytes: Int) throws -> Data {
@@ -103,7 +116,7 @@ package enum Files {
         defer { try? fm.removeItem(at: tmp) }
         try produce(tmp)
         guard chmod(tmp.path, mode_t(mode)) == 0, rename(tmp.path, dest.path) == 0 else {
-            throw Failure("Could not write \(dest.path): \(String(cString: strerror(errno)))")
+            throw Failure.system("Could not write \(dest.path)")
         }
     }
 
@@ -141,7 +154,7 @@ package enum Files {
         try temporary(beside: destination) { stage in
             try populate(stage)
             guard renamex_np(stage.path, destination.path, UInt32(RENAME_EXCL)) == 0 else {
-                throw Failure("Could not publish \(destination.path): \(String(cString: strerror(errno)))")
+                throw Failure.system("Could not publish \(destination.path)")
             }
         }
     }
@@ -166,7 +179,7 @@ package enum Files {
                 // possible and copy normally across volumes or on other disks.
                 if clonefile(original.path, staged.path, 0) != 0 {
                     guard errno == EXDEV || errno == ENOTSUP else {
-                        throw Failure("Could not clone \(original.path): \(String(cString: strerror(errno)))")
+                        throw Failure.system("Could not clone \(original.path)")
                     }
                     try fm.copyItem(at: original, to: staged)
                 }
@@ -176,7 +189,7 @@ package enum Files {
             try populate(staged)
             let flag = dest.exists ? RENAME_SWAP : RENAME_EXCL
             guard renamex_np(staged.path, dest.path, UInt32(flag)) == 0 else {
-                throw Failure("Could not replace \(dest.path): \(String(cString: strerror(errno)))")
+                throw Failure.system("Could not replace \(dest.path)")
             }
         }
     }

@@ -5,8 +5,7 @@ extension ComponentBuilder {
     // Turning off the cursor plane drops fullscreen Metal out of direct presentation.
     func checkCursor() throws {
         let driver = work.appending(path: "src-patched/\(dll)")
-        let files = try Files.fm.contentsOfDirectory(at: driver, includingPropertiesForKeys: nil)
-            .filter { ["m", "c"].contains($0.pathExtension) }
+        let files = driver.children.filter { ["m", "c"].contains($0.pathExtension) }
         guard !files.isEmpty else { throw Failure("Missing Mac driver sources.") }
         for file in files {
             let code = try String(contentsOf: file, encoding: .utf8)

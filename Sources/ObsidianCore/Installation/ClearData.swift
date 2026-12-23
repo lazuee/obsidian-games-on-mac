@@ -55,8 +55,7 @@ package enum DataItem: String, CaseIterable, Comparable, Sendable {
         case .downloads: found = Self.ownsDownloads(locations) ? [locations.downloads] : []
         case .caches:
             let keep = locations.downloads.standardizedFileURL.path
-            found = ((try? Files.fm.contentsOfDirectory(at: locations.cache, includingPropertiesForKeys: nil)) ?? [])
-                .filter { $0.standardizedFileURL.path != keep }
+            found = locations.cache.children.filter { $0.standardizedFileURL.path != keep }
                 .sorted { $0.path < $1.path }
         case .logs: found = [locations.logs]
         }

@@ -17,8 +17,7 @@ extension Installer {
                 do { try copy() } catch { skipped.append("\(file.path): \(error.localizedDescription)") }
             }
             report.send(.step("Copying logs"))
-            for file in (try? Files.fm.contentsOfDirectory(at: locations.logs, includingPropertiesForKeys: nil)) ?? [] {
-                guard file.regularFile else { continue }
+            for file in locations.logs.children where file.regularFile {
                 attempt(file) {
                     try redaction.write(Files.tail(file, bytes: 20_000_000),
                                         to: folder.appending(path: file.lastPathComponent))
@@ -29,11 +28,9 @@ extension Installer {
             }
             report.send(.step("Looking for crash reports"))
             let reports = locations.home.appending(path: "Library/Logs/DiagnosticReports")
-            let files = try? Files.fm.contentsOfDirectory(at: reports, includingPropertiesForKeys: [.contentModificationDateKey])
-            for file in files ?? [] where file.regularFile {
+            for file in reports.children where file.regularFile {
                 guard ["wine", "ros64", "agc", "obs_launcher", "obsidian"].contains(where: file.lastPathComponent.lowercased().contains),
-                      let date = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
-                      date.timeIntervalSinceNow > -14 * 86400 else { continue }
+                      let date = file.modified, date.timeIntervalSinceNow > -14 * 86400 else { continue }
                 attempt(file) { try redaction.write(Data(contentsOf: file), to: folder.appending(path: "crash-reports/\(file.lastPathComponent)")) }
             }
             report.send(.step("Describing the system"))
@@ -54,11 +51,7 @@ extension Installer {
             let live = engine.layout.libraries.appending(path: file.target)
             return "\(file.target): \(live.exists ? "\(live.size) bytes" : "missing")"
         }
-        let marker = try? String(contentsOf: engine.layout.stamp, encoding: .utf8)
-        let components = (try? Files.fm.contentsOfDirectory(atPath: build.prebuilt.path)) ?? []
-        let versions = components.sorted().compactMap {
-            try? String(contentsOf: build.prebuilt.appending(path: "\($0)/VERSION"), encoding: .utf8)
-        }
+        let versions = build.prebuilt.children.sorted { $0.path < $1.path }.compactMap { $0.appending(path: "VERSION").text }
         return """
         == macOS
         \(system) \(arch ?? "")
@@ -67,7 +60,7 @@ extension Installer {
         == status
         \(status().description)
         == engine
-        \(marker ?? "missing")
+        \(engine.layout.stamp.text ?? "missing")
         == game
         \(Registry(locations).launcher?.path ?? "missing")
         == mtld3d in the engine
