@@ -58,7 +58,7 @@ struct SharedFolder {
     }
 }
 
-/// What outlives the engine and its prefix: the launcher's account and the game.
+/// What outlives the engine and its prefix: the launcher's account, the game and the registry.
 struct SharedData {
     let locations: Locations
     private static let profile = "Origin Games/Origin Games Launcher"
@@ -85,6 +85,13 @@ struct SharedData {
     }
 
     var folders: [SharedFolder] { [account] + game }
+
+    /// Outside `gameRoot`, because the engine needs it even after the game is removed.
+    var registry: SharedRegistry { registry(in: locations.prefix) }
+
+    func registry(in prefix: URL) -> SharedRegistry {
+        SharedRegistry(windows: prefix, mac: locations.support.appending(path: "registry"))
+    }
 
     /// The kept launcher, by the path it has in a linked prefix.
     var launcher: URL? {
@@ -114,6 +121,8 @@ struct SharedData {
             do { try folder.link(copying: false) }
             catch { explain("\(folder.windows.path) stays in the bottle: \(error.localizedDescription)") }
         }
+        do { try registry.link() }
+        catch { explain("The registry stays in the bottle: \(error.localizedDescription)") }
     }
 
     /// Moves what outlives the bottle out of it, or throws when something would be lost with it.
@@ -139,16 +148,19 @@ struct SharedData {
             try folder.moveOut()
             try Files.requireOutside(folder.mac, of: locations.bottle)
         }
-        if keepingGame, let folder = gameLeftInBottle {
+        guard keepingGame else { return }
+        if let folder = gameLeftInBottle {
             throw Failure("The game is in \(folder.path) and would be removed with the engine. Copy it somewhere else first, or remove the game files too.")
         }
+        try registry.moveOut()
     }
 
     /// Linking makes every folder, used or not. Once the bottle is gone, the empty ones
-    /// have no purpose.
-    func removeUnused() {
+    /// have no purpose, and neither has the registry without a game.
+    func removeUnused() throws {
         for folder in folders { Files.removeEmptyDirectory(folder.mac) }
         for name in ["AppData/Local", "AppData/Roaming", "AppData"] { Files.removeEmptyDirectory(gameRoot.appending(path: name)) }
         Files.removeEmptyDirectory(gameRoot)
+        if !gameRoot.exists, !gameRoot.isLink, registry.mac.exists { try Files.fm.removeItem(at: registry.mac) }
     }
 }

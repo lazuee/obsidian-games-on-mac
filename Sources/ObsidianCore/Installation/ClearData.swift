@@ -110,7 +110,7 @@ extension Installer {
         if items.contains(.game) || (items.contains(.engine) && !shared.keepsGame) {
             try Files.removeFile(locations.ready)
         }
-        if !locations.bottle.exists { shared.removeUnused() }
+        if !locations.bottle.exists { try shared.removeUnused() }
         if items.contains(.downloads) && !DataItem.ownsDownloads(locations) && locations.downloads.exists {
             report.warn("Kept \(locations.downloads.path): it isn't in the app's cache folder.")
         }

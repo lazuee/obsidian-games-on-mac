@@ -57,8 +57,9 @@ package struct Installer: Sendable {
                                                   engineUsable: engine.issue == nil && Prefix.isIntel(locations.prefix)).get()
             let shared = SharedData(locations: locations)
             try shared.account.link()
-            // A running game would lose its files for a moment. The next launch moves them.
-            // Unlike wineRunning, a process list that can't be read counts as running.
+            // A running game would lose its files for a moment, and Wine the registry
+            // changes it hasn't saved. The next launch moves them. Unlike wineRunning,
+            // a process list that can't be read counts as running.
             if (try? wine.processes().isEmpty) == true { shared.linkGame(explain: report.log) }
             try wine.execute(.launcher(executable: launcher))
         }
