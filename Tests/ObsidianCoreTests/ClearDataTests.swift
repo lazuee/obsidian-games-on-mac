@@ -96,7 +96,7 @@ private func withData(_ body: (Installer, Locations) throws -> Void) throws {
             try installer.perform(.clearData([.game]))
             #expect(shared.game.allSatisfy { !$0.windows.exists && !$0.mac.exists })
             #expect(!locations.ready.exists && !installer.status().game)
-            #expect(installer.engine.issue == nil && Prefix.isIntel(locations.prefix))
+            #expect(installer.engine.issue == nil && Prefix.isUsable(locations.prefix))
             #expect(shared.account.windows.appending(path: "settings.json").text == "signed in")
         }
     }

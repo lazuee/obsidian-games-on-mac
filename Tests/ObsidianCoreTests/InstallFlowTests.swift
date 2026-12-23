@@ -65,6 +65,36 @@ private func withGame(_ body: (Installer, FakeWine) throws -> Void) throws {
     }
 }
 
+@Test func installingTheEngineRepairsAMissingOrDamagedRegistry() throws {
+    func check(linked: Bool = true, _ damage: (URL) throws -> Void) throws {
+        try withGame { installer, _ in
+            let registry = SharedData(locations: installer.locations).registry
+            if !linked { try moveBack(registry) }
+            try damage(linked ? registry.mac : registry.windows)
+            // Wine must not start: it would save an empty registry, or not run at all.
+            #expect(!installer.status().engine)
+            #expect(throws: Failure.self) { try installer.launch(from: .helper) }
+            #expect(throws: Failure.self) { try installer.perform(.sync) }
+
+            try installer.perform(.engine)
+            // The kept game is registered again.
+            #expect(installer.status().ready && Registry(installer.locations).version == "1.0.0")
+            #expect(SharedRegistry.names.allSatisfy { registry.windows.appending(path: $0).isLink })
+        }
+    }
+    try check { try Files.fm.removeItem(at: $0) }
+    for name in ["system.reg", "user.reg"] {
+        for linked in [true, false] {
+            try check(linked: linked) { try Files.write("", to: $0.appending(path: name)) }
+            // A save that stopped in the middle of an entry leaves the first line.
+            try check(linked: linked) {
+                let file = $0.appending(path: name)
+                try Files.write(String(#require(file.text).dropLast(3)), to: file)
+            }
+        }
+    }
+}
+
 @Test func aSetupThatLeavesNoGameDoesNotCountAsInstalled() throws {
     try withBottle { base in
         let wine = FakeWine(base.locations)
