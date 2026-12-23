@@ -88,7 +88,7 @@ package enum RendererConfig {
         let children = try Files.fm.contentsOfDirectory(atPath: root.path)
             .filter { !$0.hasPrefix(".") }.map { root.appending(path: $0) }
         var result = Result.missing
-        for folder in [root] + children where folder.appending(path: "ros64.exe").regularFileTarget != nil {
+        for folder in [root] + children where folder.appending(path: BundleInfo.gameProgram).regularFileTarget != nil {
             let conf = folder.appending(path: "mtld3d.conf")
             if conf.isLink { result = .custom; continue }
             if conf.exists {

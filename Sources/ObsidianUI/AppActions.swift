@@ -30,8 +30,7 @@ package enum AppActions {
             }
             // Settings include what the app and its helper keep in their defaults.
             if succeeded, case .clearData(let items) = action, items.contains(.settings) {
-                // Earlier releases named the helper app Updater, with its own domain.
-                for domain in [BundleInfo.installerID, BundleInfo.helperID, "dev.lazuee.ObsidianGames.updater"] {
+                for domain in [BundleInfo.installerID, BundleInfo.helperID, BundleInfo.oldHelperID] {
                     UserDefaults.standard.removePersistentDomain(forName: domain)
                 }
             }

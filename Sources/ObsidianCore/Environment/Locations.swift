@@ -54,7 +54,7 @@ package struct Locations: Sendable, Equatable {
     var users: URL { prefix.appending(path: "drive_c/users") }
     var roaming: URL { users.appending(path: "crossover/AppData/Roaming") }
     var gameApp: URL { resources.appending(path: "ROS Origin.app") }
-    var guardApp: URL { resources.appending(path: "AlphaGuard.app") }
+    var guardApp: URL { resources.appending(path: "\(BundleInfo.guardName).app") }
     var launcher: URL { resources.appending(path: "\(BundleInfo.appName).app") }
     var legacyLauncher: URL { resources.appending(path: "\(BundleInfo.appName) Launcher.app") }
 

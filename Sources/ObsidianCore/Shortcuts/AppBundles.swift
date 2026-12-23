@@ -10,20 +10,20 @@ struct AppBundles {
     /// The game, AlphaGuard and the launcher, which Wine starts by their loader names.
     static func apps(in locations: Locations, build: Build) -> [AppBundles] {
         [AppBundles(locations: locations, build: build, path: locations.gameApp, id: BundleInfo.gameID,
-                    name: BundleInfo.gameName, icon: "ros", loader: "ros64.exe", extra: [
+                    name: BundleInfo.gameName, icon: "ros", loader: BundleInfo.gameProgram, extra: [
                         "LSApplicationCategoryType": "public.app-category.action-games",
                         "LSSupportsGameMode": true,
                         "NSMicrophoneUsageDescription": BundleInfo.microphoneUsage,
                     ]),
          AppBundles(locations: locations, build: build, path: locations.guardApp, id: BundleInfo.guardID,
-                    name: "AlphaGuard", icon: "agc", loader: "agc.exe"),
+                    name: BundleInfo.guardName, icon: "agc", loader: BundleInfo.guardProgram),
          AppBundles(locations: locations, build: build, path: locations.launcher, id: BundleInfo.launcherID,
-                    name: BundleInfo.appName, icon: "obsidian-games", loader: "obs_launcher.exe")]
+                    name: BundleInfo.appName, icon: "obsidian-games", loader: BundleInfo.launcherProgram)]
     }
 
     static func ownsLegacyLauncher(in locations: Locations) -> Bool {
         let old = locations.legacyLauncher
-        return !old.isLink && old.appending(path: "Contents/MacOS/obs_launcher.exe").executable &&
+        return !old.isLink && old.appending(path: "Contents/MacOS/\(BundleInfo.launcherProgram)").executable &&
             NSDictionary(contentsOf: old.appending(path: "Contents/Info.plist"))?["CFBundleIdentifier"] as? String
             == BundleInfo.launcherID
     }

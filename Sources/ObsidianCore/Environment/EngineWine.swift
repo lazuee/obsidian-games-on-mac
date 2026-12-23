@@ -46,7 +46,7 @@ struct EngineWine: Wine {
                                  log: locations.log)
         case .launcher(let exe):
             // Open Anyway can bypass bundle sync. Don't run a replaced stand-in.
-            let named = locations.launcher.appending(path: "Contents/MacOS/obs_launcher.exe")
+            let named = locations.launcher.appending(path: "Contents/MacOS/\(BundleInfo.launcherProgram)")
             let useBundle = engine.descriptor.validLoader(named)
             let app = useBundle ? locations.launcher : locations.bottle
             let info = NSDictionary(contentsOf: app.appending(path: "Contents/Info.plist"))

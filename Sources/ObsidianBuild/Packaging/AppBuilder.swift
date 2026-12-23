@@ -5,7 +5,7 @@ import ObsidianCore
 /// bundle, then checks the result before it replaces the build or the install.
 struct AppBuilder {
     static let name = BundleInfo.appName
-    private static let executables = ["ObsidianGames", HelperRole.cli.rawValue]
+    private static let executables = [BundleInfo.executable, HelperRole.cli.rawValue]
 
     let output: URL
     let build: Build
@@ -131,7 +131,7 @@ struct AppBuilder {
 
     private static func info(_ build: Build) -> [String: Any] {
         [
-            "CFBundleExecutable": "ObsidianGames", "CFBundleIdentifier": BundleInfo.installerID,
+            "CFBundleExecutable": BundleInfo.executable, "CFBundleIdentifier": BundleInfo.installerID,
             "CFBundleName": name, "CFBundleDisplayName": name, "CFBundlePackageType": "APPL",
             "CFBundleInfoDictionaryVersion": "6.0", "CFBundleDevelopmentRegion": "en",
             "CFBundleShortVersionString": build.version, "CFBundleVersion": build.buildNumber,

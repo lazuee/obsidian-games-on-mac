@@ -73,7 +73,7 @@ package enum Setup {
                 if !extracted && items.level >= 3 { items.skipDescendants() }
                 if isSetup(item.lastPathComponent), usable(item) { found = item; break }
             }
-            guard let found else { throw Failure("No ROSOrigin-Full-Setup….exe in \(source.path). Download the installer zip from https://dl.rosorigin.com/mediafire") }
+            guard let found else { throw Failure("No ROSOrigin-Full-Setup….exe in \(source.path). Download the installer zip from \(BundleInfo.gameDownload)") }
             exe = found
         } else {
             guard isSetup(source.lastPathComponent), usable(source) else {
@@ -142,7 +142,7 @@ extension Installer {
         guard let root = registry.gameFolder, root.isDirectory else {
             throw Failure("The setup did not finish: the game client is not on disk.")
         }
-        guard registry.launcher != nil else { throw Failure("The setup did not finish: there is no obs_launcher.exe.") }
+        guard registry.launcher != nil else { throw Failure("The setup did not finish: there is no \(BundleInfo.launcherProgram).") }
         report.step("Writing installs.json for the launcher")
         try GameIndex(locations: locations, report: report).write(root: root, version: registry.version)
         try configure()
