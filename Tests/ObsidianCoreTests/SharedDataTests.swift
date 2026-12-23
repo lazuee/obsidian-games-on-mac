@@ -44,3 +44,13 @@ private func withProfile(_ body: (SharedData, Profile) throws -> Void) throws {
         #expect(!profile.inPrefix.exists)
     }
 }
+
+@Test func anEmptyFolderGivesWayToTheOneWithFiles() throws {
+    try withProfile { data, profile in
+        // Finder leaves this in a folder it showed.
+        try Files.write("", to: profile.outside.appending(path: ".DS_Store"))
+        try Files.write("signed in", to: profile.inPrefix.appending(path: "settings.json"))
+        try data.account.link()
+        #expect(profile.outside.appending(path: "settings.json").text == "signed in")
+    }
+}
