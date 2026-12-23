@@ -38,12 +38,21 @@ private func text(_ file: URL) throws -> String { try String(contentsOf: file, e
             let written = try text(conf)
             #expect(written.contains("color.hdr.enable = false\n"), "HDR \(hdr)")
         }
-        // No cap for 0 or anything that is not a whole number.
+        // 0, or anything that is not a whole number, matches the display.
         for fps in ["0", "", "-30", "60.5", "sixty"] {
-            _ = try RendererConfig.write(fps: fps, hdr: "0", in: locations)
+            _ = try RendererConfig.write(fps: fps, hdr: "0", in: locations, refreshRate: 144)
             let written = try text(conf)
-            #expect(!written.contains("present.maxFps"), "FPS \(fps)")
+            #expect(written.hasSuffix("present.maxFps = 144\n"), "FPS \(fps)")
         }
+    }
+}
+
+// The game must never run without a cap, also on a machine with no display.
+@Test func matchingTheRealDisplayStillWritesACap() throws {
+    try withGame { locations, root in
+        _ = try RendererConfig.write(fps: "0", hdr: "0", in: locations)
+        let written = try text(root.appending(path: "x64/mtld3d.conf"))
+        #expect(written.contains(/\npresent\.maxFps = [1-9][0-9]*\n$/))
     }
 }
 

@@ -199,7 +199,7 @@ can't answer.
 +    fps.delegate = self;
 +    [fps.widthAnchor constraintEqualToConstant:84].active = YES;
 +    [fps setAccessibilityLabel:@"Frame limit in frames per second"];
-+    NSStackView *limit = [NSStackView stackViewWithViews:@[fps, [NSTextField labelWithString:@"FPS (0 for unlimited)"]]];
++    NSStackView *limit = [NSStackView stackViewWithViews:@[fps, [NSTextField labelWithString:@"FPS (0 matches your display)"]]];
 +
 +    hdr = [NSButton checkboxWithTitle:@"Enable HDR boost" target:self action:@selector(updateNotice:)];
 +    hdr.state = [@[@"1", @"y", @"yes", @"true", @"on"] containsObject:[self setting:@"GAME_HDR" fallback:@"0"]];
@@ -377,7 +377,7 @@ can't answer.
 +    if ([self displayChanged:values] &&
 +        (!cap.length || [cap rangeOfCharacterFromSet:invalid].location != NSNotFound || cap.longLongValue > INT_MAX))
 +    {
-+        notice.stringValue = @"Enter a whole number of FPS, or 0 for unlimited.";
++        notice.stringValue = @"Enter a whole number of FPS, or 0 to match your display.";
 +        notice.textColor = [NSColor systemRedColor];
 +        [self makeFirstResponder:fps];
 +        return;

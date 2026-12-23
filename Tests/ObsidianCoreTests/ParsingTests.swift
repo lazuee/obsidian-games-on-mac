@@ -84,7 +84,7 @@ private let locations = Locations(environment: [:], home: URL(filePath: "/tmp/og
         WINEMSYNC=1
         # Wine's log channels (-all = quiet)
         WINEDEBUG=-all
-        # The game's frame cap (frames per second; 0 for none)
+        # The game's frame cap (frames per second; 0 matches the display)
         MAX_FPS=60
         # 1 enables HDR boost; 0 keeps the game SDR.
         GAME_HDR=0
