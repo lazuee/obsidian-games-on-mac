@@ -55,7 +55,11 @@ package struct Installer: Sendable {
         try locked {
             let launcher = try LaunchGate.verdict(from: entry, launcher: Registry(locations).launcher,
                                                   engineUsable: engine.issue == nil && Prefix.isIntel(locations.prefix)).get()
-            try SharedData(locations: locations).account.link()
+            let shared = SharedData(locations: locations)
+            try shared.account.link()
+            // A running game would lose its files for a moment. The next launch moves them.
+            // Unlike wineRunning, a process list that can't be read counts as running.
+            if (try? wine.processes().isEmpty) == true { shared.linkGame(explain: report.log) }
             try wine.execute(.launcher(executable: launcher))
         }
     }

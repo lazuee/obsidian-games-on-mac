@@ -9,7 +9,8 @@ package struct Locations: Sendable, Equatable {
     package let logs: URL
     package let cache: URL
     package let downloads: URL
-    /// The game's folder in the prefix. Patch 027 reads it from OG_GAME_DIR.
+    /// The game's folder in the prefix, a link once SharedData moved it out.
+    /// Patch 027 reads it from OG_GAME_DIR.
     package let game: URL
     /// The folder `getconf DARWIN_USER_CACHE_DIR` prints, where Metal keeps
     /// the game's shader cache. Other apps share it.
@@ -68,8 +69,8 @@ package struct Locations: Sendable, Equatable {
     // put normally separate data inside a managed directory.
     func checkReplacement(of directory: URL) throws {
         guard directory.isDirectory else { return }
-        let account = SharedData(locations: self).account
-        for data in [support, prefix, game, client, account.mac, account.windows, downloads] {
+        let shared = SharedData(locations: self).folders.flatMap { [$0.mac, $0.windows] }
+        for data in [support, prefix, game, client, downloads] + shared {
             try Files.requireOutside(data, of: directory)
         }
     }

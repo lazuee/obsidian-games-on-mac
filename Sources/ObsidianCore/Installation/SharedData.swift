@@ -8,52 +8,90 @@ struct SharedFolder {
     /// Where its files are.
     let mac: URL
 
-    // A previous installation can have data on either side. Only empty
-    // directories may be discarded; never merge two profiles automatically.
-    func moveOut() throws {
-        // A link holds no data itself; link() points it at the current folder.
-        if windows.isLink { return }
+    /// The prefix holds the folder itself: nothing has moved it out yet.
+    var inPrefix: Bool { windows.exists && !windows.isLink }
+
+    /// A previous installation can have files on either side. Only empty
+    /// folders may be discarded; never merge two folders automatically.
+    /// `copying` lets the files go to another disk, which can take minutes.
+    func moveOut(copying: Bool = true) throws {
+        if windows.isLink { return try adoptLink() }
         guard windows.exists else { return }
-        guard windows.isDirectory else { throw Failure("Expected a launcher data folder at \(windows.path).") }
+        guard windows.isDirectory else { throw Failure("Expected a folder at \(windows.path).") }
         try mac.parent.makeDirectory()
-        if mac.exists {
+        if mac.exists || mac.isLink {
             if Files.removeEmptyDirectory(windows) { return }
             guard Files.removeEmptyDirectory(mac) else {
-                throw Failure("Launcher data exists in both \(windows.path) and \(mac.path). Back up and merge the folders first.")
+                throw Failure("There are files in both \(windows.path) and \(mac.path). Keep one folder and move the other away first.")
             }
         }
+        guard renamex_np(windows.path, mac.path, UInt32(RENAME_EXCL)) != 0 else { return }
+        guard errno == EXDEV, copying else { throw Failure.system("Could not move \(windows.path) to \(mac.path)") }
         try Files.fm.moveItem(at: windows, to: mac)
     }
 
-    func link() throws {
-        try moveOut()
-        try mac.makeDirectory()
+    /// The user's own link, such as to a game on another disk, goes where the
+    /// next prefix finds it too.
+    private func adoptLink() throws {
+        guard let target = windows.physicalPath, target != mac.physicalPath, !mac.isLink,
+              !mac.exists || Files.removeEmptyDirectory(mac) else { return }
+        try mac.parent.makeDirectory()
+        try Files.fm.createSymbolicLink(at: mac, withDestinationURL: URL(filePath: target))
+    }
+
+    /// Moves the folder out if the prefix still holds it, and leaves a link to it.
+    func link(copying: Bool = true) throws {
+        if windows.isLink, let target = windows.physicalPath, target == mac.physicalPath { return }
+        // The link is ready before anything moves, so a failure to make one changes nothing.
+        let staged = windows.parent.appending(path: ".\(windows.lastPathComponent).link.\(getpid())")
         try windows.parent.makeDirectory()
-        guard windows.isLink else {
-            // symlink(2) fails rather than replacing a profile created during migration.
-            return try Files.fm.createSymbolicLink(at: windows, withDestinationURL: mac)
-        }
-        if let resolved = windows.physicalPath, resolved == mac.physicalPath { return }
-        // The link is left from a moved support folder or another home path.
-        // rename(2) replaces only the link, never what it pointed to.
-        let staged = windows.parent.appending(path: ".data.link.\(getpid())")
-        try? Files.removeFile(staged)
+        try Files.removeFile(staged)
         try Files.fm.createSymbolicLink(at: staged, withDestinationURL: mac)
-        guard rename(staged.path, windows.path) == 0 else {
-            try? Files.removeFile(staged)
-            throw Failure("Could not relink launcher data at \(windows.path).")
-        }
+        defer { try? Files.removeFile(staged) }
+        try moveOut(copying: copying)
+        try mac.makeDirectory()
+        // An old link is left from a moved support folder or another home path.
+        // rename(2) replaces only the link, never what it pointed to, and fails
+        // on a folder created meanwhile.
+        guard rename(staged.path, windows.path) == 0 else { throw Failure.system("Could not link \(windows.path)") }
     }
 }
 
-/// What outlives the engine and its prefix: the launcher's account.
+/// What is kept outside the bottle: the launcher's account and the game.
 struct SharedData {
     let locations: Locations
     private static let profile = "Origin Games/Origin Games Launcher"
 
-    /// The launcher's sign-in and settings.
+    /// The launcher's sign-in and settings. It fills data/, which earlier
+    /// releases remove whole with the account, so the game has a folder of its own.
     var account: SharedFolder {
         SharedFolder(windows: locations.roaming.appending(path: Self.profile), mac: locations.support.appending(path: "data"))
+    }
+
+    var gameRoot: URL { locations.support.appending(path: "game") }
+
+    /// C:\ObsidianGames: the launcher and the game.
+    var programs: SharedFolder {
+        SharedFolder(windows: locations.prefix.appending(path: "drive_c/ObsidianGames"),
+                     mac: gameRoot.appending(path: "ObsidianGames"))
+    }
+
+    /// The programs, then what they keep in the user's profile.
+    var game: [SharedFolder] {
+        [programs] + ["Local/NetEase", "Roaming/CC", "Roaming/Netease", "Roaming/ObsidianGames"].map {
+            SharedFolder(windows: locations.roaming.parent.appending(path: $0), mac: gameRoot.appending(path: "AppData/\($0)"))
+        }
+    }
+
+    var folders: [SharedFolder] { [account] + game }
+
+    /// The game also runs from the prefix, so what can't move out yet is no
+    /// reason to stop: `explain` gets the reason, and it stays.
+    func linkGame(explain: (String) -> Void) {
+        for folder in game {
+            do { try folder.link(copying: false) }
+            catch { explain("\(folder.windows.path) stays in the bottle: \(error.localizedDescription)") }
+        }
     }
 
     /// Moves what outlives the bottle out of it, or throws when something would be lost with it.
@@ -65,7 +103,6 @@ struct SharedData {
         guard !previous.exists else {
             throw Failure("Back up the previous Wine prefix at \(previous.path) before uninstalling.")
         }
-        try Files.requireOutside(account.mac, of: locations.bottle)
         try Files.requireOutside(locations.downloads, of: locations.bottle)
         // Only the crossover account belongs to this launcher. Don't merge
         // another account's credentials into it or delete them with the prefix.
@@ -77,5 +114,6 @@ struct SharedData {
             throw Failure("Back up the other launcher profile at \(other.path) and move it outside the bottle before uninstalling.")
         }
         try account.moveOut()
+        try Files.requireOutside(account.mac, of: locations.bottle)
     }
 }

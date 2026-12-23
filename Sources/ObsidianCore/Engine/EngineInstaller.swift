@@ -24,7 +24,7 @@ extension Installer {
 
         try AppBundles.writeBottle(in: locations, build: build)
         if locations.prefix.appending(path: "drive_c").isDirectory {
-            // Never stage or replace an existing prefix containing the user's game.
+            // Never stage or replace an existing prefix. It can still hold the user's game.
             report.step("Updating the Wine prefix")
             try boot(locations.prefix, existing: true)
         } else {
@@ -39,6 +39,8 @@ extension Installer {
                 guard Prefix.isIntel(stage) else { throw Failure("Wine did not create an x86_64 prefix.") }
             }
         }
+        // A game kept from an earlier bottle is back before configure() looks for it.
+        SharedData(locations: locations).linkGame(explain: report.warn)
         try Settings.writeDefaults(locations)
         try engine.writeStamp()
         report.step("Checking the Wine engine and prefix")

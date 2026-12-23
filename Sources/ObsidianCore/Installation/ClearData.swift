@@ -2,7 +2,7 @@ import Foundation
 
 /// What Clear Data can remove, each a group of files this app created.
 package enum DataItem: String, CaseIterable, Comparable, Sendable {
-    /// The bottle: engine, Wine prefix and game files.
+    /// The bottle, with the engine and the Wine prefix, and the game's files.
     case game
     /// The launcher's account and sign-in.
     case profile
@@ -45,10 +45,11 @@ package enum DataItem: String, CaseIterable, Comparable, Sendable {
 
     /// The files and folders the item removes, as they exist now.
     package func targets(in locations: Locations) -> [URL] {
+        let shared = SharedData(locations: locations)
         let found: [URL]
         switch self {
-        case .game: found = [locations.bottle]
-        case .profile: found = [SharedData(locations: locations).account.mac]
+        case .game: found = [locations.bottle, shared.gameRoot]
+        case .profile: found = [shared.account.mac]
         case .settings: found = [locations.config]
         case .downloads: found = Self.ownsDownloads(locations) ? [locations.downloads] : []
         case .caches:
@@ -86,6 +87,7 @@ extension Installer {
                 try Files.fm.removeItem(at: locations.bottle)
             }
             try removeLegacyFiles()
+            for target in DataItem.game.targets(in: locations) { try Files.fm.removeItem(at: target) }
             try Files.removeFile(locations.ready)
         }
         if items.contains(.profile) { try removeProfile() }
