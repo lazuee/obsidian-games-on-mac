@@ -47,6 +47,15 @@ private func text(_ file: URL) throws -> String { try String(contentsOf: file, e
     }
 }
 
+// The game must never run without a cap, also on a machine with no display.
+@Test func matchingTheRealDisplayStillWritesACap() throws {
+    try withGame { locations, root in
+        _ = try RendererConfig.write(fps: "0", hdr: "0", in: locations)
+        let written = try text(root.appending(path: "x64/mtld3d.conf"))
+        #expect(written.contains(/\npresent\.maxFps = [1-9][0-9]*\n$/))
+    }
+}
+
 @Test func everyCopyOfTheGameGetsTheConfig() throws {
     try withGame(["", "x64", "beta"]) { locations, root in
         try Files.write("not the game", to: root.appending(path: "tools/readme.txt"))
