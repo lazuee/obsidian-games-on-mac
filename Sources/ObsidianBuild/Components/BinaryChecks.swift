@@ -84,26 +84,33 @@ extension ComponentBuilder {
               try sections(original) == sections(stock) else {
             throw Failure("Stock imports or sections differ from the engine for \(stock.path).")
         }
-        if component == .winemac {
-            // Patches 006, 019 and 036 add these imports. Compare multisets, not sets.
-            var extra = after
-            for symbol in before {
-                guard let index = extra.firstIndex(of: symbol) else { throw Failure("Lost import: \(symbol).") }
-                extra.remove(at: index)
-            }
-            let expected = ["CloseHandle", "ConnectNamedPipe", "CreateEventW", "CreateNamedPipeW", "CreateThread",
-                            "DisconnectNamedPipe", "GetOverlappedResult", "GetWindow", "IsWindowEnabled",
-                            "IsWindowVisible", "PostMessageW", "ReadFile", "SetThreadDescription",
-                            "WaitForSingleObject", "WriteFile"]
-            guard extra.map({ $0.split(separator: " ").dropFirst().first.map(String.init) }) == expected else {
-                throw Failure("Unexpected winemac imports: \(extra).")
-            }
-        } else {
+        // Compare multisets, not sets.
+        var extra = after
+        for symbol in before {
+            guard let index = extra.firstIndex(of: symbol) else { throw Failure("Lost import: \(symbol).") }
+            extra.remove(at: index)
+        }
+        guard extra.map({ $0.split(separator: " ").dropFirst().first.map(String.init) }) == addedImports else {
+            throw Failure("Unexpected \(name) imports: \(extra).")
+        }
+        if component != .winemac {
             let exports = try symbols(stock, exports: true)
             guard !exports.isEmpty, try symbols(original, exports: true) == exports,
-                  try symbols(patched, exports: true) == exports, before == after else {
-                throw Failure("Unexpected exports or imports for \(patched.path).")
+                  try symbols(patched, exports: true) == exports else {
+                throw Failure("Unexpected exports for \(patched.path).")
             }
+        }
+    }
+
+    /// The imports the patches add, sorted by name.
+    private var addedImports: [String] {
+        switch component {
+        case .winemac: // patches 006, 019 and 036
+            ["CloseHandle", "ConnectNamedPipe", "CreateEventW", "CreateNamedPipeW", "CreateThread",
+             "DisconnectNamedPipe", "GetOverlappedResult", "GetWindow", "IsWindowEnabled",
+             "IsWindowVisible", "PostMessageW", "ReadFile", "SetThreadDescription",
+             "WaitForSingleObject", "WriteFile"]
+        default: []
         }
     }
 }
