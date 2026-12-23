@@ -36,6 +36,31 @@ private func withGame(_ body: (Installer, FakeWine) throws -> Void) throws {
     }
 }
 
+@Test func aKeptGameNeedsOnlyAnotherEngine() throws {
+    try withGame { installer, wine in
+        let locations = installer.locations
+        let engine = locations.home.appending(path: "engine")
+        try Files.fm.copyItem(at: locations.engine.root, to: engine)
+        let launcher = Registry(locations).launcher
+        try Files.fm.removeItem(at: locations.bottle)
+
+        // What unpacking the download again leaves, then the real install over it.
+        try locations.engine.root.parent.makeDirectory()
+        try Files.fm.moveItem(at: engine, to: locations.engine.root)
+        try installer.perform(.engine)
+
+        #expect(wine.plans.filter { $0 == "setup" }.count == 1)
+        #expect(installer.status().ready)
+        // The launcher finds its own entries.
+        let registry = Registry(locations)
+        #expect(registry.version == "1.0.0")
+        #expect(registry.gameFolder?.appending(path: "x64/ros64.exe").text == "MZ game")
+        let error = #expect(throws: FakeWine.Launched.self) { try installer.launch(from: .helper) }
+        guard case .launcher(let exe) = error?.plan else { Issue.record("Expected the launcher plan"); return }
+        #expect(exe.physicalPath == launcher?.physicalPath)
+    }
+}
+
 @Test func aSetupThatLeavesNoGameDoesNotCountAsInstalled() throws {
     try withBottle { base in
         let wine = FakeWine(base.locations)

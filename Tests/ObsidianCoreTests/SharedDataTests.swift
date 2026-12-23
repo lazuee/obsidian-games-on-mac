@@ -130,6 +130,7 @@ private func withShared(_ body: (SharedData, Locations) throws -> Void) throws {
         try locations.prefix.appending(path: "drive_c").makeDirectory()
         try data.link()
         #expect(data.programs.windows.physicalPath == disk.physicalPath)
+        #expect(data.launcher == data.programs.windows.appending(path: "Launcher/obs_launcher.exe"))
         #expect(disk.appending(path: "Launcher/obs_launcher.exe").text == "MZ")
     }
 }

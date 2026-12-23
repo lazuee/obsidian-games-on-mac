@@ -37,7 +37,8 @@ final class FakeWine: Wine, @unchecked Sendable {
         case .registry(let args):
             plans.append("registry")
             guard registryWorks, args.count == 9, args[0] == "add", args[1].hasPrefix(#"HKCU\"#) else { return false }
-            pending[locations.prefix.path, default: []].append((String(args[1].dropFirst(5)), "\"\(args[3])\"=\"\(args[7])\""))
+            let value = args[7].replacingOccurrences(of: #"\"#, with: #"\\"#)
+            pending[locations.prefix.path, default: []].append((String(args[1].dropFirst(5)), "\"\(args[3])\"=\"\(value)\""))
             return true
         case .setup:
             plans.append("setup")
