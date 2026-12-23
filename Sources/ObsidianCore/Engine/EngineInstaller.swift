@@ -84,7 +84,7 @@ extension Installer {
     }
 
     func verifyEngine() throws {
-        guard engine.issue == nil, Prefix.isIntel(locations.prefix), engine.unpatched().isEmpty else {
+        guard engine.issue == nil, Prefix.isUsable(locations.prefix), engine.unpatched().isEmpty else {
             throw Failure("Wine or its prefix did not pass verification. See \(locations.log.path).")
         }
     }

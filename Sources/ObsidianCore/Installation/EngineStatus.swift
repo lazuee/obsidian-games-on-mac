@@ -31,7 +31,7 @@ extension Installer {
         let facts = StatusFacts(
             game: game,
             engineIssue: engine.issue.map(locations.label),
-            intelPrefix: Prefix.isIntel(locations.prefix),
+            usablePrefix: Prefix.isUsable(locations.prefix),
             unpatched: engine.unpatched().map(locations.label),
             missing: AppBundles.missing(in: locations, build: build) + reg.missing,
             // Drift doesn't count without the game, so don't compare every resource.
@@ -47,7 +47,7 @@ struct StatusFacts {
     var game: Bool
     /// The first file showing the engine is not the expected build.
     var engineIssue: String?
-    var intelPrefix: Bool
+    var usablePrefix: Bool
     /// Engine files that are not patched yet.
     var unpatched: [String]
     /// Missing app bundles and registry settings.
@@ -60,7 +60,7 @@ struct StatusFacts {
 extension EngineStatus {
     /// Only a usable engine can be synced. Anything else needs Install Engine.
     init(title: String, name: String, facts: StatusFacts) {
-        let usable = facts.engineIssue == nil && facts.intelPrefix
+        let usable = facts.engineIssue == nil && facts.usablePrefix
         var changes = facts.unpatched + facts.missing
         if let issue = facts.engineIssue, !facts.unpatched.contains(issue) { changes.append(issue) }
         if facts.game { changes += facts.drift }

@@ -34,7 +34,7 @@ private func status(engine: Bool, game: Bool, patches: EngineStatus.Patches, unp
 
 private func decide(game: Bool = true, issue: String? = nil, intel: Bool = true, unpatched: [String] = [],
                     missing: [String] = [], drift: [String] = []) -> EngineStatus {
-    EngineStatus(title: "T", name: "N", facts: StatusFacts(game: game, engineIssue: issue, intelPrefix: intel,
+    EngineStatus(title: "T", name: "N", facts: StatusFacts(game: game, engineIssue: issue, usablePrefix: intel,
                                                            unpatched: unpatched, missing: missing, drift: drift,
                                                            server: false))
 }

@@ -54,7 +54,7 @@ package struct Installer: Sendable {
     package func launch(from entry: LaunchEntry) throws -> Never {
         try locked {
             let launcher = try LaunchGate.verdict(from: entry, launcher: Registry(locations).launcher,
-                                                  engineUsable: engine.issue == nil && Prefix.isIntel(locations.prefix)).get()
+                                                  engineUsable: engine.issue == nil && Prefix.isUsable(locations.prefix)).get()
             let shared = SharedData(locations: locations)
             try shared.account.link()
             // A running game would lose its files for a moment, and Wine the registry
@@ -135,7 +135,7 @@ package struct Installer: Sendable {
         try wine.recoverBottle()
         report.step("Checking the app's prebuilt files")
         try engine.verifyPrebuilt()
-        guard engine.issue == nil, Prefix.isIntel(locations.prefix) else {
+        guard engine.issue == nil, Prefix.isUsable(locations.prefix) else {
             throw Failure("The engine is missing or its original files do not match. Choose Install Engine.")
         }
         report.step("Patching the Wine engine")
