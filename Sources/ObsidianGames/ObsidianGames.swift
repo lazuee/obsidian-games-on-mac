@@ -5,7 +5,7 @@ import SwiftUI
 @main
 enum Entry {
     static func main() {
-        if CommandLine.arguments.contains("--check-for-updates") { forwardToUpdater() }
+        if Flag.checkForUpdates.isSet(in: CommandLine.arguments) { forwardToUpdater() }
         ObsidianGamesApp.main()
     }
 

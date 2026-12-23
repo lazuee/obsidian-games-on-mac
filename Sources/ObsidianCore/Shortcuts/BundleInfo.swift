@@ -100,3 +100,21 @@ package enum Icon: String, CaseIterable, Sendable {
         self == .app ? resources : resources.appending(path: rawValue)
     }
 }
+
+/// What the app and its helper app are opened with.
+package enum Flag: String {
+    /// The launcher's buttons (patch 027), each followed by the launcher's pid.
+    case checkForUpdates = "--check-for-updates", clearData = "--clear-data"
+    /// The old patch 028 updater (v1.0.0, v1.0.1).
+    case syncAfterUpdate = "--sync-after-update"
+
+    package func isSet(in arguments: [String]) -> Bool { arguments.contains(rawValue) }
+
+    /// The launcher that asked, or nil when none did.
+    package func launcher(in arguments: [String]) -> pid_t? {
+        guard let index = arguments.firstIndex(of: rawValue),
+              let pid = arguments.dropFirst(index + 1).first.flatMap({ pid_t($0) }), pid > 1, pid != getpid()
+        else { return nil }
+        return pid
+    }
+}

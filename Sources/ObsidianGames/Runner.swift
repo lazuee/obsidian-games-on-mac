@@ -14,9 +14,8 @@ final class Runner {
     init() {
         window = InstallerWindow(
             lastLaunchFailure: UserDefaults.standard.string(forKey: BundleInfo.Defaults.lastLaunchFailure) ?? "")
-        // Cleared before launch(from:), which never returns. --sync-after-update
-        // comes from the old patch 028 updater (v1.0.0, v1.0.1).
-        let updated = CommandLine.arguments.contains("--sync-after-update")
+        // Cleared before launch(from:), which never returns.
+        let updated = Flag.syncAfterUpdate.isSet(in: CommandLine.arguments)
             || UserDefaults.standard.bool(forKey: BundleInfo.Defaults.syncAfterUpdate)
         UserDefaults.standard.removeObject(forKey: BundleInfo.Defaults.syncAfterUpdate)
         var status: EngineStatus?

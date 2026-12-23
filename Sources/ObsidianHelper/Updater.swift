@@ -19,12 +19,7 @@ final class Updater: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
         .deletingLastPathComponent().deletingLastPathComponent())
 
     /// The Wine launcher that asked: it must be gone before the sync can run.
-    private let launcher: pid_t? = {
-        let args = CommandLine.arguments
-        guard let index = args.firstIndex(of: "--check-for-updates"), index + 1 < args.count,
-              let pid = pid_t(args[index + 1]), pid > 1, pid != getpid() else { return nil }
-        return pid
-    }()
+    private let launcher = Flag.checkForUpdates.launcher(in: CommandLine.arguments)
 
     private static var clearing: ClearDataHelper?
 
