@@ -20,6 +20,7 @@ final class FakeWine: Wine, @unchecked Sendable {
     var setupSucceeds = true
     /// Pids that look like this bottle's Wine, and the signal that ends them.
     var running: [pid_t] = []
+    var processesReadable = true
     var endsOn: Int32 = SIGTERM
     private(set) var signals: [Int32] = []
     private(set) var plans: [String] = []
@@ -50,7 +51,10 @@ final class FakeWine: Wine, @unchecked Sendable {
 
     func execute(_ plan: LaunchPlan) throws -> Never { throw Launched(plan: plan) }
 
-    func processes(anywhere: Bool) throws -> [pid_t] { running }
+    func processes(anywhere: Bool) throws -> [pid_t] {
+        guard processesReadable else { throw Failure("Could not run ps.") }
+        return running
+    }
 
     func signal(_ pid: pid_t, _ signal: Int32) {
         signals.append(signal)

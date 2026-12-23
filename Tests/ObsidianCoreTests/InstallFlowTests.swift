@@ -28,6 +28,14 @@ private func withGame(_ body: (Installer, FakeWine) throws -> Void) throws {
     }
 }
 
+@Test func theSetupsFilesAreNeverInTheBottle() throws {
+    try withGame { installer, _ in
+        let programs = SharedData(locations: installer.locations).programs
+        #expect(programs.windows.isLink)
+        #expect(programs.mac.appending(path: "RosOrigin/x64/ros64.exe").text == "MZ game")
+    }
+}
+
 @Test func aSetupThatLeavesNoGameDoesNotCountAsInstalled() throws {
     try withBottle { base in
         let wine = FakeWine(base.locations)
@@ -145,6 +153,47 @@ private func withGame(_ body: (Installer, FakeWine) throws -> Void) throws {
         let error = #expect(throws: FakeWine.Launched.self) { try installer.launch(from: .helper) }
         guard case .launcher(let exe) = error?.plan else { Issue.record("Expected the launcher plan"); return }
         #expect(exe.lastPathComponent == "obs_launcher.exe")
+    }
+}
+
+/// The game's folder as earlier releases had it, in the bottle.
+private func moveBack(_ folder: SharedFolder) throws {
+    try Files.removeFile(folder.windows)
+    try Files.fm.moveItem(at: folder.mac, to: folder.windows)
+}
+
+@Test func anOlderInstallMovesOutOfTheBottleWhenItOpens() throws {
+    try withGame { installer, wine in
+        let programs = SharedData(locations: installer.locations).programs
+        try moveBack(programs)
+        #expect(installer.status().ready)
+
+        // Not under a running game, whose paths would break for a moment.
+        wine.running = [4242]
+        #expect(throws: FakeWine.Launched.self) { try installer.launch(from: .helper) }
+        #expect(programs.inPrefix && !programs.mac.exists)
+
+        // Nor when there is no telling whether one runs.
+        wine.running = []
+        wine.processesReadable = false
+        #expect(throws: FakeWine.Launched.self) { try installer.launch(from: .helper) }
+        #expect(programs.inPrefix)
+
+        wine.processesReadable = true
+        #expect(throws: FakeWine.Launched.self) { try installer.launch(from: .helper) }
+        #expect(programs.windows.isLink)
+        #expect(programs.mac.appending(path: "RosOrigin/obs_launcher.exe").text == "MZ launcher")
+        #expect(installer.status().ready)
+    }
+}
+
+@Test func filesOnBothSidesDoNotStopTheLauncher() throws {
+    try withGame { installer, _ in
+        let programs = SharedData(locations: installer.locations).programs
+        try moveBack(programs)
+        try Files.write("other", to: programs.mac.appending(path: "file"))
+        #expect(throws: FakeWine.Launched.self) { try installer.launch(from: .helper) }
+        #expect(installer.locations.log.text?.contains("\(programs.windows.path) stays in the bottle") == true)
     }
 }
 

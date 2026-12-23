@@ -2,14 +2,17 @@ import Foundation
 import Testing
 @testable import ObsidianCore
 
-/// A bottle with every item Clear Data knows, signed in, under a temporary home.
+/// A bottle with every item Clear Data knows, linked and signed in, under a temporary home.
 private func withData(_ body: (Installer, Locations) throws -> Void) throws {
     try withBottle { bottle in
         let installer = try bottle.with(FakeWine(bottle.locations))
         let locations = installer.locations
         try AppBundles.writeBottle(in: locations, build: installer.build)
-        try SharedData(locations: locations).account.link()
-        try Files.write("signed in", to: SharedData(locations: locations).account.mac.appending(path: "settings.json"))
+        let shared = SharedData(locations: locations)
+        try shared.account.link()
+        shared.linkGame { Issue.record("\($0)") }
+        try Files.write("signed in", to: shared.account.mac.appending(path: "settings.json"))
+        try Files.write("MZ launcher", to: shared.programs.windows.appending(path: "Launcher/obs_launcher.exe"))
         try Files.write("1.0\n", to: locations.ready)
         try Files.write("MAX_FPS=60\n", to: locations.config)
         try Files.write("engine", to: locations.downloads.appending(path: "engine.tar.xz"))
@@ -48,9 +51,10 @@ private func withData(_ body: (Installer, Locations) throws -> Void) throws {
 
 @Test func removingTheGameKeepsTheAccountForTheNextInstall() throws {
     try withData { installer, locations in
-        let profile = SharedData(locations: locations).account.mac.appending(path: "settings.json")
+        let shared = SharedData(locations: locations)
+        let profile = shared.account.mac.appending(path: "settings.json")
         try installer.perform(.clearData([.game]))
-        #expect(!locations.bottle.exists && !locations.ready.exists)
+        #expect(!locations.bottle.exists && !shared.gameRoot.exists && !locations.ready.exists)
         #expect(try String(contentsOf: profile, encoding: .utf8) == "signed in")
     }
 }
