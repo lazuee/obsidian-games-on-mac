@@ -31,7 +31,7 @@ struct ComponentBuilder {
         guard !work.isLink, !work.path.contains(where: \.isWhitespace) else {
             throw Failure("OG_ENGINE_WORK must not contain whitespace or link to another work tree.")
         }
-        let lock = try Files.openLock(work.appendingPathExtension("lock"), "Could not lock \(work.path).")
+        let lock = try Files.lock(work, "Could not lock \(work.path).")
         defer { try? lock.close() }
         try work.makeDirectory()
         let resolved = work.resolvingSymlinksInPath()

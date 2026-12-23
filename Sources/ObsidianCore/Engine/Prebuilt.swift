@@ -69,8 +69,7 @@ package enum Component: String, CaseIterable, Sendable {
 
 package enum Prebuilt {
     package static func locked<T>(_ root: URL, _ body: () throws -> T) throws -> T {
-        let lock = URL(filePath: root.path + ".lock")
-        return try Files.locked(lock, "A component build is publishing prebuilt files.") {
+        try Files.locked(root, "A component build is publishing prebuilt files.") {
             for component in Component.allCases {
                 try Files.recover(root.appending(path: component.rawValue))
             }

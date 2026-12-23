@@ -20,9 +20,13 @@ struct AppBuilder {
 
     static func app(in output: URL) -> URL { output.appending(path: "\(name).app") }
 
+    static func locked<T>(_ app: URL, _ body: () throws -> T) throws -> T {
+        try Files.locked(app, "Another app build is running.", body)
+    }
+
     func build(install: Bool) throws {
         let app = Self.app(in: output)
-        try Files.locked(URL(filePath: app.path + ".lock"), "Another app build is running.") {
+        try Self.locked(app) {
             try Prebuilt.locked(build.prebuilt) { try Prebuilt.verify(build.prebuilt, patches: build.patches) }
             let bin = try compile()
             try replace(app) { try assemble($0, from: bin) }

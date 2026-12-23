@@ -30,7 +30,7 @@ struct Downloader {
     func fetch() throws -> URL {
         let archive = folder.appending(path: engine.url.lastPathComponent)
         let partial = archive.appendingPathExtension("part")
-        return try Files.locked(folder.appending(path: ".engine.lock"), "Another engine download is running.") {
+        return try Files.locked(folder.appending(path: ".engine"), "Another engine download is running.") {
             if archive.regularFile, try Files.sha256(archive) == engine.sha256 {
                 report.step("Using the verified Wine download")
                 return archive

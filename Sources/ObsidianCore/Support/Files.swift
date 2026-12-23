@@ -81,15 +81,17 @@ package enum Files {
             fm.contentsEqual(atPath: source.path, andPath: target.path)
     }
 
-    package static func locked<T>(_ file: URL, _ message: String, _ body: () throws -> T) throws -> T {
-        let lock = try openLock(file, message)
-        defer { try? lock.close() }
+    /// Runs `body` while this process holds `<target>.lock`.
+    package static func locked<T>(_ target: URL, _ message: String, _ body: () throws -> T) throws -> T {
+        let handle = try lock(target, message)
+        defer { try? handle.close() }
         return try body()
     }
 
-    package static func openLock(_ file: URL, _ message: String) throws -> FileHandle {
-        try file.parent.makeDirectory()
-        let fd = open(file.path, O_CREAT | O_WRONLY | O_CLOEXEC | O_NOFOLLOW, 0o600)
+    /// Holds `<target>.lock` until the handle closes. Throws `message` when it can't.
+    package static func lock(_ target: URL, _ message: String) throws -> FileHandle {
+        try target.parent.makeDirectory()
+        let fd = open(target.path + ".lock", O_CREAT | O_WRONLY | O_CLOEXEC | O_NOFOLLOW, 0o600)
         guard fd >= 0 else { throw Failure(message) }
         guard flock(fd, LOCK_EX | LOCK_NB) == 0 else {
             close(fd)

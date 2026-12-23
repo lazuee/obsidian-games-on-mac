@@ -19,7 +19,7 @@ enum ReleaseArchive {
     }
 
     static func create(from app: URL, in output: URL, expectedVersion: String? = nil, revision: String? = nil) throws -> URL {
-        return try Files.locked(URL(filePath: app.path + ".lock"), "Another app build is running.") {
+        try AppBuilder.locked(app) {
             guard !app.isLink, let info = AppBuilder.info(of: app),
                   let version = info["CFBundleShortVersionString"] as? String,
                   validVersion(version),

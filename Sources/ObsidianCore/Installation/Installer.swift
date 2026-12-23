@@ -40,7 +40,7 @@ package struct Installer: Sendable {
     package var wineRunning: Bool { (try? wine.processes().isEmpty) == false }
 
     private func locked<T>(_ operation: () throws -> T) throws -> T {
-        try Files.locked(URL(filePath: locations.support.path + ".lock"),
+        try Files.locked(locations.support,
                          "The bottle is busy or cannot be locked. Try again when the other operation finishes.") {
             try locations.logs.makeDirectory()
             do { return try operation() }
