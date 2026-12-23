@@ -6,9 +6,6 @@ struct Archive: Sendable {
     let url: URL
     let hash: String
 
-    static let mingw = Self(
-        url: URL(string: "https://github.com/mstorsjo/llvm-mingw/releases/download/20261006/llvm-mingw-20261006-ucrt-macos-universal.tar.xz")!,
-        hash: "a7a19b11048e89372637d26279cdb7c430ed3cf8c1e224310421312bf986ebf6")
     static let engine = Self(url: EngineDescriptor.current.url, hash: EngineDescriptor.current.sha256)
 
     static let wineInputs = [SourceArchive.wine.hash, mingw.hash, engine.hash]

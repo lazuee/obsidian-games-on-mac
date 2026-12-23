@@ -1,7 +1,7 @@
 import Foundation
 
-// The application and helper compile the exact same engine.
-// The GitHub API serves the same mirrored asset.
+// Every pin of the engine: its archive, the files the patches replace, and the sources those are
+// built from. The app and its helpers compile the same ones. ogbuild's own pins are in Pins.swift.
 extension EngineDescriptor {
     package static let current = EngineDescriptor(
         name: "cx-26.3.0-8",
@@ -13,6 +13,7 @@ extension EngineDescriptor {
         rendererHash: "93e47d024938ca4d35ef96745aee1856270ad8c5ffcc13d79c7734b51bd7302b",
         legacyConfig: "68bc7bdc7b03c39fa70a9a889a84ce2b5beca2e746381f20dc2542bffc31645a",
         url: URL(string: "https://github.com/jdrly/wine-engine/releases/download/cx-26.3.0-8/wine-cx-26.3.0-8-macos-x86_64.tar.xz")!,
+        // The GitHub API serves the same mirrored asset.
         alternate: URL(string: "https://api.github.com/repos/jdrly/wine-engine/releases/assets/734819803")!,
         bytes: 234978748,
         // PE drivers must be installed with their Unix side. These hashes
@@ -71,4 +72,11 @@ extension EngineDescriptor {
                 "4604174e0ae30f8f4dd8aca2cc362e7c7d54d971fd1a3e2edb5fe94ba2b624db",
             ],
         ])
+}
+
+extension SourceArchive {
+    package static let wine = Self(repo: "athei/wine", commit: "d23b39774528237cafe49f9a073286f854b779c0",
+                                   hash: "7002111d61bbf28e88cc2504080747d27d074907a7e278f6c78cf6cefe09746e")
+    package static let renderer = Self(repo: "athei/mtld3d", commit: "3cbdd7f7b0ec8401db5d308b37a447b8ca8fe214",
+                                       hash: "d8bca5b9acf1d0e0fad042b8fd05617ead3f6ea3b0542bad707486f40c0f73b0")
 }

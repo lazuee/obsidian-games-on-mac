@@ -2,10 +2,6 @@ import Foundation
 import ObsidianCore
 
 extension ComponentBuilder {
-    private static let rust = "1.100.0"
-    private static let xwin = "0.10.0"
-    private static let crt = "14.44.17.14"
-    private static let sdkVersion = "10.0.26100"
     private static let windows = ["i686-pc-windows-msvc", "x86_64-pc-windows-msvc"]
     private static let darwin = "x86_64-apple-darwin"
     private var sdkRoot: URL { work.appending(path: "xwin") }
@@ -38,7 +34,7 @@ extension ComponentBuilder {
         try Files.stage(sdkRoot) { stage in
             let cache = stage.parent.appending(path: "cache")
             try tools.run(xwin.path, ["--accept-license", "--arch", "x86,x86_64", "--crt-version", Self.crt,
-                                      "--sdk-version", Self.sdkVersion, "--cache-dir", cache.path, "splat", "--output", stage.path])
+                                      "--sdk-version", Self.windowsSDK, "--cache-dir", cache.path, "splat", "--output", stage.path])
         }
     }
 

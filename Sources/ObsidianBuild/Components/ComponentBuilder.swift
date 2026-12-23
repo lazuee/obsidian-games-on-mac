@@ -2,7 +2,6 @@ import Foundation
 import ObsidianCore
 
 struct ComponentBuilder {
-    static let sdk = "/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk"
     let component: Component
     let work: URL
     let manifest: String
@@ -16,7 +15,7 @@ struct ComponentBuilder {
     var destination: URL { build.prebuilt.appending(path: name) }
 
     static func checkSDK(for component: Component) throws {
-        if [.ntdll, .win32u].contains(component), !URL(filePath: sdk).isDirectory {
+        if component.usesPinnedSDK, !URL(filePath: sdk).isDirectory {
             throw Failure("Needs the SDK at \(sdk) (Command Line Tools).")
         }
     }

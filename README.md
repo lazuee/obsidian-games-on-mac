@@ -204,7 +204,7 @@ opens again. Removing the launcher account signs you out.
 
 #### Rebuild Wine components
 
-[Prebuilt.swift](Sources/ObsidianCore/Engine/Prebuilt.swift) pins [athei/wine at `d23b397`](https://github.com/athei/wine/tree/d23b39774528237cafe49f9a073286f854b779c0)
+[CrossOver.swift](Sources/ObsidianCore/Engine/CrossOver.swift) pins [athei/wine at `d23b397`](https://github.com/athei/wine/tree/d23b39774528237cafe49f9a073286f854b779c0)
 and [mtld3d at `3cbdd7f`](https://github.com/athei/mtld3d/tree/3cbdd7f7b0ec8401db5d308b37a447b8ca8fe214)
 (v0.15.5 plus nine commits, the last before it dropped Intel Wine, and
 [patch 033](patches/033-mtld3d-vb-diff-upload.patch)), which translates

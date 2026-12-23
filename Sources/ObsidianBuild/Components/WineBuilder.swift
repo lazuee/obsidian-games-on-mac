@@ -10,8 +10,6 @@ extension ComponentBuilder {
         }
     }
 
-    var usesPinnedSDK: Bool { component == .ntdll || component == .win32u }
-
     func product(_ file: EngineDescriptor.Patch, variant: String) -> URL {
         work.appending(path: "build-\(variant)/\(dll)/\(output(file))")
     }
@@ -67,7 +65,7 @@ extension ComponentBuilder {
         let binary = product(file, variant: "patched")
         var text = "\(binary.lastPathComponent): Wine's \(title) (\(platform)) for the \(EngineDescriptor.current.name) engine\n"
         text += component.archive.provenance + "\n"
-        if usesPinnedSDK {
+        if component.usesPinnedSDK {
             let version = URL(filePath: Self.sdk).deletingPathExtension().lastPathComponent.dropFirst("MacOSX".count)
             text += "configured as the engine (athei/wine-build build-wine.sh), macOS \(version) SDK, unsigned sha256 \(try Files.sha256(binary))\n"
         } else if component == .winemac {
@@ -113,7 +111,7 @@ extension ComponentBuilder {
         if component.outputs.contains(where: { $0.mode == 0o755 }) {
             tools.environment["MACOSX_DEPLOYMENT_TARGET"] = BundleInfo.minimumSystem
         }
-        if usesPinnedSDK { tools.environment["SDKROOT"] = Self.sdk }
+        if component.usesPinnedSDK { tools.environment["SDKROOT"] = Self.sdk }
         if component == .win32u {
             try Files.stage(work.appending(path: "ft-lib")) { stage in
                 try Files.fm.createSymbolicLink(at: stage.appending(path: "libfreetype.dylib"),
@@ -134,7 +132,7 @@ extension ComponentBuilder {
                      "i386_CC=\(mingw.path)/i686-w64-mingw32-clang"]
         let log = folder.appending(path: "configure.log")
         let configure = source.appending(path: "configure").path
-        if usesPinnedSDK {
+        if component.usesPinnedSDK {
             flags += ["--with-opencl", "--with-unwind"]
             if component == .win32u {
                 let include = try tools.output("brew", ["--prefix", "freetype"]) + "/include/freetype2"

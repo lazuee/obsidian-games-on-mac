@@ -1,14 +1,10 @@
 import Foundation
 
+/// A GitHub commit that components are built from.
 package struct SourceArchive: Sendable {
     package let repo, commit, hash: String
     package var url: URL { URL(string: "https://codeload.github.com/\(repo)/tar.gz/\(commit)")! }
     package var provenance: String { "sources: \(repo) \(commit) (codeload tar.gz sha256 \(hash))" }
-
-    package static let wine = Self(repo: "athei/wine", commit: "d23b39774528237cafe49f9a073286f854b779c0",
-                                   hash: "7002111d61bbf28e88cc2504080747d27d074907a7e278f6c78cf6cefe09746e")
-    package static let renderer = Self(repo: "athei/mtld3d", commit: "3cbdd7f7b0ec8401db5d308b37a447b8ca8fe214",
-                                       hash: "d8bca5b9acf1d0e0fad042b8fd05617ead3f6ea3b0542bad707486f40c0f73b0")
 }
 
 package enum Component: String, CaseIterable, Sendable {
