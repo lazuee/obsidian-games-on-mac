@@ -1,0 +1,117 @@
+Look up folders without FindFirstFileW.
+
+The game's ros_origin_sdk.dll replaces FindFirstFileW while the game starts. About
+one start in four, the game crashed with a jump to address 0. In the crash that was
+logged, SHGetSpecialFolderLocation was finding each part of a folder's path: the
+first FindFirstFileW call returned, and the next one went to the replacement, which
+called address 0. Most likely it goes live before it has saved the original's address.
+
+The lookup now reads the directory entry with the ntdll calls that FindFirstFileW
+makes itself, so the result is the same and there is no replacement to run into.
+Devices and wildcards still use FindFirstFileW.
+
+SHGetPathFromIDListW, which usually follows, used it to list the whole folder and see
+if there are subfolders, without needing to know. Listing the folder can only clear
+SFGAO_HASSUBFOLDER, so that now happens only when a caller asks for that flag.
+
+--- a/dlls/shell32/pidl.c
++++ b/dlls/shell32/pidl.c
+@@ -35,6 +35,7 @@
+ #include "shlguid.h"
+ #include "winerror.h"
+ #include "winnls.h"
++#include "winternl.h"
+ #include "shell32_main.h"
+ #include "shlwapi.h"
+ 
+@@ -1751,20 +1752,72 @@
+ 
+ }
+ 
++/* Finds a file as FindFirstFileW does, but with the ntdll calls that it makes itself. A program
++ * can replace FindFirstFileW from another thread, and crash if the replacement is called before
++ * the original's address has been saved. */
++static BOOL find_file( const WCHAR *path, WIN32_FIND_DATAW *data )
++{
++    union
++    {
++        FILE_BOTH_DIRECTORY_INFORMATION info;
++        char buffer[offsetof( FILE_BOTH_DIRECTORY_INFORMATION, FileName[MAX_PATH] )];
++    } entry;
++    const FILE_BOTH_DIRECTORY_INFORMATION *info = &entry.info;
++    UNICODE_STRING nt_name, name;
++    OBJECT_ATTRIBUTES attr;
++    IO_STATUS_BLOCK io;
++    NTSTATUS status;
++    WCHAR *file;
++    HANDLE handle;
++
++    if (!RtlDosPathNameToNtPathName_U( path, &nt_name, &file, NULL )) return FALSE;
++
++    if (!file || !*file || wcspbrk( file, L"*?<>" ))
++    {
++        /* devices, folders without a name and wildcards have rules of their own */
++        RtlFreeUnicodeString( &nt_name );
++        if ((handle = FindFirstFileW( path, data )) == INVALID_HANDLE_VALUE) return FALSE;
++        FindClose( handle );
++        return TRUE;
++    }
++
++    RtlInitUnicodeString( &name, file );
++    nt_name.Length = (file - nt_name.Buffer) * sizeof(WCHAR);
++    InitializeObjectAttributes( &attr, &nt_name, OBJ_CASE_INSENSITIVE, 0, NULL );
++    status = NtOpenFile( &handle, FILE_LIST_DIRECTORY | SYNCHRONIZE, &attr, &io,
++                         FILE_SHARE_READ | FILE_SHARE_WRITE,
++                         FILE_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT | FILE_OPEN_FOR_BACKUP_INTENT );
++    if (!status)
++    {
++        status = NtQueryDirectoryFile( handle, 0, NULL, NULL, &io, &entry, sizeof(entry),
++                                       FileBothDirectoryInformation, TRUE, &name, TRUE );
++        NtClose( handle );
++    }
++    RtlFreeUnicodeString( &nt_name );
++    if (status) return FALSE;
++
++    memset( data, 0, sizeof(*data) );
++    data->dwFileAttributes = info->FileAttributes;
++    data->ftCreationTime   = *(const FILETIME *)&info->CreationTime;
++    data->ftLastAccessTime = *(const FILETIME *)&info->LastAccessTime;
++    data->ftLastWriteTime  = *(const FILETIME *)&info->LastWriteTime;
++    data->nFileSizeHigh    = info->EndOfFile.QuadPart >> 32;
++    data->nFileSizeLow     = (DWORD)info->EndOfFile.QuadPart;
++    memcpy( data->cFileName, info->FileName, info->FileNameLength );
++    memcpy( data->cAlternateFileName, info->ShortName, info->ShortNameLength );
++    return TRUE;
++}
++
+ HRESULT _ILCreateFromPathW(LPCWSTR szPath, LPITEMIDLIST* ppidl)
+ {
+-    HANDLE hFile;
+     WIN32_FIND_DATAW stffile;
+ 
+     if (!ppidl)
+         return E_INVALIDARG;
+ 
+-    hFile = FindFirstFileW(szPath, &stffile);
+-    if (hFile == INVALID_HANDLE_VALUE)
++    if (!find_file(szPath, &stffile))
+         return HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND);
+ 
+-    FindClose(hFile);
+-
+     *ppidl = _ILCreateFromFindDataW(&stffile);
+ 
+     return *ppidl ? S_OK : E_OUTOFMEMORY;
+--- a/dlls/shell32/shlfolder.c
++++ b/dlls/shell32/shlfolder.c
+@@ -443,7 +443,9 @@
+ 
+             *pdwAttributes |= (SFGAO_FOLDER | SFGAO_FILESYSANCESTOR | SFGAO_STORAGEANCESTOR | SFGAO_STORAGE);
+ 
+-            if (SUCCEEDED(IShellFolder2_BindToObject(psf, pidl, NULL, &IID_IShellFolder, (void **)&child)))
++            /* listing the folder can only clear this flag */
++            if ((*pdwAttributes & SFGAO_HASSUBFOLDER) &&
++                SUCCEEDED(IShellFolder2_BindToObject(psf, pidl, NULL, &IID_IShellFolder, (void **)&child)))
+             {
+                 if (IShellFolder_EnumObjects(child, NULL, SHCONTF_FOLDERS|SHCONTF_INCLUDEHIDDEN, &enum_ids) == S_OK)
+                 {

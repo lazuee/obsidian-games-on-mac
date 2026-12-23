@@ -46,6 +46,9 @@ extension EngineDescriptor {
                   mode: 0o644, stock: "efdcc694e55bea0746ac10e851d6a3b27d7a24862e432cd6c2cabb2a0477d969"),
             Patch(source: "user32/i386-windows/user32.dll", target: "i386-windows/user32.dll",
                   mode: 0o644, stock: "4d1df3b381edebd9a1038cad4a9da915b004dd878132561f5d39f501e402c3bd"),
+            // Only the 64-bit game needs this one, and each copy is several megabytes.
+            Patch(source: "shell32/x86_64-windows/shell32.dll", target: "x86_64-windows/shell32.dll",
+                  mode: 0o644, stock: "6f7ed37cf7f7c92700277eb23ca9b6b9f23352201e5303f06cca2b58b97da023"),
             Patch(source: "d3dcompiler/x86_64-windows/d3dcompiler_47.dll", target: "x86_64-windows/d3dcompiler_47.dll",
                   mode: 0o644, stock: "e58f2ec9e2796978724cd262537369b55471beb64d41ba294f20809cce8746ba"),
             Patch(source: "d3dcompiler/i386-windows/d3dcompiler_47.dll", target: "i386-windows/d3dcompiler_47.dll",

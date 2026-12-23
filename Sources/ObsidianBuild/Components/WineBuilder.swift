@@ -62,7 +62,8 @@ extension ComponentBuilder {
             throw Failure("Missing output for \(name).")
         }
         let title = component == .winemac ? "Mac driver" : component == .winecoreaudio ? "CoreAudio driver" : name
-        let platform = file.mode == 0o755 ? "x86_64 unix side" : "x86_64-windows and i386-windows"
+        let folders = component.outputs.compactMap { $0.target.split(separator: "/").first }
+        let platform = file.mode == 0o755 ? "x86_64 unix side" : folders.joined(separator: " and ")
         let binary = product(file, variant: "patched")
         var text = "\(binary.lastPathComponent): Wine's \(title) (\(platform)) for the \(EngineDescriptor.current.name) engine\n"
         text += component.archive.provenance + "\n"
