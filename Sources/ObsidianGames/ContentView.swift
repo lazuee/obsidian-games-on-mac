@@ -116,9 +116,7 @@ struct ContentView: View {
             header("gamecontroller.fill", "Obsidian Games on Mac",
                    "Sets up a Wine engine and runs the Obsidian Games launcher in it. Unofficial: not made, endorsed or supported by Obsidian Games.")
 
-            ForEach(screen.steps, id: \.title) {
-                StepRow(title: $0.title, detail: $0.detail, done: $0.done, current: $0.current)
-            }
+            ForEach(screen.steps, id: \.title) { StepRow(step: $0) }
 
             progress(screen)
             notices(screen)
@@ -128,27 +126,24 @@ struct ContentView: View {
 }
 
 struct StepRow: View {
-    let title: String
-    let detail: String
-    let done: Bool
-    /// The step the next click starts.
-    let current: Bool
+    let step: InstallerScreen.Step
+
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            Image(systemName: done ? "checkmark.circle.fill" : current ? "circle.circle" : "circle")
-                .foregroundStyle(done ? Color.green : current ? Color.accentColor : Color.secondary)
+            Image(systemName: step.done ? "checkmark.circle.fill" : step.current ? "circle.circle" : "circle")
+                .foregroundStyle(step.done ? Color.green : step.current ? Color.accentColor : Color.secondary)
                 .font(.title3)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.headline)
-                Text(detail).font(.callout).foregroundStyle(.secondary)
+                Text(step.title).font(.headline)
+                Text(step.detail).font(.callout).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
         }
         // VoiceOver hears the state the icon shows only by shape and color
         .accessibilityElement(children: .combine)
-        .accessibilityValue(done ? "Done" : current ? "Next step" : "Not started")
+        .accessibilityValue(step.done ? "Done" : step.current ? "Next step" : "Not started")
     }
 }
 
