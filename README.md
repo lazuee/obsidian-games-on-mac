@@ -97,6 +97,11 @@ Wine, which is slower.
 
 After setup, `Obsidian Games.app` opens the launcher directly unless the bottle needs an update.
 
+The game is stored outside the engine, in `~/Library/Application Support/Obsidian Games/`: its
+files in `game/` and the Windows registry in `registry/`. The bottle only links to them, so
+removing or reinstalling the engine leaves the game alone. A game that an earlier version
+installed inside the bottle moves there the next time the launcher opens.
+
 #### Use full screen and quit
 
 | Action | What happens |
@@ -179,7 +184,8 @@ In **Settings…**, click **Clear Data…**. Check what to remove, then click **
 
 | Item | Removes |
 |---|---|
-| Game and Wine engine | The engine, the Wine prefix and the game's files |
+| Wine engine | The engine and the Wine prefix, not the game |
+| Game files | The launcher, the game and their data |
 | Launcher account | Your sign-in and launcher data |
 | Settings | `config.conf` and the app's preferences |
 | Downloaded engine | The Wine engine archive |
@@ -187,8 +193,9 @@ In **Settings…**, click **Clear Data…**. Check what to remove, then click **
 | Logs | `install.log` and `wine.log` |
 
 Quit the game first. Nothing is removed until you click **Remove**, which closes the
-launcher. If you removed the game, the installer opens afterward. Otherwise the launcher
-opens again. Removing the launcher account signs you out.
+launcher. If you removed the engine or the game, the installer opens afterward. Otherwise
+the launcher opens again. Removing the launcher account signs you out. The Windows registry
+is removed once both the engine and the game are gone.
 
 #### Update or repair an installation
 
@@ -196,7 +203,7 @@ opens again. Removing the launcher account signs you out.
 |---|---|
 | **Install Engine** after an update | Quit the game and launcher, then click **Install Engine** once. The engine or its original files are missing or damaged. The app restores them from a verified archive and keeps your game and settings. It downloads the archive again only if needed. |
 | **Cannot update** or **Cannot remove an unrecognized app** | Check the reported path. If a different app occupies it, move that app somewhere safe before retrying. |
-| A launcher profile conflict or a previous Wine prefix is reported | Back up the reported folders. Move any extra profile or prefix outside the bottle before uninstalling. The app won't merge accounts for you. |
+| **There are files in both** folders, another launcher profile or a previous Wine prefix is reported | Back up the reported folders. Keep one and move the other outside the bottle before uninstalling. The app won't merge accounts or game folders for you. |
 | **Out of sync** | Quit the game, click **Sync**, then **Relaunch**. Sync closes Wine and updates the bottle without downloading or reinstalling the game. |
 | **The bottle is busy** above **Launch** | Wait for the other operation to finish, then click **Launch**. The previous message clears while the app retries. |
 | Setup or launch fails | Check `install.log` and `wine.log` in `~/Library/Logs/Obsidian Games/`. Click **Collect Logs** to save a ZIP to your Desktop. It replaces your home folder with `~` and your account name in paths with `<user>`. Review it before sharing, as it can include settings and crash reports. |
@@ -298,8 +305,8 @@ git push origin v0.0.2
 ### Uninstall
 
 Quit the game and launcher. In the installer, click **Uninstall…**, check what to remove,
-then click **Remove**. If the app opens the launcher instead, use
-**Settings… → Clear Data…** and check everything, or run this in Terminal:
+then click **Remove**. The game files and launcher account stay unless you check them.
+If the app opens the launcher instead, use **Settings… → Clear Data…**, or run this in Terminal:
 
 ```bash
 "/Applications/Obsidian Games.app/Contents/MacOS/ogctl" uninstall
@@ -309,11 +316,14 @@ From the repository root, `swift run ogctl uninstall` does the same thing. The o
 `Contents/Resources/scripts/build.sh` command still forwards to `ogctl` for compatibility
 with existing launchers.
 
-`ogctl uninstall` removes the engine, Wine prefix, game files and `config.conf`.
-The launcher profile stays in `~/Library/Application Support/Obsidian Games/data/`.
-`ogctl clear-data all` removes everything the app created; name items instead of `all`
-to remove only those (`game`, `profile`, `settings`, `downloads`, `caches`, `logs`).
-The installer zips you downloaded stay where they are.
+`ogctl uninstall` removes the engine, Wine prefix and `config.conf`. In
+`~/Library/Application Support/Obsidian Games/`, the game stays in `game/`, the Windows
+registry in `registry/` and the launcher profile in `data/`. To play again, click
+**Install Engine**. You don't need the installer ZIP.
+
+`ogctl clear-data all` removes everything the app created, including the game. Name items
+instead of `all` to remove only those (`engine`, `game`, `profile`, `settings`, `downloads`,
+`caches`, `logs`). The installer zips you downloaded stay where they are.
 
 Moving `/Applications/Obsidian Games.app` to the Trash removes only the app. Clear its data
 first. No restart is needed.
