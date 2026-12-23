@@ -76,17 +76,16 @@ struct ComponentBuilder {
         try Files.stage(tree, cloning: source) { stage in
             guard patched else { return }
             let copy = stage.parent.appending(path: "input.patch")
-            var applied: [String] = []
+            var applied: [(name: String, hash: String)] = []
             for patch in try component.patches(in: build.patches) {
                 print("[\(name)] applying \(patch.lastPathComponent)")
                 try Files.copy(patch, to: copy)
-                applied.append("  patches/\(patch.lastPathComponent) sha256 \(try Files.sha256(copy))")
+                applied.append((patch.lastPathComponent, try Files.sha256(copy)))
                 // Apple's --posix also prevents patches from adding files (patch 036).
                 // Without -F0 a patch still applies when some of its context has changed.
                 try tools.run("/usr/bin/patch", ["-p1", "--quiet", "-V", "none", "-f", "-F0"], in: stage, input: copy)
             }
-            let actual = applied.isEmpty ? "  (none)" : applied.joined(separator: "\n")
-            guard actual == manifest else { throw Failure("The patches changed while preparing the build.") }
+            guard Component.manifest(applied) == manifest else { throw Failure("The patches changed while preparing the build.") }
         }
     }
 
@@ -97,7 +96,7 @@ struct ComponentBuilder {
                 // Wine patches can add third-party notices to the license.
                 let tree = component == .mtld3d ? source : work.appending(path: "src-patched")
                 try Files.copy(tree.appending(path: "LICENSE"), to: stage.appending(path: "LICENSE"))
-                try Files.write(version + "patches, in this order:\n" + manifest + "\n", to: stage.appending(path: "VERSION"))
+                try Files.write(version + Component.manifestTitle + manifest + "\n", to: stage.appending(path: "VERSION"))
                 guard component.matches(stage, patches: build.patches) else {
                     throw Failure("The staged build no longer matches the patches.")
                 }

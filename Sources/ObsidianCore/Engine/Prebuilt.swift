@@ -27,16 +27,22 @@ package enum Component: String, CaseIterable, Sendable {
     }
 
     package func manifest(patches folder: URL) throws -> String {
-        let lines = try patches(in: folder).map { "  patches/\($0.lastPathComponent) sha256 \(try Files.sha256($0))" }
-        return lines.isEmpty ? "  (none)" : lines.joined(separator: "\n")
+        Self.manifest(try patches(in: folder).map { ($0.lastPathComponent, try Files.sha256($0)) })
     }
+
+    package static func manifest(_ patches: [(name: String, hash: String)]) -> String {
+        patches.isEmpty ? "  (none)" : patches.map { "  patches/\($0.name) sha256 \($0.hash)" }.joined(separator: "\n")
+    }
+
+    /// Comes before the manifest in a component's VERSION file.
+    package static let manifestTitle = "patches, in this order:\n"
 
     package func matches(_ directory: URL, patches: URL) -> Bool { staleness(directory, patches: patches) == nil }
 
     /// Why `directory` is not this component as built from `patches` today, or nil when it is.
     package func staleness(_ directory: URL, patches: URL) -> String? {
         guard let text = directory.appending(path: "VERSION").text else { return "no VERSION" }
-        let parts = text.components(separatedBy: "patches, in this order:\n")
+        let parts = text.components(separatedBy: Self.manifestTitle)
         guard parts.count == 2 else { return "VERSION lists no patches" }
         guard parts[0].split(separator: "\n").contains(Substring(archive.provenance)) else { return "built from other sources" }
         guard self == .mtld3d || parts[0].contains("for the \(EngineDescriptor.current.name) engine") else {
