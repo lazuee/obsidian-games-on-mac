@@ -4,21 +4,21 @@ import Security
 struct AppBundles {
     static func bottle(in locations: Locations, build: Build) -> AppBundles {
         AppBundles(locations: locations, build: build, path: locations.bottle, id: BundleInfo.bottleID,
-                   name: BundleInfo.appName, icon: "obsidian-games", loader: nil)
+                   name: BundleInfo.appName, icon: .app, loader: nil)
     }
 
     /// The game, AlphaGuard and the launcher, which Wine starts by their loader names.
     static func apps(in locations: Locations, build: Build) -> [AppBundles] {
         [AppBundles(locations: locations, build: build, path: locations.gameApp, id: BundleInfo.gameID,
-                    name: BundleInfo.gameName, icon: "ros", loader: BundleInfo.gameProgram, extra: [
+                    name: BundleInfo.gameName, icon: .game, loader: BundleInfo.gameProgram, extra: [
                         "LSApplicationCategoryType": "public.app-category.action-games",
                         "LSSupportsGameMode": true,
                         "NSMicrophoneUsageDescription": BundleInfo.microphoneUsage,
                     ]),
          AppBundles(locations: locations, build: build, path: locations.guardApp, id: BundleInfo.guardID,
-                    name: BundleInfo.guardName, icon: "agc", loader: BundleInfo.guardProgram),
+                    name: BundleInfo.guardName, icon: .alphaGuard, loader: BundleInfo.guardProgram),
          AppBundles(locations: locations, build: build, path: locations.launcher, id: BundleInfo.launcherID,
-                    name: BundleInfo.appName, icon: "obsidian-games", loader: BundleInfo.launcherProgram)]
+                    name: BundleInfo.appName, icon: .app, loader: BundleInfo.launcherProgram)]
     }
 
     static func ownsLegacyLauncher(in locations: Locations) -> Bool {
@@ -31,7 +31,8 @@ struct AppBundles {
     let locations: Locations
     let build: Build
     let path: URL
-    let id, name, icon: String
+    let id, name: String
+    let icon: Icon
     let loader: String?
     /// Info.plist keys of this bundle alone, over the shared ones.
     var extra: [String: any Sendable] = [:]
@@ -54,7 +55,7 @@ struct AppBundles {
             "CFBundlePackageType": "APPL", "CFBundleInfoDictionaryVersion": "6.0",
             "CFBundleShortVersionString": build.version, "CFBundleVersion": build.buildNumber,
             "CFBundleDevelopmentRegion": "en", "LSMinimumSystemVersion": BundleInfo.minimumSystem,
-            "CFBundleIconFile": icon, "CFBundleIconName": icon, "LSArchitecturePriority": ["arm64"],
+            "CFBundleIconFile": icon.rawValue, "CFBundleIconName": icon.rawValue, "LSArchitecturePriority": ["arm64"],
         ]
         if loader == nil {
             result["LSUIElement"] = true
@@ -70,9 +71,7 @@ struct AppBundles {
 
     var helperRole: HelperRole { loader == nil ? .bottle : .shortcut }
 
-    private var assetFolder: URL {
-        icon == "obsidian-games" ? build.source : build.source.appending(path: icon)
-    }
+    private var assetFolder: URL { icon.folder(in: build.source) }
 
     private func resources(in app: URL) -> URL {
         loader == nil ? locations.resources : app.appending(path: "Contents/Resources")
@@ -116,7 +115,7 @@ struct AppBundles {
                 issues.append(locations.label(link))
             }
         }
-        for file in ["Assets.car", "\(icon).icns"] {
+        for file in icon.files {
             let src = assetFolder.appending(path: file), dest = resources(in: path).appending(path: file)
             if src.exists && !Files.fm.contentsEqual(atPath: src.path, andPath: dest.path) {
                 issues.append(locations.label(dest))
@@ -143,8 +142,8 @@ struct AppBundles {
         try Files.copy(build.tool, to: tool, mode: 0o755)
         let data = try PropertyListSerialization.data(fromPropertyList: metadata, format: .xml, options: 0)
         try data.write(to: contents.appending(path: "Info.plist"), options: .atomic)
-        let source = assetFolder.appending(path: "\(icon).icns").exists ? assetFolder : resources(in: path)
-        for name in ["Assets.car", "\(icon).icns"] {
+        let source = assetFolder.appending(path: icon.icns).exists ? assetFolder : resources(in: path)
+        for name in icon.files {
             let file = source.appending(path: name)
             if file.exists && file.path != assets.appending(path: name).path {
                 try Files.copy(file, to: assets.appending(path: name))

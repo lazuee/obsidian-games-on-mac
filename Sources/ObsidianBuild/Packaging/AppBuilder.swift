@@ -74,10 +74,7 @@ struct AppBuilder {
                        to: helper.appending(path: "MacOS/\(BundleInfo.helperExecutable)"), mode: 0o755)
         try Self.helperPlist(for: build).write(to: helper.appending(path: "Info.plist"))
         try Files.write("APPL????", to: helper.appending(path: "PkgInfo"))
-        // The app's own icon sits in Resources; the generated game and
-        // AlphaGuard apps take theirs from a folder named for the icon.
-        try compileIcon("obsidian-games", into: resources)
-        for icon in ["ros", "agc"] { try compileIcon(icon, into: resources.appending(path: icon)) }
+        for icon in Icon.allCases { try compile(icon, into: icon.folder(in: resources)) }
         try Prebuilt.verified(build) { try copyPrebuilt(into: resources.appending(path: "prebuilt")) }
         // The winemac updater in v1.0.0 and v1.0.1 (the old patch 028) runs this path with /bin/bash.
         try Files.copy(build.source.appending(path: "scripts/bundle-command.sh"),
@@ -87,7 +84,8 @@ struct AppBuilder {
         try sign(app)
     }
 
-    private func compileIcon(_ name: String, into folder: URL) throws {
+    private func compile(_ icon: Icon, into folder: URL) throws {
+        let name = icon.rawValue
         try folder.makeDirectory()
         let source = build.source.appending(path: "Sources/ObsidianGames/Resources/\(name).icon")
         try tools.run("/usr/bin/xcrun", [
@@ -95,7 +93,7 @@ struct AppBuilder {
             "--minimum-deployment-target", BundleInfo.minimumSystem, "--app-icon", name,
             "--output-partial-info-plist", output.appending(path: "\(name)-icon.plist").path,
         ], log: output.appending(path: "actool.log"))
-        for file in ["Assets.car", "\(name).icns"] where !folder.appending(path: file).regularFile {
+        for file in icon.files where !folder.appending(path: file).regularFile {
             throw Failure("actool did not produce \(file) for \(name).")
         }
     }
@@ -136,7 +134,7 @@ struct AppBuilder {
             "CFBundleInfoDictionaryVersion": "6.0", "CFBundleDevelopmentRegion": "en",
             "CFBundleShortVersionString": build.version, "CFBundleVersion": build.buildNumber,
             "CFBundleSupportedPlatforms": ["MacOSX"],
-            "CFBundleIconFile": "obsidian-games", "CFBundleIconName": "obsidian-games",
+            "CFBundleIconFile": Icon.app.rawValue, "CFBundleIconName": Icon.app.rawValue,
             "LSArchitecturePriority": ["arm64"], "LSMinimumSystemVersion": BundleInfo.minimumSystem,
             "LSApplicationCategoryType": "public.app-category.utilities",
             "NSHighResolutionCapable": true, "NSDownloadsFolderUsageDescription": BundleInfo.downloadsUsage,

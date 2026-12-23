@@ -41,8 +41,8 @@ extension AppBundles {
         // Before setup, configure.sh could create just the helper's icon
         // and name. Don't infer ownership from these keys on a real app.
         if loader != nil, let info, info["CFBundleIdentifier"] == nil, info["CFBundleExecutable"] == nil,
-           info["CFBundleName"] as? String == name, info["CFBundleIconName"] as? String == icon,
-           info["CFBundleIconFile"] as? String == icon, plist.regularFile,
+           info["CFBundleName"] as? String == name, info["CFBundleIconName"] as? String == icon.rawValue,
+           info["CFBundleIconFile"] as? String == icon.rawValue, plist.regularFile,
            try Files.fm.contentsOfDirectory(atPath: path.path) == ["Contents"],
            try Files.fm.contentsOfDirectory(atPath: contents.path) == ["Info.plist"] { return }
 

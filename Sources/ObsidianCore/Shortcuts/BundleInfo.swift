@@ -56,3 +56,17 @@ package enum BundleInfo {
         package static let syncAfterUpdate = "syncAfterUpdate"
     }
 }
+
+/// The icons in Sources/ObsidianGames/Resources, which `ogbuild app` compiles.
+package enum Icon: String, CaseIterable, Sendable {
+    case app = "obsidian-games", game = "ros", alphaGuard = "agc"
+
+    var icns: String { "\(rawValue).icns" }
+    package var files: [String] { ["Assets.car", icns] }
+
+    /// The app's own icon sits in its resources. The generated apps' icons each need
+    /// a folder there, because every icon compiles to an Assets.car.
+    package func folder(in resources: URL) -> URL {
+        self == .app ? resources : resources.appending(path: rawValue)
+    }
+}
