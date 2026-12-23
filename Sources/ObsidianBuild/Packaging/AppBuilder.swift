@@ -97,16 +97,11 @@ struct AppBuilder {
         }
     }
 
-    /// Only published components: a staged or backed-up copy, or a folder
-    /// without VERSION, is not part of the engine.
+    /// Only the engine's components: a build can leave a staged or backed-up copy beside them.
     private func copyPrebuilt(into target: URL) throws {
-        let root = build.prebuilt
-        for name in try Files.fm.contentsOfDirectory(atPath: root.path).sorted() {
-            let folder = root.appending(path: name)
-            guard !name.contains(".stage."), !name.hasSuffix(".og-previous"), folder.isDirectory,
-                  folder.appending(path: "VERSION").regularFile else { continue }
-            try target.makeDirectory()
-            try tools.run("/usr/bin/ditto", [folder.path, target.appending(path: name).path])
+        try target.makeDirectory()
+        for name in Component.allCases.map(\.rawValue) {
+            try tools.run("/usr/bin/ditto", [build.prebuilt.appending(path: name).path, target.appending(path: name).path])
         }
         try tools.run("/usr/bin/find", [target.path, "-name", ".DS_Store", "-delete"])
     }
