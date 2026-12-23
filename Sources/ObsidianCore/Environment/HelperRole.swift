@@ -71,7 +71,7 @@ package enum HelperRole: String, Sendable {
         let names = DataItem.allCases.map(\.rawValue).joined(separator: ", ")
         guard !args.isEmpty else { throw Failure("Name what to clear: all, or any of \(names).") }
         return Set(try args.map { name in
-            guard let item = DataItem(argument: name) else { throw Failure("Unknown data: \(name). Choose all, or any of \(names).") }
+            guard let item = DataItem(rawValue: name) else { throw Failure("Unknown data: \(name). Choose all, or any of \(names).") }
             return item
         })
     }

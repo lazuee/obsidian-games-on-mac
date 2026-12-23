@@ -17,8 +17,6 @@ package enum DataItem: String, CaseIterable, Comparable, Sendable {
     /// What Uninstall removes. The profile survives it, so a reinstall stays signed in.
     package static let uninstall: Set<DataItem> = [.game, .settings]
 
-    package init?(argument: String) { self.init(rawValue: argument) }
-
     package static func < (lhs: Self, rhs: Self) -> Bool {
         allCases.firstIndex(of: lhs)! < allCases.firstIndex(of: rhs)!
     }

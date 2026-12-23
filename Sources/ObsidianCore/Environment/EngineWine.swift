@@ -32,10 +32,9 @@ struct EngineWine: Wine {
             var booting = environment(prefix)
             if fresh { booting["WINEARCH"] = "win64" }
             return LaunchCommand(loader: layout.wine, arguments: ["wineboot", fresh ? "--init" : "-u"],
-                                 workingDirectory: nil, environment: booting, log: locations.log)
+                                 environment: booting, log: locations.log)
         case .registry(let args):
-            return LaunchCommand(loader: layout.wine, arguments: ["reg"] + args, workingDirectory: nil,
-                                 environment: env, log: locations.log)
+            return LaunchCommand(loader: layout.wine, arguments: ["reg"] + args, environment: env, log: locations.log)
         case .setup(let exe, let log):
             let args = [exe.path, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/NOCANCEL", "/SP-",
                         "/DIR=\(Locations.windowsClient)", "/LOG=Z:\(log.path)"]
@@ -138,7 +137,7 @@ struct EngineWine: Wine {
 struct LaunchCommand: Sendable {
     let loader: URL
     let arguments: [String]
-    let workingDirectory: URL?
+    var workingDirectory: URL?
     let environment: [String: String]
     let log: URL
 
