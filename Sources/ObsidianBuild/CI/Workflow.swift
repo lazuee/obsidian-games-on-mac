@@ -96,7 +96,7 @@ enum Workflow {
     }
 
     private static func component(_ args: [String]) throws -> Component {
-        guard args.count == 2, let component = Component(rawValue: args[1]), component != .mtld3d else {
+        guard args.count == 2, let component = Component(rawValue: args[1]), WineBuild.components.contains(component) else {
             throw Failure("Expected a Wine component.")
         }
         return component
