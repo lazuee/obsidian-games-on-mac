@@ -69,28 +69,3 @@ package enum ProcessRunner {
         return FileHandle(fileDescriptor: fd, closeOnDealloc: true)
     }
 }
-
-package enum InstallEvent: Sendable {
-    case phase(String), step(String), warning(String), download(Int64, Int64), done(String)
-}
-
-struct Reporter: Sendable {
-    let send: @Sendable (InstallEvent) -> Void
-    let file: URL
-
-    func log(_ message: String) {
-        guard let handle = try? ProcessRunner.appendHandle(file) else { return }
-        defer { try? handle.close() }
-        try? handle.write(contentsOf: Data("\(Date().ISO8601Format()) \(message)\n".utf8))
-    }
-
-    func step(_ message: String) {
-        log(message)
-        send(.step(message))
-    }
-
-    func warn(_ message: String) {
-        log("WARNING: \(message)")
-        send(.warning(message))
-    }
-}
