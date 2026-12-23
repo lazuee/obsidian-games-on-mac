@@ -23,7 +23,7 @@ private let wine = Set(WineBuild.components)
 
 @Test func whatEveryBuildSharesRebuildsEverything() {
     for path in ["Package.swift", "Sources/ObsidianBuild/Components/ComponentBuilder.swift",
-                 "Sources/ObsidianBuild/Components/WineToolchain.swift", "Sources/ObsidianCore/Environment/Paths.swift",
+                 "Sources/ObsidianBuild/Components/WineBuilder.swift", "Sources/ObsidianCore/Environment/Paths.swift",
                  "Sources/ObsidianCore/Shortcuts/BundleInfo.swift", "Sources/ObsidianCore/Engine/Prebuilt.swift",
                  "Sources/ObsidianCore/Support/Files.swift"] {
         #expect(WineBuild.affected(by: ["README.md", path]) == wine, "\(path)")
@@ -33,7 +33,7 @@ private let wine = Set(WineBuild.components)
 @Test func filesNoWineBuildReadsRebuildNothing() {
     #expect(WineBuild.affected(by: [
         "README.md", "scripts/bundle-command.sh", "prebuilt/ntdll/ntdll.so",
-        "Sources/ObsidianBuild/CI/WineBuild.swift", "Sources/ObsidianBuild/Packaging/Appcast.swift",
+        "Sources/ObsidianBuild/CI/WineBuild.swift", "Sources/ObsidianBuild/Packaging/Release.swift",
         "Sources/ObsidianBuild/Components/RendererBuilder.swift", "Sources/ObsidianGames/Runner.swift",
         "Sources/ObsidianCore/Installation/Setup.swift", "Tests/ObsidianBuildTests/WineBuildTests.swift",
     ]).isEmpty)
