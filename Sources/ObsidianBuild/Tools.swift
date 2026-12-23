@@ -7,7 +7,7 @@ struct Tools {
 
     mutating func selectXcode() {
         let developer = "/Applications/Xcode.app/Contents/Developer"
-        if environment["DEVELOPER_DIR", default: ""].isEmpty, URL(filePath: developer).isDirectory {
+        if Paths.value("DEVELOPER_DIR", in: environment) == nil, URL(filePath: developer).isDirectory {
             environment["DEVELOPER_DIR"] = developer
         }
     }

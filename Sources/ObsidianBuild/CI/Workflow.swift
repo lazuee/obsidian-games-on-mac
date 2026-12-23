@@ -5,7 +5,7 @@ import ObsidianCore
 /// and artifacts come from the same inputs and tools as a local build.
 enum Workflow {
     static func run(_ arguments: [String], in locations: Locations, from build: Build) throws {
-        guard let command = arguments.first, let path = Paths.env["GITHUB_OUTPUT"], !path.isEmpty else {
+        guard let command = arguments.first, let path = Paths.value("GITHUB_OUTPUT") else {
             throw Failure("Expected a workflow command and GITHUB_OUTPUT.")
         }
         let values: [String: String]
@@ -13,7 +13,7 @@ enum Workflow {
         case "ready":
             values = try readiness(build)
         case "archive":
-            let release = !(Paths.env["VERSION"] ?? "").isEmpty
+            let release = Paths.value("VERSION") != nil
             let revision = release ? nil : try required("GITHUB_SHA")
             let dir = try temporaryPath("archive")
             let zip = try ReleaseArchive.create(from: AppBuilder.app(in: locations.build), in: dir,
@@ -85,11 +85,11 @@ enum Workflow {
     }
 
     private static func readiness(_ build: Build) throws -> [String: String] {
-        let version = try version(fromTag: Paths.env["VERSION"] ?? "")
+        let version = try version(fromTag: Paths.value("VERSION") ?? "")
         let stale = WineBuild.stale(in: build)
         if !stale.isEmpty {
             let message = "Rebuild prebuilt files for: " + stale.map(\.rawValue).joined(separator: " ")
-            if !version.isEmpty || Paths.env["GITHUB_EVENT_NAME"] == "workflow_run" { throw Failure(message) }
+            if !version.isEmpty || Paths.value("GITHUB_EVENT_NAME") == "workflow_run" { throw Failure(message) }
             print("::notice::\(message). Waiting for Build patches.")
         }
         return ["ready": String(stale.isEmpty), "version": version]

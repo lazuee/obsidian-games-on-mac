@@ -23,9 +23,22 @@ package struct Build: Sendable {
     package let environment: [String: String]
 }
 
+/// What this process resolves once from its environment, its executable and its bundle.
 package enum Paths {
     package static let env = ProcessInfo.processInfo.environment
-    private static let userHome = path("HOME", FileManager.default.homeDirectoryForCurrentUser)
+
+    /// An environment variable, or nil when it is unset or empty.
+    package static func value(_ key: String, in environment: [String: String] = env) -> String? {
+        environment[key].flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    package static func path(_ key: String, _ fallback: URL, in environment: [String: String] = env) -> URL {
+        value(key, in: environment).map { URL(filePath: $0) } ?? fallback
+    }
+
+    /// This user's Locations, as this process sees them.
+    package static let locations = Locations(environment: env, home: path("HOME", Files.fm.homeDirectoryForCurrentUser),
+                                             userCache: userCache)
 
     /// The folder `getconf DARWIN_USER_CACHE_DIR` prints. macOS may empty it at any time.
     private static var userCache: URL? {
@@ -33,11 +46,6 @@ package enum Paths {
         guard confstr(_CS_DARWIN_USER_CACHE_DIR, &buffer, buffer.count) > 0 else { return nil }
         return URL(filePath: String(decoding: buffer.prefix { $0 != 0 }.map(UInt8.init), as: UTF8.self))
     }
-
-    /// This user's Locations, as this process sees them.
-    package static let locations = Locations(environment: env, home: userHome, userCache: userCache)
-
-    private static let installedApp = path("OG_APP_INSTALL", URL(filePath: "/Applications/\(BundleInfo.appName).app"))
 
     private static var checkoutRoot: URL? {
         #if OG_DISTRIBUTION
@@ -53,29 +61,19 @@ package enum Paths {
         checkoutRoot: checkoutRoot,
         bottleResources: locations.resources)
     package static let ogctl = layout.ogctl
-    private static let source = layout.source
-    private static let prebuilt = layout.checkout ? path("OG_PREBUILT", source.appending(path: "prebuilt"))
-                                                  : source.appending(path: "prebuilt")
-    private static let patches = path("OG_PATCHES", source.appending(path: "patches"))
 
-    private static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
-        ?? value("VERSION") ?? "0.0.1"
-    private static let buildNumber = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
-        ?? value("BUILD_NUMBER") ?? version
-
-    package static let build = Build(checkout: layout.checkout, source: source, prebuilt: prebuilt, patches: patches,
-                                     tool: layout.tool, engine: .current, version: version, buildNumber: buildNumber,
-                                     installedApp: installedApp, environment: env)
-
-    /// An environment variable, or nil when it is unset or empty.
-    package static func value(_ key: String) -> String? {
-        guard let value = env[key], !value.isEmpty else { return nil }
-        return value
-    }
-
-    package static func path(_ key: String, _ fallback: URL) -> URL {
-        value(key).map { URL(filePath: $0) } ?? fallback
-    }
+    package static let build: Build = {
+        func info(_ key: String) -> String? { Bundle.main.object(forInfoDictionaryKey: key) as? String }
+        let source = layout.source, prebuilt = source.appending(path: "prebuilt")
+        let version = info("CFBundleShortVersionString") ?? value("VERSION") ?? "0.0.1"
+        return Build(checkout: layout.checkout, source: source,
+                     prebuilt: layout.checkout ? path("OG_PREBUILT", prebuilt) : prebuilt,
+                     patches: path("OG_PATCHES", source.appending(path: "patches")),
+                     tool: layout.tool, engine: .current, version: version,
+                     buildNumber: info("CFBundleVersion") ?? value("BUILD_NUMBER") ?? version,
+                     installedApp: path("OG_APP_INSTALL", URL(filePath: "/Applications/\(BundleInfo.appName).app")),
+                     environment: env)
+    }()
 }
 
 struct ExecutableLayout {

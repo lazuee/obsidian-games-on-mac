@@ -12,11 +12,10 @@ enum WineBuild {
     }
 
     static func selection(in build: Build) throws -> Set<Component> {
-        var picked = try requested(Paths.env["INPUT"] ?? "")
+        var picked = try requested(Paths.value("INPUT") ?? "")
         if picked == Set(components) { return picked }
         picked.formUnion(stale(in: build))
-        let bases = [Paths.env["PR_BASE"], Paths.env["BEFORE"]]
-        guard let base = bases.compactMap({ $0 }).first(where: { !$0.isEmpty }),
+        guard let base = Paths.value("PR_BASE") ?? Paths.value("BEFORE"),
               !base.allSatisfy({ $0 == "0" }) else { return picked }
         let head = try Workflow.required("GITHUB_SHA")
         guard [base, head].allSatisfy({ $0.wholeMatch(of: /[0-9a-fA-F]{40}|[0-9a-fA-F]{64}/) != nil }) else {
@@ -80,7 +79,7 @@ enum ComponentArtifacts {
     static func merge(_ names: [String], from folder: URL, into build: Build) throws -> [Component] {
         let workspace = URL(filePath: try Workflow.required("GITHUB_WORKSPACE")).resolvingSymlinksInPath()
         let root = build.prebuilt
-        guard Paths.env["GITHUB_ACTIONS"] == "true", ["push", "workflow_dispatch"].contains(Paths.env["GITHUB_EVENT_NAME"] ?? ""),
+        guard Paths.value("GITHUB_ACTIONS") == "true", ["push", "workflow_dispatch"].contains(Paths.value("GITHUB_EVENT_NAME") ?? ""),
               workspace.path == build.source.resolvingSymlinksInPath().path,
               root.path == build.source.appending(path: "prebuilt").path, !root.isLink,
               !folder.isLink, folder.isDirectory else {

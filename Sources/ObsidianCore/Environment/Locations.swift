@@ -16,10 +16,7 @@ package struct Locations: Sendable, Equatable {
     package let userCache: URL?
 
     package init(environment: [String: String], home: URL, userCache: URL?) {
-        func path(_ key: String, _ fallback: URL) -> URL {
-            guard let value = environment[key], !value.isEmpty else { return fallback }
-            return URL(filePath: value)
-        }
+        func path(_ key: String, _ fallback: URL) -> URL { Paths.path(key, fallback, in: environment) }
         let name = BundleInfo.appName
         self.home = home
         self.userCache = userCache
