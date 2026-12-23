@@ -5,13 +5,13 @@ import SwiftUI
 @main
 enum Entry {
     static func main() {
-        if Flag.checkForUpdates.isSet(in: CommandLine.arguments) { forwardToUpdater() }
+        if Flag.checkForUpdates.isSet(in: CommandLine.arguments) { forwardToHelper() }
         ObsidianGamesApp.main()
     }
 
     /// A launcher started before this version asks the main app to check for updates.
     /// Hand that to the helper app instead of opening the installer.
-    private static func forwardToUpdater() -> Never {
+    private static func forwardToHelper() -> Never {
         let config = NSWorkspace.OpenConfiguration()
         config.createsNewApplicationInstance = true
         config.arguments = Array(CommandLine.arguments.dropFirst())
