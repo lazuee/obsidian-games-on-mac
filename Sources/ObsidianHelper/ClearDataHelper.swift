@@ -117,8 +117,9 @@ struct ClearDataView: View {
                 Text(window.selection.contains(.game)
                      ? "The installer opens afterward." : "Obsidian Games opens again afterward.")
                     .font(.callout).foregroundStyle(.secondary)
+            } else {
+                ProgressBox(window.progress, busy: window.phase == .closing || window.phase == .clearing)
             }
-            progress(window)
             HStack {
                 if window.phase == .failed {
                     Button("Open Obsidian Games") { runner.send(.reopen) }.keyboardShortcut(.defaultAction)
@@ -137,24 +138,5 @@ struct ClearDataView: View {
         .padding(20)
         .frame(width: 540)
         .task { NSApp.activate() }
-    }
-
-    @ViewBuilder private func progress(_ window: ClearDataWindow) -> some View {
-        let progress = window.progress
-        if !progress.phase.isEmpty {
-            GroupBox {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(progress.phase).font(.headline)
-                    if window.phase == .closing || window.phase == .clearing {
-                        ProgressView().progressViewStyle(.linear)
-                    }
-                    if !progress.step.isEmpty { Text(progress.step).font(.callout).foregroundStyle(.secondary) }
-                    if !progress.warning.isEmpty { Notice(text: progress.warning, tint: .orange) }
-                    if progress.failed { Notice(text: progress.problem) }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(4)
-            }
-        }
     }
 }

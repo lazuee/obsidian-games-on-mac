@@ -52,6 +52,10 @@ struct ContentView: View {
         }
     }
 
+    @ViewBuilder private func progress(_ screen: InstallerScreen) -> some View {
+        if let progress = screen.progress { ProgressBox(progress, busy: screen.busy) }
+    }
+
     private func syncDialog(_ screen: InstallerScreen) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             header("arrow.triangle.2.circlepath", "Out of sync",
@@ -79,7 +83,7 @@ struct ContentView: View {
                 .padding(4)
             }
 
-            progressBox(screen)
+            progress(screen)
             buttons(screen)
         }
     }
@@ -88,7 +92,7 @@ struct ContentView: View {
         let screen = runner.screen
         Group {
             switch screen.kind {
-            case .failedToCheck: progressBox(screen)
+            case .failedToCheck: progress(screen)
             case .checking:
                 ProgressView("Checking the engine…")
                     .frame(maxWidth: .infinity)
@@ -116,7 +120,7 @@ struct ContentView: View {
                 StepRow(title: $0.title, detail: $0.detail, done: $0.done, current: $0.current)
             }
 
-            progressBox(screen)
+            progress(screen)
             notices(screen)
             buttons(screen)
         }
@@ -145,43 +149,6 @@ struct StepRow: View {
         // VoiceOver hears the state the icon shows only by shape and color
         .accessibilityElement(children: .combine)
         .accessibilityValue(done ? "Done" : current ? "Next step" : "Not started")
-    }
-}
-
-extension ContentView {
-    @ViewBuilder func progressBox(_ screen: InstallerScreen) -> some View {
-        if let progress = screen.progress {
-            GroupBox {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 6) {
-                        // the phase beside it already says Done or Failed
-                        Group {
-                            if progress.failed {
-                                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red)
-                            } else if progress.done {
-                                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-                            }
-                        }
-                        .accessibilityHidden(true)
-                        Text(progress.phase).font(.headline)
-                        Spacer()
-                    }
-                    if let f = progress.fraction { ProgressView(value: f) }
-                    else if screen.busy { ProgressView().progressViewStyle(.linear) }
-                    if !progress.step.isEmpty { Text(progress.step).font(.callout).foregroundStyle(.secondary) }
-                    if !progress.warning.isEmpty && !progress.failed { Notice(text: progress.warning, tint: .orange) }
-                    if progress.failed && !progress.problem.isEmpty {
-                        // wraps inside the box instead of drawing one long line over its edges
-                        Text(progress.problem).font(.callout)
-                            .textSelection(.enabled)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(4)
-            }
-        }
     }
 }
 

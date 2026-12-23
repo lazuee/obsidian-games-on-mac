@@ -24,7 +24,7 @@ package func header(_ icon: String, _ title: String, _ means: String) -> some Vi
 /// window fall below 4.5:1 contrast.
 package struct Notice: View {
     let text: String
-    var tint: Color = .red
+    let tint: Color
 
     package init(text: String, tint: Color = .red) {
         self.text = text
@@ -42,6 +42,52 @@ package struct Notice: View {
         }
         .font(.callout)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// What an action is doing, then how it ended.
+package struct ProgressBox: View {
+    let progress: InstallProgress
+    /// Show activity when there is no fraction.
+    let busy: Bool
+
+    package init(_ progress: InstallProgress, busy: Bool) {
+        self.progress = progress
+        self.busy = busy
+    }
+
+    package var body: some View {
+        GroupBox {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 6) {
+                    // the phase beside it already says Done or Failed
+                    Group {
+                        if progress.failed {
+                            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red)
+                        } else if progress.done {
+                            Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                        }
+                    }
+                    .accessibilityHidden(true)
+                    Text(progress.phase).font(.headline)
+                    Spacer()
+                }
+                if let f = progress.fraction { ProgressView(value: f) }
+                else if busy { ProgressView().progressViewStyle(.linear) }
+                if !progress.step.isEmpty { Text(progress.step).font(.callout).foregroundStyle(.secondary) }
+                if progress.failed {
+                    // wraps inside the box instead of drawing one long line over its edges
+                    Text(progress.problem).font(.callout)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } else if !progress.warning.isEmpty {
+                    Notice(text: progress.warning, tint: .orange)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(4)
+        }
     }
 }
 
