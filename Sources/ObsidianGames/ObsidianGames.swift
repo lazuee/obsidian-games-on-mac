@@ -37,12 +37,14 @@ struct ObsidianGamesApp: App {
 /// launcher's own window is Wine's. The app menu (with Quit) and Window stay.
 @MainActor
 final class AppMenu: NSObject, NSApplicationDelegate {
-    private static let appMenu = MenuItemList("h", "s", "h", "")
-    private static let fileMenu = MenuItemList("n", "w", "Q")
-    private static let editMenu = MenuItemList("z", "x", "c", "v", "$", "a", "d", "")
-    private static let viewMenu = MenuItemList("'", "b", "f")
-    private static let windowMenu = MenuItemList("m", "", "M", "")
-    private static let helpMenu = MenuItemList("?", "s")
+    /// What to remove from each menu, by key equivalent: "w" is Command-W, "Q" is Command-Shift-Q
+    /// and "" is an item without one, such as a separator.
+    private static let unused: KeyValuePairs<String, Set<String>> = [
+        "File": ["n", "w", "Q"], "Edit": ["z", "x", "c", "v", "$", "a", "d", ""], "View": ["'", "b", "f"],
+        "Window": ["m", "", "M"], "Help": ["?", "s"],
+    ]
+    /// The same for the app menu, whose title is the app's name.
+    private static let unusedInAppMenu: Set<String> = ["h", "s", ""]
 
     /// Removes them. A tick late: SwiftUI installs its menus after this delegate is asked, and
     /// rewrites only what it knows, so the removal would not stick from applicationDidFinishLaunching.
@@ -54,38 +56,28 @@ final class AppMenu: NSObject, NSApplicationDelegate {
 
     private func prune() {
         guard let main = NSApp.mainMenu else { return }
-        for (title, list) in [("File", Self.fileMenu), ("Edit", Self.editMenu), ("View", Self.viewMenu),
-                              ("Window", Self.windowMenu), ("Help", Self.helpMenu)] {
+        for (title, keys) in Self.unused {
             guard let entry = main.item(withTitle: title), let menu = entry.submenu else { continue }
-            list(menu)
+            remove(keys, from: menu)
             if menu.items.isEmpty {
                 main.removeItem(entry)
             } else {
                 // SwiftUI leaves the parent disabled while its own items are checked for it
-                entry.isEnabled = true; menu.autoenablesItems = false
+                entry.isEnabled = true
+                menu.autoenablesItems = false
             }
         }
-        if let app = main.items.first?.submenu { Self.appMenu(app) }
+        if let app = main.items.first?.submenu { remove(Self.unusedInAppMenu, from: app) }
     }
-}
 
-/// Removes the items of a menu that take one of these keys, by their key equivalent ("w":
-/// Command-W, "W": Command-Shift-W, "": the separators).
-@MainActor
-struct MenuItemList {
-    private let keys: Set<String>
-    init(_ keys: String...) { self.keys = Set(keys) }
-    func callAsFunction(_ menu: NSMenu) {
+    private func remove(_ keys: Set<String>, from menu: NSMenu) {
         for item in menu.items where keys.contains(key(item)) { menu.removeItem(item) }
     }
 
-    /// The key and the modifiers as the set spells them: Shift makes it an upper-case key, Option
-    /// and Control get a ! before it, nothing else is in the app's menus.
+    /// Shift makes the key upper case; Option and Control add a "!" and a "^" before it.
     private func key(_ item: NSMenuItem) -> String {
         let mask = item.keyEquivalentModifierMask
-        var s = ""
-        if mask.contains(.option) { s += "!" }
-        if mask.contains(.control) { s += "^" }
-        return s + (mask.contains(.shift) ? item.keyEquivalent.uppercased() : item.keyEquivalent)
+        return (mask.contains(.option) ? "!" : "") + (mask.contains(.control) ? "^" : "")
+            + (mask.contains(.shift) ? item.keyEquivalent.uppercased() : item.keyEquivalent)
     }
 }
