@@ -74,6 +74,7 @@ extension ComponentBuilder {
         // Only engine-vs-stock may differ in these llvm-mingw runtime symbols.
         var exceptions = component == .winemac ? [] : ["__C_specific_handler", "RtlUnwind"]
         if component == .user32 { exceptions.append("_aulldiv") }
+        if component == .shell32 { exceptions.append("__chkstk") }
         if component == .d3dcompiler { exceptions += ["__chkstk", "_chkstk", "wcslen"] }
         if component == .ws2_32 && original.path.contains("/x86_64-windows/") { exceptions.append("wcslen") }
         func filtered(_ imports: [String]) -> [String] {
@@ -110,6 +111,8 @@ extension ComponentBuilder {
              "DisconnectNamedPipe", "GetOverlappedResult", "GetWindow", "IsWindowEnabled",
              "IsWindowVisible", "PostMessageW", "ReadFile", "SetThreadDescription",
              "WaitForSingleObject", "WriteFile"]
+        case .shell32: // patch 039
+            ["NtClose", "NtOpenFile", "NtQueryDirectoryFile"]
         default: []
         }
     }

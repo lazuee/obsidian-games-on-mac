@@ -34,7 +34,7 @@ on:
   workflow_dispatch:
     inputs:
       components:
-        description: 'Also rebuild these, space-separated (ntdll win32u winemac winecoreaudio advapi32 user32 d3dcompiler ws2_32), or "all"'
+        description: 'Also rebuild these, space-separated (ntdll win32u winemac winecoreaudio advapi32 user32 shell32 d3dcompiler ws2_32), or "all"'
         default: ''
 
 permissions:

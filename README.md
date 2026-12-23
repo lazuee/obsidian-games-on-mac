@@ -232,6 +232,10 @@ their IPv6 equivalents, so the settings affect both protocols. In particular,
 `IP_DONTFRAGMENT` also stops oversized IPv6 datagrams from being fragmented.
 Winsock accepts `SIO_UDP_NETRESET` without changing ICMP reporting.
 
+For the crash as the game starts, rebuild `shell32` (patch 039). The game's `ros_origin_sdk.dll`
+replaces `FindFirstFileW` during startup, and a call that arrives too early appears to jump to address 0.
+Wine's folder lookup no longer goes through that function. Only the 64-bit DLL is replaced.
+
 For audio crackle, rebuild `winecoreaudio` (patch 032). It makes CoreAudio pull at most half of
 Wine's 10 ms period at a time, so a game that queues about one period no longer runs short and
 plays silence at 48 kHz.

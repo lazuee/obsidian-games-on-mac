@@ -12,7 +12,7 @@ package struct SourceArchive: Sendable {
 }
 
 package enum Component: String, CaseIterable, Sendable {
-    case ntdll, win32u, winemac, advapi32, user32, d3dcompiler, ws2_32, winecoreaudio, mtld3d
+    case ntdll, win32u, winemac, advapi32, user32, shell32, d3dcompiler, ws2_32, winecoreaudio, mtld3d
 
     package var archive: SourceArchive { self == .mtld3d ? .renderer : .wine }
     package var outputs: [EngineDescriptor.Patch] {
