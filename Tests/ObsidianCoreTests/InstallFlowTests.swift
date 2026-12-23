@@ -33,6 +33,7 @@ private func withGame(_ body: (Installer, FakeWine) throws -> Void) throws {
         let programs = SharedData(locations: installer.locations).programs
         #expect(programs.windows.isLink)
         #expect(programs.mac.appending(path: "RosOrigin/x64/ros64.exe").text == "MZ game")
+        #expect(DataItem.engine.targets(in: installer.locations) == [installer.locations.bottle])
     }
 }
 
@@ -42,7 +43,8 @@ private func withGame(_ body: (Installer, FakeWine) throws -> Void) throws {
         let engine = locations.home.appending(path: "engine")
         try Files.fm.copyItem(at: locations.engine.root, to: engine)
         let launcher = Registry(locations).launcher
-        try Files.fm.removeItem(at: locations.bottle)
+        try installer.perform(.uninstall)
+        #expect(!locations.bottle.exists)
 
         // What unpacking the download again leaves, then the real install over it.
         try locations.engine.root.parent.makeDirectory()
@@ -219,6 +221,9 @@ private func moveBack(_ folder: SharedFolder) throws {
         try Files.write("other", to: programs.mac.appending(path: "file"))
         #expect(throws: FakeWine.Launched.self) { try installer.launch(from: .helper) }
         #expect(installer.locations.log.text?.contains("\(programs.windows.path) stays in the bottle") == true)
+        // Removing the bottle would lose one of them.
+        #expect(throws: Failure.self) { try installer.perform(.uninstall) }
+        #expect(programs.windows.appending(path: "RosOrigin/obs_launcher.exe").exists)
     }
 }
 

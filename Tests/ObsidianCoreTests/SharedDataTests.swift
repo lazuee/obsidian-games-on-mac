@@ -54,23 +54,18 @@ private func withShared(_ body: (SharedData, Locations) throws -> Void) throws {
 }
 
 @Test func whatThePrefixHoldsMovesOutOfIt() throws {
-    try withShared { data, locations in
-        for windows in layout.keys { try Files.write(windows, to: locations.inPrefix(windows).appending(path: "a/file")) }
-        try data.link()
-        for (windows, mac) in layout {
-            #expect(locations.outside(mac).appending(path: "a/file").text == windows)
-            #expect(locations.inPrefix(windows).isLink)
+    func check(removing: Bool) throws {
+        try withShared { data, locations in
+            for windows in layout.keys { try Files.write(windows, to: locations.inPrefix(windows).appending(path: "a/file")) }
+            if removing { try data.preserveBeforeRemoval(keepingGame: true) } else { try data.link() }
+            for (windows, mac) in layout {
+                #expect(locations.outside(mac).appending(path: "a/file").text == windows)
+                #expect(locations.inPrefix(windows).exists != removing)
+            }
         }
     }
-}
-
-@Test func theAccountMovesOutBeforeTheBottleIsRemoved() throws {
-    try withShared { data, _ in
-        try Files.write("signed in", to: data.account.windows.appending(path: "settings.json"))
-        try data.preserveBeforeRemoval(keepingGame: false)
-        #expect(data.account.mac.appending(path: "settings.json").text == "signed in")
-        #expect(!data.account.windows.exists)
-    }
+    try check(removing: false)
+    try check(removing: true)
 }
 
 @Test func anEmptyFolderGivesWayToTheOneWithFiles() throws {
@@ -93,11 +88,15 @@ private func withShared(_ body: (SharedData, Locations) throws -> Void) throws {
             try Files.write("outside", to: folder.mac.appending(path: "file"))
         }
         #expect(throws: Failure.self) { try data.account.link() }
-        // The game still runs from the prefix.
+        // The game still runs from the prefix, so only removing the bottle has to stop.
         var reasons: [String] = []
         data.linkGame { reasons.append($0) }
         #expect(reasons.count == 1 && reasons.first?.hasPrefix(data.programs.windows.path) == true)
         #expect(data.game.dropFirst().allSatisfy { $0.windows.isLink })
+
+        try Files.fm.removeItem(at: data.account.mac)
+        let error = #expect(throws: Failure.self) { try data.preserveBeforeRemoval(keepingGame: true) }
+        #expect(error?.errorDescription?.hasPrefix("There are files in both \(data.programs.windows.path) and ") == true)
         #expect(data.programs.windows.appending(path: "file").text == "bottle")
         #expect(data.programs.mac.appending(path: "file").text == "outside")
         // Nothing but the folders: no link left half made.
@@ -132,5 +131,24 @@ private func withShared(_ body: (SharedData, Locations) throws -> Void) throws {
         #expect(data.programs.windows.physicalPath == disk.physicalPath)
         #expect(data.launcher == data.programs.windows.appending(path: "Launcher/obs_launcher.exe"))
         #expect(disk.appending(path: "Launcher/obs_launcher.exe").text == "MZ")
+    }
+}
+
+@Test func aLinkIntoTheBottleStopsItsRemoval() throws {
+    try withShared { data, locations in
+        let inside = locations.prefix.appending(path: "drive_c/Games")
+        try Files.write("MZ", to: inside.appending(path: "Launcher/obs_launcher.exe"))
+        try Files.fm.createSymbolicLink(at: data.programs.windows, withDestinationURL: inside)
+        #expect(throws: Failure.self) { try data.preserveBeforeRemoval(keepingGame: true) }
+        #expect(inside.appending(path: "Launcher/obs_launcher.exe").exists)
+    }
+}
+
+@Test func anotherAccountsProfileStopsTheRemoval() throws {
+    try withShared { data, locations in
+        let other = locations.users.appending(path: "someone/AppData/Roaming/Origin Games/Origin Games Launcher")
+        try Files.write("signed in", to: other.appending(path: "settings.json"))
+        let error = #expect(throws: Failure.self) { try data.preserveBeforeRemoval(keepingGame: false) }
+        #expect(error?.errorDescription?.hasPrefix("Back up the other launcher profile at \(other.path)") == true)
     }
 }
