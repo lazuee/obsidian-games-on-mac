@@ -4,34 +4,34 @@ import Security
 struct AppBundles {
     static func bottle(in locations: Locations, build: Build) -> AppBundles {
         AppBundles(locations: locations, build: build, path: locations.bottle, id: BundleInfo.bottleID,
-                   name: BundleInfo.appName, icon: "obsidian-games", loader: nil)
+                   name: BundleInfo.appName, icon: .app, loader: nil)
     }
 
     /// The game, AlphaGuard and the launcher, which Wine starts by their loader names.
     static func apps(in locations: Locations, build: Build) -> [AppBundles] {
         [AppBundles(locations: locations, build: build, path: locations.gameApp, id: BundleInfo.gameID,
-                    name: BundleInfo.gameName, icon: "ros", loader: "ros64.exe", extra: [
+                    name: BundleInfo.gameName, icon: .game, loader: BundleInfo.gameProgram, extra: [
                         "LSApplicationCategoryType": "public.app-category.action-games",
                         "LSSupportsGameMode": true,
                         "NSMicrophoneUsageDescription": BundleInfo.microphoneUsage,
                     ]),
          AppBundles(locations: locations, build: build, path: locations.guardApp, id: BundleInfo.guardID,
-                    name: "AlphaGuard", icon: "agc", loader: "agc.exe"),
+                    name: BundleInfo.guardName, icon: .alphaGuard, loader: BundleInfo.guardProgram),
          AppBundles(locations: locations, build: build, path: locations.launcher, id: BundleInfo.launcherID,
-                    name: BundleInfo.appName, icon: "obsidian-games", loader: "obs_launcher.exe")]
+                    name: BundleInfo.appName, icon: .app, loader: BundleInfo.launcherProgram)]
     }
 
     static func ownsLegacyLauncher(in locations: Locations) -> Bool {
         let old = locations.legacyLauncher
-        return !old.isLink && old.appending(path: "Contents/MacOS/obs_launcher.exe").executable &&
-            NSDictionary(contentsOf: old.appending(path: "Contents/Info.plist"))?["CFBundleIdentifier"] as? String
-            == BundleInfo.launcherID
+        return !old.isLink && old.appending(path: "Contents/MacOS/\(BundleInfo.launcherProgram)").executable &&
+            BundleInfo.plist(of: old)?["CFBundleIdentifier"] as? String == BundleInfo.launcherID
     }
 
     let locations: Locations
     let build: Build
     let path: URL
-    let id, name, icon: String
+    let id, name: String
+    let icon: Icon
     let loader: String?
     /// Info.plist keys of this bundle alone, over the shared ones.
     var extra: [String: any Sendable] = [:]
@@ -48,31 +48,22 @@ struct AppBundles {
     }
 
     private var metadata: [String: Any] {
-        var result: [String: Any] = [
-            "CFBundleName": name, "CFBundleDisplayName": name, "CFBundleIdentifier": id,
-            "CFBundleExecutable": helperRole.rawValue,
-            "CFBundlePackageType": "APPL", "CFBundleInfoDictionaryVersion": "6.0",
-            "CFBundleShortVersionString": build.version, "CFBundleVersion": build.buildNumber,
-            "CFBundleDevelopmentRegion": "en", "LSMinimumSystemVersion": BundleInfo.minimumSystem,
-            "CFBundleIconFile": icon, "CFBundleIconName": icon, "LSArchitecturePriority": ["arm64"],
-        ]
+        var own: [String: Any] = ["CFBundleDisplayName": name]
         if loader == nil {
-            result["LSUIElement"] = true
+            own["LSUIElement"] = true
         } else {
-            result["OGHelperSHA256"] = toolHash
-            result["NSHighResolutionCapable"] = true
-            result["NSHumanReadableCopyright"] = BundleInfo.copyright
-            result["LSApplicationCategoryType"] = "public.app-category.utilities"
+            own["OGHelperSHA256"] = toolHash
+            own["NSHighResolutionCapable"] = true
+            own["NSHumanReadableCopyright"] = BundleInfo.copyright
+            own["LSApplicationCategoryType"] = "public.app-category.utilities"
         }
-        for (key, value) in extra { result[key] = value }
-        return result
+        return BundleInfo.plist(id: id, name: name, executable: helperRole.rawValue, icon: icon, build: build,
+                                own: own.merging(extra) { $1 })
     }
 
     var helperRole: HelperRole { loader == nil ? .bottle : .shortcut }
 
-    private var assetFolder: URL {
-        icon == "obsidian-games" ? build.source : build.source.appending(path: icon)
-    }
+    private var assetFolder: URL { icon.folder(in: build.source) }
 
     private func resources(in app: URL) -> URL {
         loader == nil ? locations.resources : app.appending(path: "Contents/Resources")
@@ -81,7 +72,7 @@ struct AppBundles {
     private func drift() -> [String] {
         let plist = path.appending(path: "Contents/Info.plist")
         let label = locations.label(plist)
-        guard let have = NSDictionary(contentsOf: plist) as? [String: Any] else { return ["Missing: \(label)"] }
+        guard let have = BundleInfo.plist(of: path) else { return ["Missing: \(label)"] }
         var wanted = metadata
         // A checkout build and a release need not have byte-identical Swift
         // executables. Compare those copies against the bottle's installed helper.
@@ -116,7 +107,7 @@ struct AppBundles {
                 issues.append(locations.label(link))
             }
         }
-        for file in ["Assets.car", "\(icon).icns"] {
+        for file in icon.files {
             let src = assetFolder.appending(path: file), dest = resources(in: path).appending(path: file)
             if src.exists && !Files.fm.contentsEqual(atPath: src.path, andPath: dest.path) {
                 issues.append(locations.label(dest))
@@ -136,15 +127,13 @@ struct AppBundles {
     }
 
     private func write(to dest: URL) throws {
-        let contents = dest.appending(path: "Contents")
         let assets = resources(in: dest)
         try assets.makeDirectory()
         let tool = helperRole.executable(in: dest)
         try Files.copy(build.tool, to: tool, mode: 0o755)
-        let data = try PropertyListSerialization.data(fromPropertyList: metadata, format: .xml, options: 0)
-        try data.write(to: contents.appending(path: "Info.plist"), options: .atomic)
-        let source = assetFolder.appending(path: "\(icon).icns").exists ? assetFolder : resources(in: path)
-        for name in ["Assets.car", "\(icon).icns"] {
+        try BundleInfo.write(BundleInfo.data(metadata), to: dest, pkgInfo: loader != nil)
+        let source = assetFolder.appending(path: icon.icns).exists ? assetFolder : resources(in: path)
+        for name in icon.files {
             let file = source.appending(path: name)
             if file.exists && file.path != assets.appending(path: name).path {
                 try Files.copy(file, to: assets.appending(path: name))
@@ -168,7 +157,6 @@ struct AppBundles {
                 try app.checkOwner()
                 try locations.checkReplacement(of: app.path)
                 try app.write(to: stage)
-                try Files.write("APPL????", to: stage.appending(path: "Contents/PkgInfo"))
                 for (link, target) in app.links(at: stage) {
                     try Files.fm.createSymbolicLink(at: link, withDestinationURL: target)
                 }

@@ -14,12 +14,10 @@ package struct Locations: Sendable, Equatable {
     /// The folder `getconf DARWIN_USER_CACHE_DIR` prints, where Metal keeps
     /// the game's shader cache. Other apps share it.
     package let userCache: URL?
+    let bottle, resources, prefix: URL
 
     package init(environment: [String: String], home: URL, userCache: URL?) {
-        func path(_ key: String, _ fallback: URL) -> URL {
-            guard let value = environment[key], !value.isEmpty else { return fallback }
-            return URL(filePath: value)
-        }
+        func path(_ key: String, _ fallback: URL) -> URL { Paths.path(key, fallback, in: environment) }
         let name = BundleInfo.appName
         self.home = home
         self.userCache = userCache
@@ -27,7 +25,10 @@ package struct Locations: Sendable, Equatable {
         logs = path("OG_LOGS", home.appending(path: "Library/Logs/\(name)"))
         cache = path("OG_CACHE", home.appending(path: "Library/Caches/\(name)"))
         downloads = path("OG_DOWNLOADS", cache.appending(path: "downloads"))
-        game = path("OG_GAME_DIR", Self.prefix(in: support).appending(path: "drive_c/ObsidianGames"))
+        bottle = support.appending(path: "bottle.app")
+        resources = bottle.appending(path: "Contents/Resources")
+        prefix = resources.appending(path: "prefix")
+        game = path("OG_GAME_DIR", prefix.appending(path: "drive_c/ObsidianGames"))
     }
 
     /// The overrides that rebuild these locations in a child process, such
@@ -43,19 +44,17 @@ package struct Locations: Sendable, Equatable {
     var wineLog: URL { logs.appending(path: "wine.log") }
     package var build: URL { cache.appending(path: "build") }
 
-    private static func prefix(in support: URL) -> URL {
-        support.appending(path: "bottle.app/Contents/Resources/prefix")
-    }
+    /// The game's client, where the setup installs it.
+    var client: URL { game.appending(path: "RosOrigin") }
+    /// The same folder as the setup and the user see it.
+    static let windowsClient = #"C:\ObsidianGames\RosOrigin"#
 
-    var bottle: URL { support.appending(path: "bottle.app") }
-    var resources: URL { bottle.appending(path: "Contents/Resources") }
     var writer: URL { HelperRole.bottle.executable(in: bottle) }
     var engine: EngineLayout { EngineLayout(root: resources.appending(path: "wine")) }
-    var prefix: URL { Self.prefix(in: support) }
     var users: URL { prefix.appending(path: "drive_c/users") }
     var roaming: URL { users.appending(path: "crossover/AppData/Roaming") }
     var gameApp: URL { resources.appending(path: "ROS Origin.app") }
-    var guardApp: URL { resources.appending(path: "AlphaGuard.app") }
+    var guardApp: URL { resources.appending(path: "\(BundleInfo.guardName).app") }
     var launcher: URL { resources.appending(path: "\(BundleInfo.appName).app") }
     var legacyLauncher: URL { resources.appending(path: "\(BundleInfo.appName) Launcher.app") }
 
@@ -70,15 +69,14 @@ package struct Locations: Sendable, Equatable {
     func checkReplacement(of directory: URL) throws {
         guard directory.isDirectory else { return }
         let launcherData = LauncherData(locations: self)
-        for data in [support, prefix, game, game.appending(path: "RosOrigin"), launcherData.mac, launcherData.windows,
-                     downloads] {
+        for data in [support, prefix, game, client, launcherData.mac, launcherData.windows, downloads] {
             try Files.requireOutside(data, of: directory)
         }
     }
 
     func roamingProfiles() throws -> [URL] {
         guard users.isDirectory else { return [] }
-        return try FileManager.default.contentsOfDirectory(atPath: users.path)
+        return try Files.fm.contentsOfDirectory(atPath: users.path)
             .map { users.appending(path: "\($0)/AppData/Roaming") }.filter(\.isDirectory)
     }
 }

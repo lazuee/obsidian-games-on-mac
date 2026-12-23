@@ -3,14 +3,12 @@ import Foundation
 /// The launcher's Clear Data… button (patch 027) opens the app with
 /// `--clear-data <launcher pid>`. The app then clears instead of launching.
 package struct ClearDataRequest: Equatable, Sendable {
-    package static let flag = "--clear-data"
     /// Quit before anything is removed. Nil when no launcher asked.
     package let launcher: pid_t?
 
     package init?(arguments: [String]) {
-        guard let index = arguments.firstIndex(of: Self.flag) else { return nil }
-        let next = arguments.dropFirst(index + 1).first.flatMap { pid_t($0) }
-        launcher = next.flatMap { $0 > 1 && $0 != getpid() ? $0 : nil }
+        guard Flag.clearData.isSet(in: arguments) else { return nil }
+        launcher = Flag.clearData.launcher(in: arguments)
     }
 }
 

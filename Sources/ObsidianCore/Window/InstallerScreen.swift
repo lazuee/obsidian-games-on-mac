@@ -93,7 +93,7 @@ extension InstallerWindow {
                          : "\nDownloads, unpacks and patches Wine."),
                   done: engine, current: !engine),
             .init(title: "2. Obsidian Games files",
-                  detail: game ? "Installed in C:\\ObsidianGames\\RosOrigin."
+                  detail: game ? "Installed in \(Locations.windowsClient)."
                       : setupDetail ?? "Download the installer zip, then choose it here.",
                   done: game, current: engine && !game),
         ]

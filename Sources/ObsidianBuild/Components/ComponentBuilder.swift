@@ -2,7 +2,6 @@ import Foundation
 import ObsidianCore
 
 struct ComponentBuilder {
-    static let sdk = "/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk"
     let component: Component
     let work: URL
     let manifest: String
@@ -16,7 +15,7 @@ struct ComponentBuilder {
     var destination: URL { build.prebuilt.appending(path: name) }
 
     static func checkSDK(for component: Component) throws {
-        if [.ntdll, .win32u].contains(component), !URL(filePath: sdk).isDirectory {
+        if component.usesPinnedSDK, !URL(filePath: sdk).isDirectory {
             throw Failure("Needs the SDK at \(sdk) (Command Line Tools).")
         }
     }
@@ -32,7 +31,7 @@ struct ComponentBuilder {
         guard !work.isLink, !work.path.contains(where: \.isWhitespace) else {
             throw Failure("OG_ENGINE_WORK must not contain whitespace or link to another work tree.")
         }
-        let lock = try Files.openLock(work.appendingPathExtension("lock"), "Could not lock \(work.path).")
+        let lock = try Files.lock(work, "Could not lock \(work.path).")
         defer { try? lock.close() }
         try work.makeDirectory()
         let resolved = work.resolvingSymlinksInPath()
@@ -56,8 +55,7 @@ struct ComponentBuilder {
         } else {
             let seed = Paths.path("WINE_SRC_CACHE", work.parent.appending(path: "athei-wine-\(pin.commit.prefix(12)).tar.gz"))
             try await archive.unpack(into: source, from: downloads, requiring: ["VERSION", "configure", "COPYING.LIB", "LICENSE"], seed: seed) {
-                let version = try? String(contentsOf: $0.appending(path: "VERSION"), encoding: .utf8)
-                return version?.trimmingCharacters(in: .newlines) == "Wine version 11.0"
+                $0.appending(path: "VERSION").text?.trimmingCharacters(in: .newlines) == "Wine version 11.0"
             }
             targets = ["bin/x86_64-w64-mingw32-clang", "bin/i686-w64-mingw32-clang"]
             let needs: [Component] = component == .winemac ? [.ntdll, .win32u, .winemac] : [component]
@@ -69,7 +67,7 @@ struct ComponentBuilder {
         }
         try await Archive.engine.unpack(into: engine.root, from: downloads, requiring: engineFiles, members: engineFiles.map { "wine/" + $0 })
         for file in EngineDescriptor.current.files where engineFiles.contains("lib/wine/" + file.target) {
-            let original = engine.libraries.appending(path: file.target)
+            let original = engine.live(file)
             guard try Files.sha256(original) == file.stock else { throw Failure("Wrong stock file: \(original.path).") }
         }
     }
@@ -78,17 +76,16 @@ struct ComponentBuilder {
         try Files.stage(tree, cloning: source) { stage in
             guard patched else { return }
             let copy = stage.parent.appending(path: "input.patch")
-            var applied: [String] = []
+            var applied: [(name: String, hash: String)] = []
             for patch in try component.patches(in: build.patches) {
                 print("[\(name)] applying \(patch.lastPathComponent)")
                 try Files.copy(patch, to: copy)
-                applied.append("  patches/\(patch.lastPathComponent) sha256 \(try Files.sha256(copy))")
+                applied.append((patch.lastPathComponent, try Files.sha256(copy)))
                 // Apple's --posix also prevents patches from adding files (patch 036).
                 // Without -F0 a patch still applies when some of its context has changed.
                 try tools.run("/usr/bin/patch", ["-p1", "--quiet", "-V", "none", "-f", "-F0"], in: stage, input: copy)
             }
-            let actual = applied.isEmpty ? "  (none)" : applied.joined(separator: "\n")
-            guard actual == manifest else { throw Failure("The patches changed while preparing the build.") }
+            guard Component.manifest(applied) == manifest else { throw Failure("The patches changed while preparing the build.") }
         }
     }
 
@@ -99,7 +96,7 @@ struct ComponentBuilder {
                 // Wine patches can add third-party notices to the license.
                 let tree = component == .mtld3d ? source : work.appending(path: "src-patched")
                 try Files.copy(tree.appending(path: "LICENSE"), to: stage.appending(path: "LICENSE"))
-                try Files.write(version + "patches, in this order:\n" + manifest + "\n", to: stage.appending(path: "VERSION"))
+                try Files.write(version + Component.manifestTitle + manifest + "\n", to: stage.appending(path: "VERSION"))
                 guard component.matches(stage, patches: build.patches) else {
                     throw Failure("The staged build no longer matches the patches.")
                 }

@@ -12,31 +12,34 @@ struct Registry {
     }
 
     static let settings: [Setting] = {
-        let launcher = #"Software\Wine\AppDefaults\obs_launcher.exe\Mac Driver"#
-        let game = #"Software\Wine\AppDefaults\ros64.exe\Mac Driver"#
+        func section(_ program: String, _ key: String) -> String {
+            #"Software\Wine\AppDefaults\"# + program + #"\"# + key
+        }
+        let launcher = section(BundleInfo.launcherProgram, "Mac Driver")
+        let game = section(BundleInfo.gameProgram, "Mac Driver")
         return [
             // Let the display profile, not wined3d, control the gamma curve.
             Setting(#"Software\Wine\Mac Driver"#, "AllowSetGamma", "n", "display gamma"),
             Setting(launcher, "BorderLess", "y", "launcher title bar"),
             Setting(launcher, "MaxWidth", "0.76", "launcher width"),
             Setting(launcher, "MaxHeight", "0.73", "launcher height"),
-            Setting(launcher, "RestoreAfter", "ros64.exe;agc.exe", "restore launcher"),
+            Setting(launcher, "RestoreAfter", "\(BundleInfo.gameProgram);\(BundleInfo.guardProgram)", "restore launcher"),
             // The game's version.dll loads the SDK responsible for opening its data packs.
-            Setting(#"Software\Wine\AppDefaults\ros64.exe\DllOverrides"#, "version", "native,builtin", "game version.dll"),
+            Setting(section(BundleInfo.gameProgram, "DllOverrides"), "version", "native,builtin", "game version.dll"),
             Setting(game, "QuitWithLauncher", "y", "close game with launcher"),
             Setting(game, "AllowResize", "y", "window resizing"),
             Setting(game, "NativeFullscreen", "y", "full screen"),
             Setting(game, "KeepFirstWindowPosition", "y", "window position"),
             Setting(game, "RawMouseGameControllerScale", "1.5", "mouse scale"),
             Setting(game, "RawMouseWhenCursorHidden", "y", "hidden cursor"),
-            Setting(#"Software\Wine\AppDefaults\ros64.exe\X11 Driver"#, "GrabPointer", "n", "pointer grab"),
+            Setting(section(BundleInfo.gameProgram, "X11 Driver"), "GrabPointer", "n", "pointer grab"),
         ]
     }()
 
     private let locations: Locations
     private var sections: [String: [String: String]] = [:]
     private var icons: [String] = []
-    private let game = #"Software\Obsidian Games\Games\ros-origin"#
+    private let game = #"Software\Obsidian Games\Games\"# + BundleInfo.gameSlug
     var version: String? { sections[game]?["Version"] }
     var gameFolder: URL? { sections[game]?["InstallPath"].flatMap(macPath) }
 
@@ -76,8 +79,8 @@ struct Registry {
             let name = icon.replacingOccurrences(of: #",\s*-?[0-9]+$"#, with: "", options: .regularExpression)
             // Keep the registered working directory even for a symlink, but
             // don't follow a launcher name to an uninstaller.
-            if let file = macPath(name), file.lastPathComponent == "obs_launcher.exe",
-               file.regularFileTarget?.lastPathComponent == "obs_launcher.exe" { return file }
+            if let file = macPath(name), file.lastPathComponent == BundleInfo.launcherProgram,
+               file.regularFileTarget?.lastPathComponent == BundleInfo.launcherProgram { return file }
         }
         return nil
     }

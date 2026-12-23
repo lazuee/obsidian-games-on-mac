@@ -17,8 +17,7 @@ extension Installer {
                 do { try copy() } catch { skipped.append("\(file.path): \(error.localizedDescription)") }
             }
             report.send(.step("Copying logs"))
-            for file in (try? Files.fm.contentsOfDirectory(at: locations.logs, includingPropertiesForKeys: nil)) ?? [] {
-                guard file.regularFile else { continue }
+            for file in locations.logs.children where file.regularFile {
                 attempt(file) {
                     try redaction.write(Files.tail(file, bytes: 20_000_000),
                                         to: folder.appending(path: file.lastPathComponent))
@@ -29,11 +28,9 @@ extension Installer {
             }
             report.send(.step("Looking for crash reports"))
             let reports = locations.home.appending(path: "Library/Logs/DiagnosticReports")
-            let files = try? Files.fm.contentsOfDirectory(at: reports, includingPropertiesForKeys: [.contentModificationDateKey])
-            for file in files ?? [] where file.regularFile {
+            for file in reports.children where file.regularFile {
                 guard ["wine", "ros64", "agc", "obs_launcher", "obsidian"].contains(where: file.lastPathComponent.lowercased().contains),
-                      let date = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
-                      date.timeIntervalSinceNow > -14 * 86400 else { continue }
+                      let date = file.modified, date.timeIntervalSinceNow > -14 * 86400 else { continue }
                 attempt(file) { try redaction.write(Data(contentsOf: file), to: folder.appending(path: "crash-reports/\(file.lastPathComponent)")) }
             }
             report.send(.step("Describing the system"))
@@ -51,14 +48,10 @@ extension Installer {
         let system = ProcessInfo.processInfo.operatingSystemVersionString
         let arch = try? ProcessRunner.capture("/usr/bin/uname", ["-m"])
         let renderer = engine.descriptor.files.filter { $0.source.hasPrefix("mtld3d/") }.map { file in
-            let live = engine.layout.libraries.appending(path: file.target)
+            let live = engine.layout.live(file)
             return "\(file.target): \(live.exists ? "\(live.size) bytes" : "missing")"
         }
-        let marker = try? String(contentsOf: engine.layout.stamp, encoding: .utf8)
-        let components = (try? Files.fm.contentsOfDirectory(atPath: build.prebuilt.path)) ?? []
-        let versions = components.sorted().compactMap {
-            try? String(contentsOf: build.prebuilt.appending(path: "\($0)/VERSION"), encoding: .utf8)
-        }
+        let versions = build.prebuilt.children.sorted { $0.path < $1.path }.compactMap { $0.appending(path: "VERSION").text }
         return """
         == macOS
         \(system) \(arch ?? "")
@@ -67,7 +60,7 @@ extension Installer {
         == status
         \(status().description)
         == engine
-        \(marker ?? "missing")
+        \(engine.layout.stamp.text ?? "missing")
         == game
         \(Registry(locations).launcher?.path ?? "missing")
         == mtld3d in the engine
@@ -96,7 +89,7 @@ extension Installer {
 
     private func executableFacts() -> String {
         let registry = Registry(locations)
-        let root = registry.gameFolder ?? locations.game.appending(path: "RosOrigin")
+        let root = registry.gameFolder ?? locations.client
         // Newer clients have the launcher start AlphaGuard rather than
         // ros64.exe. Describe both, in the folder the registry names.
         let manifest = GameIndex.Manifest(root: root)
@@ -116,5 +109,87 @@ extension Installer {
         guard let pe = try? PEFile(url: file) else { return "not a Windows executable" }
         let bits = pe.is64Bit ? "64-bit" : "32-bit"
         return "\(pe.machine), \(pe.subsystem), \(bits)\(pe.isDotNet ? ", .NET" : "")"
+    }
+}
+
+/// Hides who the user is in files meant to be shared: the home folder becomes
+/// `~` and the account name in a Mac or Windows path becomes `<user>`.
+struct Redaction {
+    let home: String
+    let names: Set<String>
+
+    func apply(_ text: String) -> String {
+        // Only the whole name: /Users/alexander and /Users/alex.old are other
+        // folders, but a sentence may end right after /Users/alex.
+        let end = #"(?![\w-]|\.[\w-])"#
+        var result = home.count > 1 ? replace(NSRegularExpression.escapedPattern(for: home) + end, in: text, with: "~") : text
+        // Wine writes the same folder as Z:\Users\<name>, also with doubled
+        // backslashes and in lower case.
+        for name in names where !name.isEmpty {
+            let pattern = #"(?i)([\\/]users[\\/]+)"# + NSRegularExpression.escapedPattern(for: name) + end
+            result = replace(pattern, in: result, with: "$1<user>")
+        }
+        return result
+    }
+
+    private func replace(_ pattern: String, in text: String, with template: String) -> String {
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return text }
+        return regex.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: template)
+    }
+
+    func write(_ data: Data, to destination: URL) throws {
+        try Files.write(apply(String(decoding: data, as: UTF8.self)), to: destination)
+    }
+}
+
+extension Redaction {
+    init(home: URL) { self.init(home: home.path, names: [home.lastPathComponent, NSUserName()]) }
+}
+
+/// A problem a Wine log shows, in plain words.
+package enum LogFinding: Sendable, Equatable, Hashable {
+    case missingDLL(String)
+    case needsWineMono
+    case needsGecko
+    case usesPowerShell
+    case crashed(String)
+
+    package var text: String {
+        switch self {
+        case .missingDLL(let dll): "\(dll) is missing. The program needs it, and Wine did not find it."
+        case .needsWineMono: "The program needs .NET Framework, which Wine provides as Wine Mono, and Wine Mono is not installed."
+        case .needsGecko: "The program needs Wine Gecko, and Wine Gecko is not installed."
+        case .usesPowerShell: "The program runs PowerShell, which Wine does not provide."
+        case .crashed(let what): "The program crashed: \(what)."
+        }
+    }
+}
+
+package enum LogExplainer {
+    package static func findings(in log: String) -> [LogFinding] {
+        var found: [LogFinding] = []
+        func add(_ finding: LogFinding) { if !found.contains(finding) { found.append(finding) } }
+        for line in log.split(whereSeparator: \.isNewline) {
+            let text = String(line)
+            if let dll = capture(#"Library ([^ ]+) \(which is needed by"#, text) {
+                add(.missingDLL(dll.lowercased()))
+            } else if text.contains("Wine Mono is not installed") || text.contains("mscoree") && text.contains("not installed") {
+                add(.needsWineMono)
+            } else if text.contains("Wine Gecko") && text.contains("not installed") || text.contains("Could not find Wine Gecko") {
+                add(.needsGecko)
+            } else if text.contains(":powershell:wmain stub") {
+                add(.usesPowerShell)
+            } else if let what = capture(#"(Unhandled (?:page fault|exception)[^\n]{0,80})"#, text) {
+                add(.crashed(what))
+            }
+        }
+        return found
+    }
+
+    private static func capture(_ pattern: String, _ text: String) -> String? {
+        guard let regex = try? NSRegularExpression(pattern: pattern),
+              let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+              match.numberOfRanges > 1, let range = Range(match.range(at: 1), in: text) else { return nil }
+        return String(text[range])
     }
 }

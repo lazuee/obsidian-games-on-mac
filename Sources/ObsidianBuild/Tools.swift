@@ -7,7 +7,7 @@ struct Tools {
 
     mutating func selectXcode() {
         let developer = "/Applications/Xcode.app/Contents/Developer"
-        if environment["DEVELOPER_DIR", default: ""].isEmpty, URL(filePath: developer).isDirectory {
+        if Paths.value("DEVELOPER_DIR", in: environment) == nil, URL(filePath: developer).isDirectory {
             environment["DEVELOPER_DIR"] = developer
         }
     }
@@ -20,8 +20,7 @@ struct Tools {
                                          input: input, inheritOutput: true)
         guard code == 0 else {
             if let log { _ = try? ProcessRunner.run("/usr/bin/tail", ["-30", log.path], inheritOutput: true) }
-            let hint = log.map { " See \($0.path)." } ?? ""
-            throw Failure("\(tool) failed (status \(code)).\(hint)")
+            throw ProcessRunner.failure(of: tool, status: code, log: log)
         }
     }
 

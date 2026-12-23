@@ -1,14 +1,10 @@
 import Foundation
 
+/// A GitHub commit that components are built from.
 package struct SourceArchive: Sendable {
     package let repo, commit, hash: String
     package var url: URL { URL(string: "https://codeload.github.com/\(repo)/tar.gz/\(commit)")! }
     package var provenance: String { "sources: \(repo) \(commit) (codeload tar.gz sha256 \(hash))" }
-
-    package static let wine = Self(repo: "athei/wine", commit: "d23b39774528237cafe49f9a073286f854b779c0",
-                                   hash: "7002111d61bbf28e88cc2504080747d27d074907a7e278f6c78cf6cefe09746e")
-    package static let renderer = Self(repo: "athei/mtld3d", commit: "3cbdd7f7b0ec8401db5d308b37a447b8ca8fe214",
-                                       hash: "d8bca5b9acf1d0e0fad042b8fd05617ead3f6ea3b0542bad707486f40c0f73b0")
 }
 
 package enum Component: String, CaseIterable, Sendable {
@@ -31,18 +27,22 @@ package enum Component: String, CaseIterable, Sendable {
     }
 
     package func manifest(patches folder: URL) throws -> String {
-        let lines = try patches(in: folder).map { "  patches/\($0.lastPathComponent) sha256 \(try Files.sha256($0))" }
-        return lines.isEmpty ? "  (none)" : lines.joined(separator: "\n")
+        Self.manifest(try patches(in: folder).map { ($0.lastPathComponent, try Files.sha256($0)) })
     }
+
+    package static func manifest(_ patches: [(name: String, hash: String)]) -> String {
+        patches.isEmpty ? "  (none)" : patches.map { "  patches/\($0.name) sha256 \($0.hash)" }.joined(separator: "\n")
+    }
+
+    /// Comes before the manifest in a component's VERSION file.
+    package static let manifestTitle = "patches, in this order:\n"
 
     package func matches(_ directory: URL, patches: URL) -> Bool { staleness(directory, patches: patches) == nil }
 
     /// Why `directory` is not this component as built from `patches` today, or nil when it is.
     package func staleness(_ directory: URL, patches: URL) -> String? {
-        guard let text = try? String(contentsOf: directory.appending(path: "VERSION"), encoding: .utf8) else {
-            return "no VERSION"
-        }
-        let parts = text.components(separatedBy: "patches, in this order:\n")
+        guard let text = directory.appending(path: "VERSION").text else { return "no VERSION" }
+        let parts = text.components(separatedBy: Self.manifestTitle)
         guard parts.count == 2 else { return "VERSION lists no patches" }
         guard parts[0].split(separator: "\n").contains(Substring(archive.provenance)) else { return "built from other sources" }
         guard self == .mtld3d || parts[0].contains("for the \(EngineDescriptor.current.name) engine") else {
@@ -75,11 +75,18 @@ package enum Component: String, CaseIterable, Sendable {
 
 package enum Prebuilt {
     package static func locked<T>(_ root: URL, _ body: () throws -> T) throws -> T {
-        let lock = URL(filePath: root.path + ".lock")
-        return try Files.locked(lock, "A component build is publishing prebuilt files.") {
+        try Files.locked(root, "A component build is publishing prebuilt files.") {
             for component in Component.allCases {
                 try Files.recover(root.appending(path: component.rawValue))
             }
+            return try body()
+        }
+    }
+
+    /// Runs `body` with a checkout's prebuilt files checked, and keeps component builds from replacing them.
+    package static func verified<T>(_ build: Build, _ body: () throws -> T) throws -> T {
+        try locked(build.prebuilt) {
+            try verify(build.prebuilt, patches: build.patches)
             return try body()
         }
     }

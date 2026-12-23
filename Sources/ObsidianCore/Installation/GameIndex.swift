@@ -22,12 +22,12 @@ struct GameIndex {
         init?(root: URL) {
             guard let data = try? Data(contentsOf: root.appending(path: ".obsidian/manifest.json")),
                   let manifest = try? JSONDecoder().decode(Manifest.self, from: data),
-                  manifest.slug == nil || manifest.slug == "ros-origin" else { return nil }
+                  manifest.slug == nil || manifest.slug == BundleInfo.gameSlug else { return nil }
             self = manifest
         }
     }
 
-    static let defaultExecutable = "x64/ros64.exe"
+    static let defaultExecutable = "x64/\(BundleInfo.gameProgram)"
     /// Not part of the client: the uninstaller, and the launcher's own
     /// state, which it rewrites after every update.
     private static let skipped: Set<String> = ["unins000.exe", "unins000.dat"]
@@ -53,8 +53,7 @@ struct GameIndex {
         var hasPartialFiles = false
         for case let file as URL in items {
             hasPartialFiles = true
-            if file.pathExtension == "chunks",
-               let date = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
+            if file.pathExtension == "chunks", let date = file.modified,
                patience.now().timeIntervalSince(date) < 120 { return true }
         }
         guard hasPartialFiles, let files = Files.fm.enumerator(at: root, includingPropertiesForKeys: [.isRegularFileKey])
@@ -139,7 +138,7 @@ struct GameIndex {
         if let error { throw error }
         let cache = locations.cache.appending(path: "installs-\(version).json")
         try locations.cache.makeDirectory()
-        var data = try JSONEncoder().encode(["ros-origin": entry])
+        var data = try JSONEncoder().encode([BundleInfo.gameSlug: entry])
         try data.write(to: cache, options: .atomic)
         guard let roaming = profile() else {
             report.warn("Could not identify the Wine user profile; installs.json remains in the cache.")
@@ -154,8 +153,8 @@ struct GameIndex {
                 report.warn("Left \(index.path) unchanged. The new game index is in \(cache.path).")
                 return
             }
-            if games.keys.contains(where: { $0 != "ros-origin" }) {
-                games["ros-origin"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(entry))
+            if games.keys.contains(where: { $0 != BundleInfo.gameSlug }) {
+                games[BundleInfo.gameSlug] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(entry))
                 data = try JSONSerialization.data(withJSONObject: games)
             }
         }

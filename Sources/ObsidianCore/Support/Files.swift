@@ -4,6 +4,53 @@ import Foundation
 package struct Failure: LocalizedError {
     package let errorDescription: String?
     package init(_ message: String) { errorDescription = message }
+
+    /// A system call failed: `message`, then the reason errno holds.
+    static func system(_ message: String) -> Failure { Failure("\(message): \(String(cString: strerror(errno)))") }
+}
+
+package extension URL {
+    var parent: URL { deletingLastPathComponent() }
+    var exists: Bool { Files.fm.fileExists(atPath: path) }
+    var executable: Bool { Files.fm.isExecutableFile(atPath: path) }
+    var isDirectory: Bool {
+        var directory: ObjCBool = false
+        return Files.fm.fileExists(atPath: path, isDirectory: &directory) && directory.boolValue
+    }
+    var isLink: Bool { (try? Files.fm.destinationOfSymbolicLink(atPath: path)) != nil }
+    var regularFile: Bool { (try? resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true }
+
+    // Match the old -f check for read-only inputs, not files we replace.
+    var regularFileTarget: URL? {
+        if regularFile { return self }
+        guard isLink else { return nil }
+        let target = resolvingSymlinksInPath()
+        return target.regularFile ? target : nil
+    }
+
+    var physicalPath: String? {
+        guard let resolved = realpath(path, nil) else { return nil }
+        defer { free(resolved) }
+        return String(cString: resolved)
+    }
+
+    var permissions: Int? { (try? Files.fm.attributesOfItem(atPath: path)[.posixPermissions]) as? Int }
+    var size: Int64 { (try? Files.fm.attributesOfItem(atPath: path)[.size]) as? Int64 ?? 0 }
+    var modified: Date? { (try? resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate }
+
+    /// The file's text, or nil when it can't be read.
+    var text: String? { try? String(contentsOf: self, encoding: .utf8) }
+    /// What the folder holds, or nothing when it can't be read.
+    var children: [URL] { (try? Files.fm.contentsOfDirectory(at: self, includingPropertiesForKeys: nil)) ?? [] }
+
+    func makeDirectory() throws {
+        try Files.fm.createDirectory(at: self, withIntermediateDirectories: true)
+    }
+
+    func relative(to base: URL) -> String {
+        let start = base.path + "/"
+        return path.hasPrefix(start) ? String(path.dropFirst(start.count)) : path
+    }
 }
 
 package enum Files {
@@ -14,8 +61,12 @@ package enum Files {
         defer { try? input.close() }
         var hash = SHA256()
         while let data = try input.read(upToCount: 4 << 20), !data.isEmpty { hash.update(data: data) }
-        return hash.finalize().map { String(format: "%02x", $0) }.joined()
+        return hex(hash.finalize())
     }
+
+    package static func sha256(_ data: Data) -> String { hex(SHA256.hash(data: data)) }
+
+    private static func hex(_ digest: SHA256.Digest) -> String { digest.map { String(format: "%02x", $0) }.joined() }
 
     /// The last `bytes` of a file, or all of a shorter one.
     static func tail(_ file: URL, bytes: Int) throws -> Data {
@@ -30,15 +81,17 @@ package enum Files {
             fm.contentsEqual(atPath: source.path, andPath: target.path)
     }
 
-    package static func locked<T>(_ file: URL, _ message: String, _ body: () throws -> T) throws -> T {
-        let lock = try openLock(file, message)
-        defer { try? lock.close() }
+    /// Runs `body` while this process holds `<target>.lock`.
+    package static func locked<T>(_ target: URL, _ message: String, _ body: () throws -> T) throws -> T {
+        let handle = try lock(target, message)
+        defer { try? handle.close() }
         return try body()
     }
 
-    package static func openLock(_ file: URL, _ message: String) throws -> FileHandle {
-        try file.parent.makeDirectory()
-        let fd = open(file.path, O_CREAT | O_WRONLY | O_CLOEXEC | O_NOFOLLOW, 0o600)
+    /// Holds `<target>.lock` until the handle closes. Throws `message` when it can't.
+    package static func lock(_ target: URL, _ message: String) throws -> FileHandle {
+        try target.parent.makeDirectory()
+        let fd = open(target.path + ".lock", O_CREAT | O_WRONLY | O_CLOEXEC | O_NOFOLLOW, 0o600)
         guard fd >= 0 else { throw Failure(message) }
         guard flock(fd, LOCK_EX | LOCK_NB) == 0 else {
             close(fd)
@@ -65,7 +118,7 @@ package enum Files {
         defer { try? fm.removeItem(at: tmp) }
         try produce(tmp)
         guard chmod(tmp.path, mode_t(mode)) == 0, rename(tmp.path, dest.path) == 0 else {
-            throw Failure("Could not write \(dest.path): \(String(cString: strerror(errno)))")
+            throw Failure.system("Could not write \(dest.path)")
         }
     }
 
@@ -103,7 +156,7 @@ package enum Files {
         try temporary(beside: destination) { stage in
             try populate(stage)
             guard renamex_np(stage.path, destination.path, UInt32(RENAME_EXCL)) == 0 else {
-                throw Failure("Could not publish \(destination.path): \(String(cString: strerror(errno)))")
+                throw Failure.system("Could not publish \(destination.path)")
             }
         }
     }
@@ -128,7 +181,7 @@ package enum Files {
                 // possible and copy normally across volumes or on other disks.
                 if clonefile(original.path, staged.path, 0) != 0 {
                     guard errno == EXDEV || errno == ENOTSUP else {
-                        throw Failure("Could not clone \(original.path): \(String(cString: strerror(errno)))")
+                        throw Failure.system("Could not clone \(original.path)")
                     }
                     try fm.copyItem(at: original, to: staged)
                 }
@@ -138,7 +191,7 @@ package enum Files {
             try populate(staged)
             let flag = dest.exists ? RENAME_SWAP : RENAME_EXCL
             guard renamex_np(staged.path, dest.path, UInt32(flag)) == 0 else {
-                throw Failure("Could not replace \(dest.path): \(String(cString: strerror(errno)))")
+                throw Failure.system("Could not replace \(dest.path)")
             }
         }
     }

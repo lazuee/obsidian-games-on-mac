@@ -52,6 +52,10 @@ struct ContentView: View {
         }
     }
 
+    @ViewBuilder private func progress(_ screen: InstallerScreen) -> some View {
+        if let progress = screen.progress { ProgressBox(progress, busy: screen.busy) }
+    }
+
     private func syncDialog(_ screen: InstallerScreen) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             header("arrow.triangle.2.circlepath", "Out of sync",
@@ -79,7 +83,7 @@ struct ContentView: View {
                 .padding(4)
             }
 
-            progressBox(screen)
+            progress(screen)
             buttons(screen)
         }
     }
@@ -88,7 +92,7 @@ struct ContentView: View {
         let screen = runner.screen
         Group {
             switch screen.kind {
-            case .failedToCheck: progressBox(screen)
+            case .failedToCheck: progress(screen)
             case .checking:
                 ProgressView("Checking the engine…")
                     .frame(maxWidth: .infinity)
@@ -112,13 +116,61 @@ struct ContentView: View {
             header("gamecontroller.fill", "Obsidian Games on Mac",
                    "Sets up a Wine engine and runs the Obsidian Games launcher in it. Unofficial: not made, endorsed or supported by Obsidian Games.")
 
-            ForEach(screen.steps, id: \.title) {
-                StepRow(title: $0.title, detail: $0.detail, done: $0.done, current: $0.current)
-            }
+            ForEach(screen.steps, id: \.title) { StepRow(step: $0) }
 
-            progressBox(screen)
+            progress(screen)
             notices(screen)
             buttons(screen)
         }
+    }
+}
+
+struct StepRow: View {
+    let step: InstallerScreen.Step
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: step.done ? "checkmark.circle.fill" : step.current ? "circle.circle" : "circle")
+                .foregroundStyle(step.done ? Color.green : step.current ? Color.accentColor : Color.secondary)
+                .font(.title3)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(step.title).font(.headline)
+                Text(step.detail).font(.callout).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        // VoiceOver hears the state the icon shows only by shape and color
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(step.done ? "Done" : step.current ? "Next step" : "Not started")
+    }
+}
+
+/// Uninstall…: what Clear Data offers, starting from what Uninstall always removed.
+struct UninstallSheet: View {
+    let remove: (Set<DataItem>) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var selection = DataItem.uninstall
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            header("trash", "Uninstall", "Choose what to remove. Downloaded installer zips stay where they are.")
+            ClearDataList { item in
+                Binding(get: { selection.contains(item) },
+                        set: { if $0 { selection.insert(item) } else { selection.remove(item) } })
+            }
+            HStack {
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Spacer()
+                Button("Remove", role: .destructive) {
+                    dismiss()
+                    remove(selection)
+                }
+                .disabled(selection.isEmpty)
+            }
+        }
+        .padding(20)
+        .frame(width: 540)
     }
 }

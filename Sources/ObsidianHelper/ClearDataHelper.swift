@@ -3,15 +3,12 @@ import ObsidianCore
 import ObsidianUI
 import SwiftUI
 
-/// Patch 027 opens this app with `--clear-data <launcher pid>`. Unlike the main app it has no
-/// Dock icon, so the launcher's Dock icon stays the only one.
+/// Patch 027 opens the helper with `--clear-data <launcher pid>`, which shows this window.
 @MainActor
 final class ClearDataHelper: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let request: ClearDataRequest
-    private let app: URL
     private var runner: ClearDataRunner?
     private var window: NSWindow?
-    private var launcherActivation: (any NSObjectProtocol)?
 
     private static let show = Notification.Name("\(BundleInfo.helperID).clear-data.show")
 
@@ -31,18 +28,11 @@ final class ClearDataHelper: NSObject, NSApplicationDelegate, NSWindowDelegate {
                                                                      deliverImmediately: true)
     }
 
-    init(_ request: ClearDataRequest, app: URL) {
-        self.request = request
-        self.app = app
-    }
+    init(_ request: ClearDataRequest) { self.request = request }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        guard Bundle(url: app)?.bundleIdentifier == BundleInfo.installerID else {
-            NSLog("Obsidian Games Helper must run inside Obsidian Games.app.")
-            NSApp.terminate(nil)
-            return
-        }
-        let runner = ClearDataRunner(request, app: app)
+        guard let app = Helper.hostApp() else { return }
+        let runner = ClearDataRunner(request, app: app.bundleURL)
         self.runner = runner
         let window = NSWindow(contentViewController: NSHostingController(rootView: ClearDataView(runner: runner)))
         window.title = "Clear Data"
@@ -51,7 +41,7 @@ final class ClearDataHelper: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.center()
         self.window = window
         bringForward()
-        followLauncher()
+        Helper.follow(request.launcher) { window.orderFrontRegardless() }
         DistributedNotificationCenter.default().addObserver(self, selector: #selector(showAgain),
                                                             name: Self.show, object: nil)
     }
@@ -65,18 +55,6 @@ final class ClearDataHelper: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     @objc private func showAgain(_ note: Notification) { bringForward() }
 
-    /// Without a Dock icon the window could not be brought back from behind the launcher.
-    private func followLauncher() {
-        guard let launcher = request.launcher else { return }
-        launcherActivation = NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
-        ) { note in
-            let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
-            guard app?.processIdentifier == launcher else { return }
-            MainActor.assumeIsolated { self.window?.orderFrontRegardless() }
-        }
-    }
-
     /// Closing is Cancel, but not once the launcher is asked to quit: stopping halfway would
     /// leave some files removed and nothing open.
     func windowShouldClose(_ sender: NSWindow) -> Bool {
@@ -86,5 +64,76 @@ final class ClearDataHelper: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         NSApp.terminate(nil)
+    }
+}
+
+/// Runs what ClearDataWindow decides.
+@Observable @MainActor
+final class ClearDataRunner {
+    private(set) var window: ClearDataWindow
+    /// The Obsidian Games app this helper is in: it opens again afterward.
+    private let app: URL
+
+    init(_ request: ClearDataRequest, app: URL) {
+        window = ClearDataWindow(request)
+        self.app = app
+    }
+
+    func send(_ input: ClearDataWindow.Input) {
+        for effect in window.handle(input) { run(effect) }
+    }
+
+    private func run(_ effect: ClearDataWindow.Effect) {
+        switch effect {
+        case .closeLauncher(let pid):
+            // The clear itself waits for Wine and says so if the launcher or the game keeps running.
+            if !Helper.quit(pid, then: { self.send(.launcherClosed) }) { send(.launcherClosed) }
+        case .perform(let action):
+            AppActions.perform(action, event: { self.send(.event($0)) }, failed: { self.send(.failed($0)) },
+                               finished: { _ in self.send(.finished) })
+        case .reopen: AppActions.relaunch(app) { self.send(.reopenFailed) }
+        case .terminate: NSApp.terminate(nil)
+        }
+    }
+}
+
+/// Nothing is removed until Remove.
+struct ClearDataView: View {
+    let runner: ClearDataRunner
+
+    var body: some View {
+        let window = runner.window
+        VStack(alignment: .leading, spacing: 14) {
+            header("trash", "Clear Data",
+                   "Quit the game first. Remove closes Obsidian Games, then removes what you check.")
+            ClearDataList { item in
+                Binding(get: { runner.window.selection.contains(item) }, set: { _ in runner.send(.toggle(item)) })
+            }
+            .disabled(!window.choosing)
+            if window.progress.phase.isEmpty {
+                Text(window.selection.contains(.game)
+                     ? "The installer opens afterward." : "Obsidian Games opens again afterward.")
+                    .font(.callout).foregroundStyle(.secondary)
+            } else {
+                ProgressBox(window.progress, busy: window.phase == .closing || window.phase == .clearing)
+            }
+            HStack {
+                if window.phase == .failed {
+                    Button("Open Obsidian Games") { runner.send(.reopen) }.keyboardShortcut(.defaultAction)
+                    Spacer()
+                    Button("Quit") { runner.send(.cancel) }
+                } else {
+                    Button("Cancel") { runner.send(.cancel) }
+                        .keyboardShortcut(.cancelAction)
+                        .disabled(!window.choosing)
+                    Spacer()
+                    Button("Remove", role: .destructive) { runner.send(.clear) }
+                        .disabled(!window.canClear)
+                }
+            }
+        }
+        .padding(20)
+        .frame(width: 540)
+        .task { NSApp.activate() }
     }
 }

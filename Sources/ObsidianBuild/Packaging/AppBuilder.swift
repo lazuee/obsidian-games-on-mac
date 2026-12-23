@@ -4,8 +4,7 @@ import ObsidianCore
 /// Compiles the package's executables with SwiftPM and assembles the app
 /// bundle, then checks the result before it replaces the build or the install.
 struct AppBuilder {
-    static let name = BundleInfo.appName
-    private static let executables = ["ObsidianGames", HelperRole.cli.rawValue]
+    private static let executables = [BundleInfo.executable, HelperRole.cli.rawValue]
 
     let output: URL
     let build: Build
@@ -18,12 +17,21 @@ struct AppBuilder {
         tools.selectXcode()
     }
 
-    static func app(in output: URL) -> URL { output.appending(path: "\(name).app") }
+    static func app(in output: URL) -> URL { output.appending(path: "\(BundleInfo.appName).app") }
+
+    static func locked<T>(_ app: URL, _ body: () throws -> T) throws -> T {
+        try Files.locked(app, "Another app build is running.", body)
+    }
+
+    private static func helperTool(in app: URL) -> URL {
+        BundleInfo.helper(in: app).appending(path: "Contents/MacOS/\(BundleInfo.helperExecutable)")
+    }
 
     func build(install: Bool) throws {
         let app = Self.app(in: output)
-        try Files.locked(URL(filePath: app.path + ".lock"), "Another app build is running.") {
-            try Prebuilt.locked(build.prebuilt) { try Prebuilt.verify(build.prebuilt, patches: build.patches) }
+        try Self.locked(app) {
+            // Fail before compiling rather than after.
+            try Prebuilt.verified(build) {}
             let bin = try compile()
             try replace(app) { try assemble($0, from: bin) }
             if install {
@@ -62,21 +70,11 @@ struct AppBuilder {
         try frameworks.makeDirectory()
         try tools.run("/usr/bin/ditto", [bin.appending(path: "Sparkle.framework").path,
                                          frameworks.appending(path: "Sparkle.framework").path])
-        try Self.plist(for: build).write(to: contents.appending(path: "Info.plist"))
-        try Files.write("APPL????", to: contents.appending(path: "PkgInfo"))
-        let helper = BundleInfo.helper(in: app).appending(path: "Contents")
-        try Files.copy(bin.appending(path: BundleInfo.helperExecutable),
-                       to: helper.appending(path: "MacOS/\(BundleInfo.helperExecutable)"), mode: 0o755)
-        try Self.helperPlist(for: build).write(to: helper.appending(path: "Info.plist"))
-        try Files.write("APPL????", to: helper.appending(path: "PkgInfo"))
-        // The app's own icon sits in Resources; the generated game and
-        // AlphaGuard apps take theirs from a folder named for the icon.
-        try compileIcon("obsidian-games", into: resources)
-        for icon in ["ros", "agc"] { try compileIcon(icon, into: resources.appending(path: icon)) }
-        try Prebuilt.locked(build.prebuilt) {
-            try Prebuilt.verify(build.prebuilt, patches: build.patches)
-            try copyPrebuilt(into: resources.appending(path: "prebuilt"))
-        }
+        try BundleInfo.write(Self.plist(for: build), to: app)
+        try Files.copy(bin.appending(path: BundleInfo.helperExecutable), to: Self.helperTool(in: app), mode: 0o755)
+        try BundleInfo.write(Self.helperPlist(for: build), to: BundleInfo.helper(in: app))
+        for icon in Icon.allCases { try compile(icon, into: icon.folder(in: resources)) }
+        try Prebuilt.verified(build) { try copyPrebuilt(into: resources.appending(path: "prebuilt")) }
         // The winemac updater in v1.0.0 and v1.0.1 (the old patch 028) runs this path with /bin/bash.
         try Files.copy(build.source.appending(path: "scripts/bundle-command.sh"),
                        to: resources.appending(path: "scripts/build.sh"), mode: 0o755)
@@ -85,7 +83,8 @@ struct AppBuilder {
         try sign(app)
     }
 
-    private func compileIcon(_ name: String, into folder: URL) throws {
+    private func compile(_ icon: Icon, into folder: URL) throws {
+        let name = icon.rawValue
         try folder.makeDirectory()
         let source = build.source.appending(path: "Sources/ObsidianGames/Resources/\(name).icon")
         try tools.run("/usr/bin/xcrun", [
@@ -93,21 +92,16 @@ struct AppBuilder {
             "--minimum-deployment-target", BundleInfo.minimumSystem, "--app-icon", name,
             "--output-partial-info-plist", output.appending(path: "\(name)-icon.plist").path,
         ], log: output.appending(path: "actool.log"))
-        for file in ["Assets.car", "\(name).icns"] where !folder.appending(path: file).regularFile {
+        for file in icon.files where !folder.appending(path: file).regularFile {
             throw Failure("actool did not produce \(file) for \(name).")
         }
     }
 
-    /// Only published components: a staged or backed-up copy, or a folder
-    /// without VERSION, is not part of the engine.
+    /// Only the engine's components: a build can leave a staged or backed-up copy beside them.
     private func copyPrebuilt(into target: URL) throws {
-        let root = build.prebuilt
-        for name in try Files.fm.contentsOfDirectory(atPath: root.path).sorted() {
-            let folder = root.appending(path: name)
-            guard !name.contains(".stage."), !name.hasSuffix(".og-previous"), folder.isDirectory,
-                  folder.appending(path: "VERSION").regularFile else { continue }
-            try target.makeDirectory()
-            try tools.run("/usr/bin/ditto", [folder.path, target.appending(path: name).path])
+        try target.makeDirectory()
+        for name in Component.allCases.map(\.rawValue) {
+            try tools.run("/usr/bin/ditto", [build.prebuilt.appending(path: name).path, target.appending(path: name).path])
         }
         try tools.run("/usr/bin/find", [target.path, "-name", ".DS_Store", "-delete"])
     }
@@ -121,21 +115,10 @@ struct AppBuilder {
         }
     }
 
-    /// The app's Info.plist. BundleInfo also feeds the bundles the app
-    /// generates, so they cannot disagree.
     static func plist(for build: Build) throws -> Data {
-        try PropertyListSerialization.data(fromPropertyList: info(build), format: .xml, options: 0)
-    }
-
-    private static func info(_ build: Build) -> [String: Any] {
-        [
-            "CFBundleExecutable": "ObsidianGames", "CFBundleIdentifier": BundleInfo.installerID,
-            "CFBundleName": name, "CFBundleDisplayName": name, "CFBundlePackageType": "APPL",
-            "CFBundleInfoDictionaryVersion": "6.0", "CFBundleDevelopmentRegion": "en",
-            "CFBundleShortVersionString": build.version, "CFBundleVersion": build.buildNumber,
-            "CFBundleSupportedPlatforms": ["MacOSX"],
-            "CFBundleIconFile": "obsidian-games", "CFBundleIconName": "obsidian-games",
-            "LSArchitecturePriority": ["arm64"], "LSMinimumSystemVersion": BundleInfo.minimumSystem,
+        try BundleInfo.data(BundleInfo.plist(id: BundleInfo.installerID, name: BundleInfo.appName,
+                                             executable: BundleInfo.executable, icon: .app, build: build, own: [
+            "CFBundleDisplayName": BundleInfo.appName, "CFBundleSupportedPlatforms": ["MacOSX"],
             "LSApplicationCategoryType": "public.app-category.utilities",
             "NSHighResolutionCapable": true, "NSDownloadsFolderUsageDescription": BundleInfo.downloadsUsage,
             "NSDesktopFolderUsageDescription": BundleInfo.desktopUsage,
@@ -144,24 +127,19 @@ struct AppBuilder {
             // Only the launcher's Check for Updates… (patch 027) starts Sparkle.
             "SUFeedURL": BundleInfo.feedURL, "SUPublicEDKey": BundleInfo.updateKey,
             "SUEnableAutomaticChecks": false, "SUVerifyUpdateBeforeExtraction": true,
-        ]
+        ]))
     }
 
     /// Sparkle reads the feed, key and version from the outer app, the host bundle it updates.
     static func helperPlist(for build: Build) throws -> Data {
-        try PropertyListSerialization.data(fromPropertyList: [
-            "CFBundleExecutable": BundleInfo.helperExecutable, "CFBundleIdentifier": BundleInfo.helperID,
-            "CFBundleName": "\(name) Helper", "CFBundlePackageType": "APPL",
-            "CFBundleInfoDictionaryVersion": "6.0", "CFBundleDevelopmentRegion": "en",
-            "CFBundleShortVersionString": build.version, "CFBundleVersion": build.buildNumber,
-            "LSArchitecturePriority": ["arm64"], "LSMinimumSystemVersion": BundleInfo.minimumSystem,
-            "NSHighResolutionCapable": true, "LSUIElement": true,
-        ] as [String: Any], format: .xml, options: 0)
+        try BundleInfo.data(BundleInfo.plist(id: BundleInfo.helperID, name: "\(BundleInfo.appName) Helper",
+                                             executable: BundleInfo.helperExecutable, build: build,
+                                             own: ["NSHighResolutionCapable": true, "LSUIElement": true]))
     }
 
     /// The Info.plist of an app this tool built, nil for any other app.
-    static func info(of app: URL) -> NSDictionary? {
-        let info = NSDictionary(contentsOf: app.appending(path: "Contents/Info.plist"))
+    static func info(of app: URL) -> [String: Any]? {
+        let info = BundleInfo.plist(of: app)
         return info?["CFBundleIdentifier"] as? String == BundleInfo.installerID ? info : nil
     }
 
@@ -173,8 +151,7 @@ struct AppBuilder {
             try populate(stage)
             try tools.run("/usr/bin/codesign", ["--verify", "--strict", "--deep", stage.path])
             let bin = stage.appending(path: "Contents/MacOS")
-            let helper = BundleInfo.helper(in: stage).appending(path: "Contents/MacOS/\(BundleInfo.helperExecutable)")
-            for tool in Self.executables.map({ bin.appending(path: $0) }) + [helper] {
+            for tool in Self.executables.map({ bin.appending(path: $0) }) + [Self.helperTool(in: stage)] {
                 guard try tools.output("/usr/bin/lipo", ["-archs", tool.path]) == "arm64" else {
                     throw Failure("Unexpected architecture for \(tool.lastPathComponent).")
                 }

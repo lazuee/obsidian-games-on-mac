@@ -39,4 +39,65 @@ extension Wine {
         server("-k", prefix: prefix)
         server("-w", prefix: prefix)
     }
+
+    // After the launcher quits, wineserver lingers a few seconds before it
+    // exits. Wait that out instead of calling the game still running.
+    func requireStopped() throws {
+        guard try waitForExit(checks: 50) else {
+            throw Failure("The launcher or a game is running. Quit it, then try again.")
+        }
+    }
+
+    func stop() throws {
+        server("-k")
+        for signal in [SIGTERM, SIGKILL] {
+            for pid in try processes(anywhere: false) { self.signal(pid, signal) }
+            if try waitForExit(checks: 20) { return }
+        }
+        try requireStopped()
+    }
+
+    private func waitForExit(checks: Int) throws -> Bool {
+        for _ in 0..<checks {
+            if try processes().isEmpty { return true }
+            Thread.sleep(forTimeInterval: 0.2)
+        }
+        return false
+    }
+
+    func checkHost(mebibytes: Int) throws {
+        guard hasRosetta else {
+            throw Failure("Rosetta is not installed. Run in Terminal: softwareupdate --install-rosetta --agree-to-license")
+        }
+        try requireStopped()
+        try locations.support.makeDirectory()
+        try locations.cache.makeDirectory()
+        if let available = freeBytes, available < Int64(mebibytes) * 1_048_576 {
+            throw Failure("Not enough free disk space (needs about \(mebibytes) MB).")
+        }
+    }
+
+    func recoverBottle() throws {
+        let prefix = locations.prefix
+        try Files.recover(locations.engine.root)
+        try Files.recover(prefix)
+        guard prefix.exists else { return }
+        if prefix.appending(path: "drive_c").isDirectory {
+            guard Prefix.isIntel(prefix) else {
+                throw Failure("This engine needs an x86_64 Wine prefix. Keep the existing bottle and use a separate one.")
+            }
+        } else if try !Files.fm.contentsOfDirectory(atPath: prefix.path).isEmpty {
+            throw Failure("The existing prefix has no drive_c. Back up and move \(prefix.path) first.")
+        }
+    }
+}
+
+enum Prefix {
+    // Both ARM64 and Intel prefixes can say win64. Check the PE signature,
+    // COFF machine and DLL flag of the actual kernel instead.
+    static func isIntel(_ prefix: URL) -> Bool {
+        let kernel = prefix.appending(path: "drive_c/windows/system32/kernel32.dll")
+        guard let pe = try? PEFile(url: kernel) else { return false }
+        return pe.machine == .x64 && pe.is64Bit && pe.isDLL
+    }
 }

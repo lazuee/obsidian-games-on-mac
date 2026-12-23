@@ -10,16 +10,11 @@ package enum Setup {
 
     package static func findDownload(in locations: Locations) -> URL? {
         let directory = locations.home.appending(path: "Downloads")
-        let urls = try? Files.fm.contentsOfDirectory(at: directory.resolvingSymlinksInPath(),
-                                                    includingPropertiesForKeys: [.contentModificationDateKey])
-        func modified(_ file: URL) -> Date {
-            (try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-        }
-        return urls?.filter {
+        return directory.resolvingSymlinksInPath().children.filter {
             let name = $0.lastPathComponent.lowercased()
             return (isSetup(name) || (name.hasPrefix("ros_origin_") && name.hasSuffix(".zip"))) &&
                 $0.regularFileTarget != nil
-        }.max { modified($0) < modified($1) }
+        }.max { ($0.modified ?? .distantPast) < ($1.modified ?? .distantPast) }
     }
 
     private static func checkSize(_ zip: URL, minimum: Int64) throws {
@@ -78,7 +73,7 @@ package enum Setup {
                 if !extracted && items.level >= 3 { items.skipDescendants() }
                 if isSetup(item.lastPathComponent), usable(item) { found = item; break }
             }
-            guard let found else { throw Failure("No ROSOrigin-Full-Setup….exe in \(source.path). Download the installer zip from https://dl.rosorigin.com/mediafire") }
+            guard let found else { throw Failure("No ROSOrigin-Full-Setup….exe in \(source.path). Download the installer zip from \(BundleInfo.gameDownload)") }
             exe = found
         } else {
             guard isSetup(source.lastPathComponent), usable(source) else {
@@ -121,5 +116,37 @@ package enum Setup {
         } else {
             try run(executable(in: file))
         }
+    }
+}
+
+extension Installer {
+    func installGame(from file: URL) throws {
+        report.send(.phase(BundleInfo.appName))
+        try wine.requireStopped()
+        try engine.verifyPrebuilt()
+        try verifyEngine()
+        try Setup.withInstaller(file, in: locations, report: report) { setup in
+            report.step("Running the Obsidian Games setup")
+            try locations.build.makeDirectory()
+            let log = locations.build.appending(path: "game-setup.log")
+            try Files.removeFile(log)
+            if try !wine.run(.setup(executable: setup, log: log)) {
+                report.warn("The setup reported an error; checking what it installed.")
+            }
+            if let data = try? Data(contentsOf: log) { report.log(String(decoding: data, as: UTF8.self)) }
+            wine.server("-w")
+        }
+
+        // The setup can return success even after rolling back its files.
+        let registry = Registry(locations)
+        guard let root = registry.gameFolder, root.isDirectory else {
+            throw Failure("The setup did not finish: the game client is not on disk.")
+        }
+        guard registry.launcher != nil else { throw Failure("The setup did not finish: there is no \(BundleInfo.launcherProgram).") }
+        report.step("Writing installs.json for the launcher")
+        try GameIndex(locations: locations, report: report).write(root: root, version: registry.version)
+        try configure()
+        try verifyEngine()
+        try Files.write(build.version + "\n", to: locations.ready)
     }
 }

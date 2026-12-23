@@ -24,10 +24,13 @@ package enum ProcessRunner {
         try process.run()
         process.waitUntilExit()
         if requireSuccess && process.terminationStatus != 0 {
-            let hint = log.map { " See \($0.path)." } ?? ""
-            throw Failure("\(URL(filePath: path).lastPathComponent) failed (status \(process.terminationStatus)).\(hint)")
+            throw failure(of: URL(filePath: path).lastPathComponent, status: process.terminationStatus, log: log)
         }
         return process.terminationStatus
+    }
+
+    package static func failure(of tool: String, status: Int32, log: URL?) -> Failure {
+        Failure("\(tool) failed (status \(status)).\(log.map { " See \($0.path)." } ?? "")")
     }
 
     /// With `input`, the data reaches the tool only through a pipe, never a file or its arguments.
@@ -67,30 +70,5 @@ package enum ProcessRunner {
         let fd = open(file.path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC | O_NOFOLLOW, 0o600)
         guard fd >= 0 else { throw Failure("Could not open \(file.path).") }
         return FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-    }
-}
-
-package enum InstallEvent: Sendable {
-    case phase(String), step(String), warning(String), download(Int64, Int64), done(String)
-}
-
-struct Reporter: Sendable {
-    let send: @Sendable (InstallEvent) -> Void
-    let file: URL
-
-    func log(_ message: String) {
-        guard let handle = try? ProcessRunner.appendHandle(file) else { return }
-        defer { try? handle.close() }
-        try? handle.write(contentsOf: Data("\(Date().ISO8601Format()) \(message)\n".utf8))
-    }
-
-    func step(_ message: String) {
-        log(message)
-        send(.step(message))
-    }
-
-    func warn(_ message: String) {
-        log("WARNING: \(message)")
-        send(.warning(message))
     }
 }

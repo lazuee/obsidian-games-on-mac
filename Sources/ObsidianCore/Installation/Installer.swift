@@ -40,7 +40,7 @@ package struct Installer: Sendable {
     package var wineRunning: Bool { (try? wine.processes().isEmpty) == false }
 
     private func locked<T>(_ operation: () throws -> T) throws -> T {
-        try Files.locked(URL(filePath: locations.support.path + ".lock"),
+        try Files.locked(locations.support,
                          "The bottle is busy or cannot be locked. Try again when the other operation finishes.") {
             try locations.logs.makeDirectory()
             do { return try operation() }
@@ -111,10 +111,7 @@ package struct Installer: Sendable {
     /// prebuilt files can change under it, so they're checked under its lock.
     private func install(_ action: Action, _ body: () throws -> Void) throws {
         guard build.checkout else { return try run(action, owning: .everything, body) }
-        try Prebuilt.locked(build.prebuilt) {
-            try Prebuilt.verify(build.prebuilt, patches: build.patches)
-            try run(action, owning: .everything, body)
-        }
+        try Prebuilt.verified(build) { try run(action, owning: .everything, body) }
     }
 
     private func run(_ action: Action, owning bundles: AppBundles.Ownership, _ body: () throws -> Void) throws {

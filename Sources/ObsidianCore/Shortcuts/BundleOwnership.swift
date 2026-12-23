@@ -33,7 +33,7 @@ extension AppBundles {
         let contents = path.appending(path: "Contents")
         let plist = contents.appending(path: "Info.plist")
         guard !contents.isLink, !plist.isLink, !contents.appending(path: "MacOS").isLink else { throw conflict }
-        let info = NSDictionary(contentsOf: plist)
+        let info = BundleInfo.plist(of: path)
         if let owner = info?["CFBundleIdentifier"] as? String {
             guard owner == id else { throw conflict }
             return
@@ -41,8 +41,8 @@ extension AppBundles {
         // Before setup, configure.sh could create just the helper's icon
         // and name. Don't infer ownership from these keys on a real app.
         if loader != nil, let info, info["CFBundleIdentifier"] == nil, info["CFBundleExecutable"] == nil,
-           info["CFBundleName"] as? String == name, info["CFBundleIconName"] as? String == icon,
-           info["CFBundleIconFile"] as? String == icon, plist.regularFile,
+           info["CFBundleName"] as? String == name, info["CFBundleIconName"] as? String == icon.rawValue,
+           info["CFBundleIconFile"] as? String == icon.rawValue, plist.regularFile,
            try Files.fm.contentsOfDirectory(atPath: path.path) == ["Contents"],
            try Files.fm.contentsOfDirectory(atPath: contents.path) == ["Info.plist"] { return }
 

@@ -5,8 +5,7 @@ extension ComponentBuilder {
     // Turning off the cursor plane drops fullscreen Metal out of direct presentation.
     func checkCursor() throws {
         let driver = work.appending(path: "src-patched/\(dll)")
-        let files = try Files.fm.contentsOfDirectory(at: driver, includingPropertiesForKeys: nil)
-            .filter { ["m", "c"].contains($0.pathExtension) }
+        let files = driver.children.filter { ["m", "c"].contains($0.pathExtension) }
         guard !files.isEmpty else { throw Failure("Missing Mac driver sources.") }
         for file in files {
             let code = try String(contentsOf: file, encoding: .utf8)
@@ -18,7 +17,7 @@ extension ComponentBuilder {
 
     func checkABI() throws {
         for file in component.outputs {
-            let original = engine.libraries.appending(path: file.target)
+            let original = engine.live(file)
             let stock = product(file, variant: "stock")
             let patched = product(file, variant: "patched")
             if file.mode == 0o644 {
