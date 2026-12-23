@@ -161,13 +161,9 @@ struct UninstallSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             header("trash", "Uninstall", "Choose what to remove. Downloaded installer zips stay where they are.")
-            GroupBox {
-                ClearDataList(isOn: { item in
-                    Binding(get: { selection.contains(item) },
-                            set: { if $0 { selection.insert(item) } else { selection.remove(item) } })
-                }, disabled: false)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(4)
+            ClearDataList { item in
+                Binding(get: { selection.contains(item) },
+                        set: { if $0 { selection.insert(item) } else { selection.remove(item) } })
             }
             HStack {
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)

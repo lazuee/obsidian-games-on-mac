@@ -106,13 +106,10 @@ struct ClearDataView: View {
         VStack(alignment: .leading, spacing: 14) {
             header("trash", "Clear Data",
                    "Quit the game first. Remove closes Obsidian Games, then removes what you check.")
-            GroupBox {
-                ClearDataList(isOn: { item in
-                    Binding(get: { runner.window.selection.contains(item) }, set: { _ in runner.send(.toggle(item)) })
-                }, disabled: !window.choosing)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(4)
+            ClearDataList { item in
+                Binding(get: { runner.window.selection.contains(item) }, set: { _ in runner.send(.toggle(item)) })
             }
+            .disabled(!window.choosing)
             if window.progress.phase.isEmpty {
                 Text(window.selection.contains(.game)
                      ? "The installer opens afterward." : "Obsidian Games opens again afterward.")

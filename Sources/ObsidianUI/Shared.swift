@@ -94,34 +94,33 @@ package struct ProgressBox: View {
 /// One checkbox for each kind of data, with what it holds and its size on disk.
 package struct ClearDataList: View {
     let isOn: (DataItem) -> Binding<Bool>
-    let disabled: Bool
     @State private var sizes: [DataItem: Int64] = [:]
 
-    package init(isOn: @escaping (DataItem) -> Binding<Bool>, disabled: Bool) {
-        self.isOn = isOn
-        self.disabled = disabled
-    }
+    package init(isOn: @escaping (DataItem) -> Binding<Bool>) { self.isOn = isOn }
 
     package var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            ForEach(DataItem.allCases, id: \.self) { item in
-                Toggle(isOn: isOn(item)) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 6) {
-                            Text(item.title).font(.headline)
-                            if let size = sizes[item] {
-                                Text(size > 0 ? ByteCountFormatter.string(fromByteCount: size, countStyle: .file) : "Empty")
-                                    .font(.callout).foregroundStyle(.secondary)
+        GroupBox {
+            VStack(alignment: .leading, spacing: 10) {
+                ForEach(DataItem.allCases, id: \.self) { item in
+                    Toggle(isOn: isOn(item)) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 6) {
+                                Text(item.title).font(.headline)
+                                if let size = sizes[item] {
+                                    Text(size > 0 ? ByteCountFormatter.string(fromByteCount: size, countStyle: .file) : "Empty")
+                                        .font(.callout).foregroundStyle(.secondary)
+                                }
                             }
+                            Text(item.detail).font(.callout).foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
-                        Text(item.detail).font(.callout).foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
                     }
+                    .toggleStyle(.checkbox)
                 }
-                .toggleStyle(.checkbox)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(4)
         }
-        .disabled(disabled)
         .task {
             let locations = Paths.locations
             sizes = await Task.detached(priority: .utility) {
