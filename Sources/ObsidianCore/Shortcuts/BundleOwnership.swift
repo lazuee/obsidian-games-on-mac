@@ -33,7 +33,7 @@ extension AppBundles {
         let contents = path.appending(path: "Contents")
         let plist = contents.appending(path: "Info.plist")
         guard !contents.isLink, !plist.isLink, !contents.appending(path: "MacOS").isLink else { throw conflict }
-        let info = NSDictionary(contentsOf: plist)
+        let info = BundleInfo.plist(of: path)
         if let owner = info?["CFBundleIdentifier"] as? String {
             guard owner == id else { throw conflict }
             return

@@ -49,11 +49,10 @@ struct EngineWine: Wine {
             let named = locations.launcher.appending(path: "Contents/MacOS/\(BundleInfo.launcherProgram)")
             let useBundle = engine.descriptor.validLoader(named)
             let app = useBundle ? locations.launcher : locations.bottle
-            let info = NSDictionary(contentsOf: app.appending(path: "Contents/Info.plist"))
             try Settings(locations).apply(to: &env, engine: engine.descriptor.name)
             env.merge([
                 "PATH": layout.wine.parent.path + ":" + (env["PATH"] ?? "/usr/bin:/bin"),
-                "WINEPRELOADERAPPNAME": info?["CFBundleName"] as? String ?? BundleInfo.appName,
+                "WINEPRELOADERAPPNAME": BundleInfo.plist(of: app)?["CFBundleName"] as? String ?? BundleInfo.appName,
                 "WINE_MAC_APP_BUNDLE": app.path, "WINE_MAC_MTLD3D_WRITER": locations.writer.path,
                 "WINE_MAC_LAUNCHER_CONFIG": locations.config.path,
                 "WINE_MAC_UPDATE_APP": BundleInfo.helper(in: build.installedApp).path,

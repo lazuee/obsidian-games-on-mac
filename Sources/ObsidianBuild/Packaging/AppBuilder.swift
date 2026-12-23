@@ -4,7 +4,6 @@ import ObsidianCore
 /// Compiles the package's executables with SwiftPM and assembles the app
 /// bundle, then checks the result before it replaces the build or the install.
 struct AppBuilder {
-    static let name = BundleInfo.appName
     private static let executables = [BundleInfo.executable, HelperRole.cli.rawValue]
 
     let output: URL
@@ -18,10 +17,14 @@ struct AppBuilder {
         tools.selectXcode()
     }
 
-    static func app(in output: URL) -> URL { output.appending(path: "\(name).app") }
+    static func app(in output: URL) -> URL { output.appending(path: "\(BundleInfo.appName).app") }
 
     static func locked<T>(_ app: URL, _ body: () throws -> T) throws -> T {
         try Files.locked(app, "Another app build is running.", body)
+    }
+
+    private static func helperTool(in app: URL) -> URL {
+        BundleInfo.helper(in: app).appending(path: "Contents/MacOS/\(BundleInfo.helperExecutable)")
     }
 
     func build(install: Bool) throws {
@@ -67,13 +70,9 @@ struct AppBuilder {
         try frameworks.makeDirectory()
         try tools.run("/usr/bin/ditto", [bin.appending(path: "Sparkle.framework").path,
                                          frameworks.appending(path: "Sparkle.framework").path])
-        try Self.plist(for: build).write(to: contents.appending(path: "Info.plist"))
-        try Files.write("APPL????", to: contents.appending(path: "PkgInfo"))
-        let helper = BundleInfo.helper(in: app).appending(path: "Contents")
-        try Files.copy(bin.appending(path: BundleInfo.helperExecutable),
-                       to: helper.appending(path: "MacOS/\(BundleInfo.helperExecutable)"), mode: 0o755)
-        try Self.helperPlist(for: build).write(to: helper.appending(path: "Info.plist"))
-        try Files.write("APPL????", to: helper.appending(path: "PkgInfo"))
+        try BundleInfo.write(Self.plist(for: build), to: app)
+        try Files.copy(bin.appending(path: BundleInfo.helperExecutable), to: Self.helperTool(in: app), mode: 0o755)
+        try BundleInfo.write(Self.helperPlist(for: build), to: BundleInfo.helper(in: app))
         for icon in Icon.allCases { try compile(icon, into: icon.folder(in: resources)) }
         try Prebuilt.verified(build) { try copyPrebuilt(into: resources.appending(path: "prebuilt")) }
         // The winemac updater in v1.0.0 and v1.0.1 (the old patch 028) runs this path with /bin/bash.
@@ -121,21 +120,10 @@ struct AppBuilder {
         }
     }
 
-    /// The app's Info.plist. BundleInfo also feeds the bundles the app
-    /// generates, so they cannot disagree.
     static func plist(for build: Build) throws -> Data {
-        try PropertyListSerialization.data(fromPropertyList: info(build), format: .xml, options: 0)
-    }
-
-    private static func info(_ build: Build) -> [String: Any] {
-        [
-            "CFBundleExecutable": BundleInfo.executable, "CFBundleIdentifier": BundleInfo.installerID,
-            "CFBundleName": name, "CFBundleDisplayName": name, "CFBundlePackageType": "APPL",
-            "CFBundleInfoDictionaryVersion": "6.0", "CFBundleDevelopmentRegion": "en",
-            "CFBundleShortVersionString": build.version, "CFBundleVersion": build.buildNumber,
-            "CFBundleSupportedPlatforms": ["MacOSX"],
-            "CFBundleIconFile": Icon.app.rawValue, "CFBundleIconName": Icon.app.rawValue,
-            "LSArchitecturePriority": ["arm64"], "LSMinimumSystemVersion": BundleInfo.minimumSystem,
+        try BundleInfo.data(BundleInfo.plist(id: BundleInfo.installerID, name: BundleInfo.appName,
+                                             executable: BundleInfo.executable, icon: .app, build: build, own: [
+            "CFBundleDisplayName": BundleInfo.appName, "CFBundleSupportedPlatforms": ["MacOSX"],
             "LSApplicationCategoryType": "public.app-category.utilities",
             "NSHighResolutionCapable": true, "NSDownloadsFolderUsageDescription": BundleInfo.downloadsUsage,
             "NSDesktopFolderUsageDescription": BundleInfo.desktopUsage,
@@ -144,24 +132,19 @@ struct AppBuilder {
             // Only the launcher's Check for Updates… (patch 027) starts Sparkle.
             "SUFeedURL": BundleInfo.feedURL, "SUPublicEDKey": BundleInfo.updateKey,
             "SUEnableAutomaticChecks": false, "SUVerifyUpdateBeforeExtraction": true,
-        ]
+        ]))
     }
 
     /// Sparkle reads the feed, key and version from the outer app, the host bundle it updates.
     static func helperPlist(for build: Build) throws -> Data {
-        try PropertyListSerialization.data(fromPropertyList: [
-            "CFBundleExecutable": BundleInfo.helperExecutable, "CFBundleIdentifier": BundleInfo.helperID,
-            "CFBundleName": "\(name) Helper", "CFBundlePackageType": "APPL",
-            "CFBundleInfoDictionaryVersion": "6.0", "CFBundleDevelopmentRegion": "en",
-            "CFBundleShortVersionString": build.version, "CFBundleVersion": build.buildNumber,
-            "LSArchitecturePriority": ["arm64"], "LSMinimumSystemVersion": BundleInfo.minimumSystem,
-            "NSHighResolutionCapable": true, "LSUIElement": true,
-        ] as [String: Any], format: .xml, options: 0)
+        try BundleInfo.data(BundleInfo.plist(id: BundleInfo.helperID, name: "\(BundleInfo.appName) Helper",
+                                             executable: BundleInfo.helperExecutable, build: build,
+                                             own: ["NSHighResolutionCapable": true, "LSUIElement": true]))
     }
 
     /// The Info.plist of an app this tool built, nil for any other app.
-    static func info(of app: URL) -> NSDictionary? {
-        let info = NSDictionary(contentsOf: app.appending(path: "Contents/Info.plist"))
+    static func info(of app: URL) -> [String: Any]? {
+        let info = BundleInfo.plist(of: app)
         return info?["CFBundleIdentifier"] as? String == BundleInfo.installerID ? info : nil
     }
 
@@ -173,8 +156,7 @@ struct AppBuilder {
             try populate(stage)
             try tools.run("/usr/bin/codesign", ["--verify", "--strict", "--deep", stage.path])
             let bin = stage.appending(path: "Contents/MacOS")
-            let helper = BundleInfo.helper(in: stage).appending(path: "Contents/MacOS/\(BundleInfo.helperExecutable)")
-            for tool in Self.executables.map({ bin.appending(path: $0) }) + [helper] {
+            for tool in Self.executables.map({ bin.appending(path: $0) }) + [Self.helperTool(in: stage)] {
                 guard try tools.output("/usr/bin/lipo", ["-archs", tool.path]) == "arm64" else {
                     throw Failure("Unexpected architecture for \(tool.lastPathComponent).")
                 }

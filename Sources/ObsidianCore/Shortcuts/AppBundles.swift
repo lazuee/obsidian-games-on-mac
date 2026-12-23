@@ -24,8 +24,7 @@ struct AppBundles {
     static func ownsLegacyLauncher(in locations: Locations) -> Bool {
         let old = locations.legacyLauncher
         return !old.isLink && old.appending(path: "Contents/MacOS/\(BundleInfo.launcherProgram)").executable &&
-            NSDictionary(contentsOf: old.appending(path: "Contents/Info.plist"))?["CFBundleIdentifier"] as? String
-            == BundleInfo.launcherID
+            BundleInfo.plist(of: old)?["CFBundleIdentifier"] as? String == BundleInfo.launcherID
     }
 
     let locations: Locations
@@ -49,24 +48,17 @@ struct AppBundles {
     }
 
     private var metadata: [String: Any] {
-        var result: [String: Any] = [
-            "CFBundleName": name, "CFBundleDisplayName": name, "CFBundleIdentifier": id,
-            "CFBundleExecutable": helperRole.rawValue,
-            "CFBundlePackageType": "APPL", "CFBundleInfoDictionaryVersion": "6.0",
-            "CFBundleShortVersionString": build.version, "CFBundleVersion": build.buildNumber,
-            "CFBundleDevelopmentRegion": "en", "LSMinimumSystemVersion": BundleInfo.minimumSystem,
-            "CFBundleIconFile": icon.rawValue, "CFBundleIconName": icon.rawValue, "LSArchitecturePriority": ["arm64"],
-        ]
+        var own: [String: Any] = ["CFBundleDisplayName": name]
         if loader == nil {
-            result["LSUIElement"] = true
+            own["LSUIElement"] = true
         } else {
-            result["OGHelperSHA256"] = toolHash
-            result["NSHighResolutionCapable"] = true
-            result["NSHumanReadableCopyright"] = BundleInfo.copyright
-            result["LSApplicationCategoryType"] = "public.app-category.utilities"
+            own["OGHelperSHA256"] = toolHash
+            own["NSHighResolutionCapable"] = true
+            own["NSHumanReadableCopyright"] = BundleInfo.copyright
+            own["LSApplicationCategoryType"] = "public.app-category.utilities"
         }
-        for (key, value) in extra { result[key] = value }
-        return result
+        return BundleInfo.plist(id: id, name: name, executable: helperRole.rawValue, icon: icon, build: build,
+                                own: own.merging(extra) { $1 })
     }
 
     var helperRole: HelperRole { loader == nil ? .bottle : .shortcut }
@@ -80,7 +72,7 @@ struct AppBundles {
     private func drift() -> [String] {
         let plist = path.appending(path: "Contents/Info.plist")
         let label = locations.label(plist)
-        guard let have = NSDictionary(contentsOf: plist) as? [String: Any] else { return ["Missing: \(label)"] }
+        guard let have = BundleInfo.plist(of: path) else { return ["Missing: \(label)"] }
         var wanted = metadata
         // A checkout build and a release need not have byte-identical Swift
         // executables. Compare those copies against the bottle's installed helper.
@@ -135,13 +127,11 @@ struct AppBundles {
     }
 
     private func write(to dest: URL) throws {
-        let contents = dest.appending(path: "Contents")
         let assets = resources(in: dest)
         try assets.makeDirectory()
         let tool = helperRole.executable(in: dest)
         try Files.copy(build.tool, to: tool, mode: 0o755)
-        let data = try PropertyListSerialization.data(fromPropertyList: metadata, format: .xml, options: 0)
-        try data.write(to: contents.appending(path: "Info.plist"), options: .atomic)
+        try BundleInfo.write(BundleInfo.data(metadata), to: dest, pkgInfo: loader != nil)
         let source = assetFolder.appending(path: icon.icns).exists ? assetFolder : resources(in: path)
         for name in icon.files {
             let file = source.appending(path: name)
@@ -167,7 +157,6 @@ struct AppBundles {
                 try app.checkOwner()
                 try locations.checkReplacement(of: app.path)
                 try app.write(to: stage)
-                try Files.write("APPL????", to: stage.appending(path: "Contents/PkgInfo"))
                 for (link, target) in app.links(at: stage) {
                     try Files.fm.createSymbolicLink(at: link, withDestinationURL: target)
                 }

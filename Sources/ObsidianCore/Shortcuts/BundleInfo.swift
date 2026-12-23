@@ -49,6 +49,36 @@ package enum BundleInfo {
         app.appending(path: "Contents/Helpers/\(appName) Helper.app")
     }
 
+    /// An Info.plist: the keys every bundle has, then the bundle's `own`.
+    package static func plist(id: String, name: String, executable: String, icon: Icon? = nil, build: Build,
+                              own: [String: Any]) -> [String: Any] {
+        var result: [String: Any] = [
+            "CFBundleIdentifier": id, "CFBundleName": name, "CFBundleExecutable": executable,
+            "CFBundlePackageType": "APPL", "CFBundleInfoDictionaryVersion": "6.0", "CFBundleDevelopmentRegion": "en",
+            "CFBundleShortVersionString": build.version, "CFBundleVersion": build.buildNumber,
+            "LSArchitecturePriority": ["arm64"], "LSMinimumSystemVersion": minimumSystem,
+        ]
+        if let icon { result.merge(["CFBundleIconFile": icon.rawValue, "CFBundleIconName": icon.rawValue]) { $1 } }
+        return result.merging(own) { $1 }
+    }
+
+    package static func data(_ plist: [String: Any]) throws -> Data {
+        try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+    }
+
+    /// Writes an app's Info.plist, and the PkgInfo that every app but the bottle has.
+    package static func write(_ plist: Data, to app: URL, pkgInfo: Bool = true) throws {
+        let contents = app.appending(path: "Contents")
+        try contents.makeDirectory()
+        try plist.write(to: contents.appending(path: "Info.plist"), options: .atomic)
+        if pkgInfo { try Files.write("APPL????", to: contents.appending(path: "PkgInfo")) }
+    }
+
+    /// The Info.plist of an app on disk.
+    package static func plist(of app: URL) -> [String: Any]? {
+        NSDictionary(contentsOf: app.appending(path: "Contents/Info.plist")) as? [String: Any]
+    }
+
     /// The app's UserDefaults keys.
     package enum Defaults {
         package static let lastLaunchFailure = "lastLaunchFailure"
