@@ -8,8 +8,8 @@ private func withData(_ body: (Installer, Locations) throws -> Void) throws {
         let installer = try bottle.with(FakeWine(bottle.locations))
         let locations = installer.locations
         try AppBundles.writeBottle(in: locations, build: installer.build)
-        try LauncherData(locations: locations).link()
-        try Files.write("signed in", to: LauncherData(locations: locations).mac.appending(path: "settings.json"))
+        try SharedData(locations: locations).account.link()
+        try Files.write("signed in", to: SharedData(locations: locations).account.mac.appending(path: "settings.json"))
         try Files.write("1.0\n", to: locations.ready)
         try Files.write("MAX_FPS=60\n", to: locations.config)
         try Files.write("engine", to: locations.downloads.appending(path: "engine.tar.xz"))
@@ -33,7 +33,7 @@ private func withData(_ body: (Installer, Locations) throws -> Void) throws {
 
 @Test func eachItemRemovesOnlyItsOwnFiles() throws {
     let kept: [DataItem: (Locations) -> URL] = [
-        .game: { $0.prefix }, .profile: { LauncherData(locations: $0).mac }, .settings: { $0.config },
+        .game: { $0.prefix }, .profile: { SharedData(locations: $0).account.mac }, .settings: { $0.config },
         .downloads: { $0.downloads }, .caches: { $0.cache.appending(path: "d3dcompiler") }, .logs: { $0.log },
     ]
     for item in DataItem.allCases {
@@ -48,7 +48,7 @@ private func withData(_ body: (Installer, Locations) throws -> Void) throws {
 
 @Test func removingTheGameKeepsTheAccountForTheNextInstall() throws {
     try withData { installer, locations in
-        let profile = LauncherData(locations: locations).mac.appending(path: "settings.json")
+        let profile = SharedData(locations: locations).account.mac.appending(path: "settings.json")
         try installer.perform(.clearData([.game]))
         #expect(!locations.bottle.exists && !locations.ready.exists)
         #expect(try String(contentsOf: profile, encoding: .utf8) == "signed in")
@@ -57,7 +57,7 @@ private func withData(_ body: (Installer, Locations) throws -> Void) throws {
 
 @Test func removingTheAccountWithTheBottleKeptSignsOut() throws {
     try withData { installer, locations in
-        let data = LauncherData(locations: locations)
+        let data = SharedData(locations: locations).account
         try installer.perform(.clearData([.profile]))
         #expect(!data.mac.exists)
         #expect(locations.ready.exists)
@@ -66,7 +66,7 @@ private func withData(_ body: (Installer, Locations) throws -> Void) throws {
         #expect(try Files.fm.contentsOfDirectory(atPath: data.windows.path).isEmpty)
     }
     try withData { installer, locations in
-        let data = LauncherData(locations: locations)
+        let data = SharedData(locations: locations).account
         try Files.fm.removeItem(at: data.windows)
         try Files.write("older", to: data.windows.appending(path: "settings.json"))
         try installer.perform(.clearData([.profile]))

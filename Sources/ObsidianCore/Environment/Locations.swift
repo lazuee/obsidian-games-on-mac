@@ -68,8 +68,8 @@ package struct Locations: Sendable, Equatable {
     // put normally separate data inside a managed directory.
     func checkReplacement(of directory: URL) throws {
         guard directory.isDirectory else { return }
-        let launcherData = LauncherData(locations: self)
-        for data in [support, prefix, game, client, launcherData.mac, launcherData.windows, downloads] {
+        let account = SharedData(locations: self).account
+        for data in [support, prefix, game, client, account.mac, account.windows, downloads] {
             try Files.requireOutside(data, of: directory)
         }
     }

@@ -48,7 +48,7 @@ package enum DataItem: String, CaseIterable, Comparable, Sendable {
         let found: [URL]
         switch self {
         case .game: found = [locations.bottle]
-        case .profile: found = [LauncherData(locations: locations).mac]
+        case .profile: found = [SharedData(locations: locations).account.mac]
         case .settings: found = [locations.config]
         case .downloads: found = Self.ownsDownloads(locations) ? [locations.downloads] : []
         case .caches:
@@ -81,7 +81,7 @@ extension Installer {
         if locations.bottle.exists { try wine.requireStopped() }
         if items.contains(.game) {
             if locations.bottle.exists {
-                try LauncherData(locations: locations).preserveBeforeRemoval()
+                try SharedData(locations: locations).preserveBeforeRemoval()
                 report.step("Removing the engine, prefix and game files")
                 try Files.fm.removeItem(at: locations.bottle)
             }
@@ -110,7 +110,7 @@ extension Installer {
     /// The profile moves out of the prefix the first time the launcher opens, leaving a link.
     /// A kept bottle that predates that move still holds it in the prefix.
     private func removeProfile() throws {
-        let data = LauncherData(locations: locations)
+        let data = SharedData(locations: locations).account
         report.step("Removing the launcher account")
         if data.mac.exists || data.mac.isLink { try Files.fm.removeItem(at: data.mac) }
         if data.windows.isDirectory && !data.windows.isLink { try Files.fm.removeItem(at: data.windows) }

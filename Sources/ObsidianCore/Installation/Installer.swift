@@ -55,7 +55,7 @@ package struct Installer: Sendable {
         try locked {
             let launcher = try LaunchGate.verdict(from: entry, launcher: Registry(locations).launcher,
                                                   engineUsable: engine.issue == nil && Prefix.isIntel(locations.prefix)).get()
-            try LauncherData(locations: locations).link()
+            try SharedData(locations: locations).account.link()
             try wine.execute(.launcher(executable: launcher))
         }
     }
