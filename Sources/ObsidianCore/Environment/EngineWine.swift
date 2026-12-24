@@ -51,6 +51,9 @@ struct EngineWine: Wine {
             try Settings(locations).apply(to: &env, engine: engine.descriptor.name)
             env.merge([
                 "PATH": layout.wine.parent.path + ":" + (env["PATH"] ?? "/usr/bin:/bin"),
+                // The game's folder is a link. Without PWD, Wine resolves it and starts the
+                // launcher in Z: instead of C:\ObsidianGames.
+                "PWD": exe.parent.path,
                 "WINEPRELOADERAPPNAME": BundleInfo.plist(of: app)?["CFBundleName"] as? String ?? BundleInfo.appName,
                 "WINE_MAC_APP_BUNDLE": app.path, "WINE_MAC_MTLD3D_WRITER": locations.writer.path,
                 "WINE_MAC_LAUNCHER_CONFIG": locations.config.path,

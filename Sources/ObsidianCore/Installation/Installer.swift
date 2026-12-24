@@ -2,7 +2,7 @@ import Foundation
 
 package enum Action: Equatable, Sendable {
     case engine, game(URL), configure, patches, sync, uninstall
-    /// Removes what the user chose. Uninstall is the game and the settings.
+    /// Removes what the user chose. Uninstall is the engine and the settings.
     case clearData(Set<DataItem>)
     /// Zips the logs to the Desktop. Its done event carries the zip's path,
     /// for the caller to show.
@@ -54,8 +54,13 @@ package struct Installer: Sendable {
     package func launch(from entry: LaunchEntry) throws -> Never {
         try locked {
             let launcher = try LaunchGate.verdict(from: entry, launcher: Registry(locations).launcher,
-                                                  engineUsable: engine.issue == nil && Prefix.isIntel(locations.prefix)).get()
-            try LauncherData(locations: locations).link()
+                                                  engineUsable: engine.issue == nil && Prefix.isUsable(locations.prefix)).get()
+            let shared = SharedData(locations: locations)
+            try shared.account.link()
+            // A running game would lose its files for a moment, and Wine the registry
+            // changes it hasn't saved. The next launch moves them. Unlike wineRunning,
+            // a process list that can't be read counts as running.
+            if (try? wine.processes().isEmpty) == true { shared.linkGame(explain: report.log) }
             try wine.execute(.launcher(executable: launcher))
         }
     }
@@ -89,7 +94,8 @@ package struct Installer: Sendable {
             }
         case .uninstall: try run(action, owning: .removal) { try clear(DataItem.uninstall) }
         case .clearData(let items):
-            let owning: AppBundles.Ownership = items.contains(.game) ? .removal : items.contains(.profile) ? .bottle : .nothing
+            let owning: AppBundles.Ownership = items.contains(.engine) ? .removal
+                : items.isDisjoint(with: [.game, .profile]) ? .nothing : .bottle
             try run(action, owning: owning) { try clear(items) }
         case .copyScripts(let files):
             try run(action, owning: .bottle) { try ResourceSync.copyScripts(files, in: locations) }
@@ -129,7 +135,7 @@ package struct Installer: Sendable {
         try wine.recoverBottle()
         report.step("Checking the app's prebuilt files")
         try engine.verifyPrebuilt()
-        guard engine.issue == nil, Prefix.isIntel(locations.prefix) else {
+        guard engine.issue == nil, Prefix.isUsable(locations.prefix) else {
             throw Failure("The engine is missing or its original files do not match. Choose Install Engine.")
         }
         report.step("Patching the Wine engine")

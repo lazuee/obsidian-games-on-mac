@@ -147,7 +147,7 @@ struct StepRow: View {
     }
 }
 
-/// Uninstall…: what Clear Data offers, starting from what Uninstall always removed.
+/// Uninstall…: what Clear Data offers, starting from what `ogctl uninstall` removes.
 struct UninstallSheet: View {
     let remove: (Set<DataItem>) -> Void
     @Environment(\.dismiss) private var dismiss

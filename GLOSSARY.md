@@ -7,8 +7,9 @@ the Obsidian Games launcher.
 
 **Locations**:
 Where one user's install lives: their home folder, the support folder (holding
-the bottle, settings and the ready marker), the logs, the cache, and the macOS
-cache folder that the game's Metal shaders share with other apps.
+the bottle, the shared data, settings and the ready marker), the logs, the
+cache, and the macOS cache folder that the game's Metal shaders share with
+other apps.
 _Avoid_: Paths, bottle (for the whole set)
 
 **Bottle**:
@@ -22,9 +23,15 @@ installed over it.
 _Avoid_: Wine (alone), runtime
 
 **Prefix**:
-The Windows environment inside the bottle where the game and launcher are
-installed.
+The Windows environment inside the bottle. The game and launcher run from it,
+through links to the shared data.
 _Avoid_: Wine prefix (when unambiguous), drive
+
+**Shared data**:
+What outlives the engine and its prefix: the launcher's account in `data/`, the
+game in `game/` and Wine's registry files in `registry/`, all in the support
+folder. The prefix only links to them.
+_Avoid_: Launcher data (for the game), profile (for the whole set)
 
 **Build**:
 The app this process runs from: its version, the prebuilt files, patches and

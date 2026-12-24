@@ -23,9 +23,12 @@ extension Installer {
         }
 
         try AppBundles.writeBottle(in: locations, build: build)
+        let shared = SharedData(locations: locations)
         if locations.prefix.appending(path: "drive_c").isDirectory {
-            // Never stage or replace an existing prefix containing the user's game.
+            // Never stage or replace an existing prefix. It can still hold the user's game.
             report.step("Updating the Wine prefix")
+            // Clears links to a damaged registry before Wine loads it. linkGame reports a failure.
+            try? shared.registry.link()
             try boot(locations.prefix, existing: true)
         } else {
             report.step("Creating the Wine prefix (a minute)")
@@ -35,10 +38,14 @@ extension Installer {
                 throw Failure("Cannot replace the existing prefix at \(locations.prefix.path).")
             }
             try Files.publishNewDirectory(locations.prefix) { stage in
+                // wineboot adds what this engine needs to a kept registry.
+                try? shared.registry(in: stage).link()
                 try boot(stage, existing: false)
                 guard Prefix.isIntel(stage) else { throw Failure("Wine did not create an x86_64 prefix.") }
             }
         }
+        // A game kept from an earlier bottle is back before configure() looks for it.
+        shared.linkGame(explain: report.warn)
         try Settings.writeDefaults(locations)
         try engine.writeStamp()
         report.step("Checking the Wine engine and prefix")
@@ -77,7 +84,7 @@ extension Installer {
     }
 
     func verifyEngine() throws {
-        guard engine.issue == nil, Prefix.isIntel(locations.prefix), engine.unpatched().isEmpty else {
+        guard engine.issue == nil, Prefix.isUsable(locations.prefix), engine.unpatched().isEmpty else {
             throw Failure("Wine or its prefix did not pass verification. See \(locations.log.path).")
         }
     }

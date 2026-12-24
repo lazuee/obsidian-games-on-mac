@@ -111,8 +111,8 @@ struct ClearDataView: View {
             }
             .disabled(!window.choosing)
             if window.progress.phase.isEmpty {
-                Text(window.selection.contains(.game)
-                     ? "The installer opens afterward." : "Obsidian Games opens again afterward.")
+                Text(window.selection.isDisjoint(with: [.engine, .game])
+                     ? "Obsidian Games opens again afterward." : "The installer opens afterward.")
                     .font(.callout).foregroundStyle(.secondary)
             } else {
                 ProgressBox(window.progress, busy: window.phase == .closing || window.phase == .clearing)

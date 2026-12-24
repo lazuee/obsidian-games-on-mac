@@ -100,4 +100,11 @@ enum Prefix {
         guard let pe = try? PEFile(url: kernel) else { return false }
         return pe.machine == .x64 && pe.is64Bit && pe.isDLL
     }
+
+    /// Whether Wine can run it as it is. It would start an empty registry without
+    /// system.reg, and a 32-bit prefix with a damaged one. It never saves over a damaged
+    /// user.reg, so a sync could not take. Install Engine makes new files.
+    static func isUsable(_ prefix: URL) -> Bool {
+        isIntel(prefix) && ["system.reg", "user.reg"].allSatisfy { SharedRegistry.isValid(prefix.appending(path: $0)) }
+    }
 }

@@ -2,7 +2,9 @@ import Foundation
 
 /// What Clear Data can remove, each a group of files this app created.
 package enum DataItem: String, CaseIterable, Comparable, Sendable {
-    /// The bottle: engine, Wine prefix and game files.
+    /// The bottle: engine and Wine prefix.
+    case engine
+    /// The launcher, the game and what they keep in the user's profile.
     case game
     /// The launcher's account and sign-in.
     case profile
@@ -14,8 +16,9 @@ package enum DataItem: String, CaseIterable, Comparable, Sendable {
     case caches
     case logs
 
-    /// What Uninstall removes. The profile survives it, so a reinstall stays signed in.
-    package static let uninstall: Set<DataItem> = [.game, .settings]
+    /// What Uninstall removes. The game and the profile survive it, so a reinstall
+    /// needs only the engine and stays signed in.
+    package static let uninstall: Set<DataItem> = [.engine, .settings]
 
     package static func < (lhs: Self, rhs: Self) -> Bool {
         allCases.firstIndex(of: lhs)! < allCases.firstIndex(of: rhs)!
@@ -23,7 +26,8 @@ package enum DataItem: String, CaseIterable, Comparable, Sendable {
 
     package var title: String {
         switch self {
-        case .game: "Game and Wine engine"
+        case .engine: "Wine engine"
+        case .game: "Game files"
         case .profile: "Launcher account"
         case .settings: "Settings"
         case .downloads: "Downloaded engine"
@@ -34,7 +38,8 @@ package enum DataItem: String, CaseIterable, Comparable, Sendable {
 
     package var detail: String {
         switch self {
-        case .game: "The engine, the Wine prefix and the game's files. You'll need to install them again."
+        case .engine: "The engine and the Wine prefix. You can install them again without reinstalling the game."
+        case .game: "The launcher, the game and their data. You'll need the game's installer again."
         case .profile: "Your sign-in and launcher data. You'll need to sign in again."
         case .settings: "The frame limit, HDR and Wine options, and the app's preferences."
         case .downloads: "The Wine engine download. Installing the engine downloads it again."
@@ -45,10 +50,12 @@ package enum DataItem: String, CaseIterable, Comparable, Sendable {
 
     /// The files and folders the item removes, as they exist now.
     package func targets(in locations: Locations) -> [URL] {
+        let shared = SharedData(locations: locations)
         let found: [URL]
         switch self {
-        case .game: found = [locations.bottle]
-        case .profile: found = [LauncherData(locations: locations).mac]
+        case .engine: found = [locations.bottle]
+        case .game: found = [shared.gameRoot] + shared.game.filter(\.inPrefix).map(\.windows)
+        case .profile: found = shared.account.files
         case .settings: found = [locations.config]
         case .downloads: found = Self.ownsDownloads(locations) ? [locations.downloads] : []
         case .caches:
@@ -62,7 +69,10 @@ package enum DataItem: String, CaseIterable, Comparable, Sendable {
 
     /// Bytes on disk.
     package func size(in locations: Locations) -> Int64 {
-        targets(in: locations).reduce(0) { $0 + ShaderCache.size(of: $1) }
+        let bytes = targets(in: locations).reduce(0) { $0 + ShaderCache.size(of: $1) }
+        guard self == .engine else { return bytes }
+        // What the bottle still holds of the game and the profile isn't the engine's.
+        return SharedData(locations: locations).folders.filter(\.inPrefix).reduce(bytes) { $0 - ShaderCache.size(of: $1.windows) }
     }
 
     /// OG_DOWNLOADS can name a folder of the user's own, such as ~/Downloads.
@@ -79,22 +89,28 @@ extension Installer {
         report.send(.phase("Removing"))
         // The launcher writes its profile and logs, and the game reads the caches.
         if locations.bottle.exists { try wine.requireStopped() }
-        if items.contains(.game) {
+        let shared = SharedData(locations: locations)
+        if items.contains(.game), !items.contains(.engine), let folder = shared.gameLeftInBottle {
+            throw Failure("The game is in \(folder.path), which is part of the Wine engine. To remove it, remove the Wine engine too.")
+        }
+        if items.contains(.engine) {
             if locations.bottle.exists {
-                try LauncherData(locations: locations).preserveBeforeRemoval()
-                report.step("Removing the engine, prefix and game files")
+                try shared.preserveBeforeRemoval(keepingGame: !items.contains(.game))
+                report.step("Removing the Wine engine")
                 try Files.fm.removeItem(at: locations.bottle)
             }
             try removeLegacyFiles()
+        }
+        for item in [DataItem.game, .profile, .settings, .downloads, .caches] where items.contains(item) {
+            let targets = item.targets(in: locations)
+            if !targets.isEmpty { report.step("Removing the \(item.title.lowercased())") }
+            for target in targets { try Files.fm.removeItem(at: target) }
+        }
+        // The marker stays with a kept game, which then needs only an engine.
+        if items.contains(.game) || (items.contains(.engine) && !shared.keepsGame) {
             try Files.removeFile(locations.ready)
         }
-        if items.contains(.profile) { try removeProfile() }
-        for item in [DataItem.settings, .downloads, .caches] where items.contains(item) {
-            for target in item.targets(in: locations) {
-                report.step("Removing \(target.lastPathComponent)")
-                try Files.fm.removeItem(at: target)
-            }
-        }
+        if !locations.bottle.exists { try shared.removeUnused() }
         if items.contains(.downloads) && !DataItem.ownsDownloads(locations) && locations.downloads.exists {
             report.warn("Kept \(locations.downloads.path): it isn't in the app's cache folder.")
         }
@@ -105,15 +121,6 @@ extension Installer {
             try Files.fm.removeItem(at: locations.logs)
         }
         rmdir(locations.support.path)
-    }
-
-    /// The profile moves out of the prefix the first time the launcher opens, leaving a link.
-    /// A kept bottle that predates that move still holds it in the prefix.
-    private func removeProfile() throws {
-        let data = LauncherData(locations: locations)
-        report.step("Removing the launcher account")
-        if data.mac.exists || data.mac.isLink { try Files.fm.removeItem(at: data.mac) }
-        if data.windows.isDirectory && !data.windows.isLink { try Files.fm.removeItem(at: data.windows) }
     }
 }
 

@@ -125,6 +125,8 @@ extension Installer {
         try wine.requireStopped()
         try engine.verifyPrebuilt()
         try verifyEngine()
+        // Before the setup, so its files are never in the bottle.
+        SharedData(locations: locations).linkGame(explain: report.warn)
         try Setup.withInstaller(file, in: locations, report: report) { setup in
             report.step("Running the Obsidian Games setup")
             try locations.build.makeDirectory()

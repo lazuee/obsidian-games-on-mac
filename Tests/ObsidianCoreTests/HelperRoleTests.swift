@@ -100,7 +100,7 @@ private let game = HelperInvocation.perform(.game(URL(filePath: "a b.exe").stand
 @Test func clearDataTakesAllOrTheItemsByName() throws {
     #expect(try invocation("ogctl", ["clear-data", "all"]) == .perform(.clearData(Set(DataItem.allCases))))
     #expect(try invocation("ogctl", ["clear-data", "logs", "caches", "logs"]) == .perform(.clearData([.logs, .caches])))
-    let names = "game, profile, settings, downloads, caches, logs"
+    let names = "engine, game, profile, settings, downloads, caches, logs"
     for (args, message) in [([String](), "Name what to clear: all, or any of \(names)."),
                             (["all", "logs"], "Unknown data: all. Choose all, or any of \(names)."),
                             (["Logs"], "Unknown data: Logs. Choose all, or any of \(names).")] {

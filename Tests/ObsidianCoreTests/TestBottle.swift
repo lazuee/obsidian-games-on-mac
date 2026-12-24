@@ -50,6 +50,7 @@ func withBottle(legacy: [String: [String]] = [:], legacyConfig: String = "",
     let kernel = locations.prefix.appending(path: "drive_c/windows/system32/kernel32.dll")
     try kernel.parent.makeDirectory()
     try peImage(machine: 0x8664, characteristics: 0x2022, magic: 0x20b).write(to: kernel)
+    try FakeWine.startRegistry(in: locations.prefix)
     let installer = try Installer(locations, .release(in: home, engine: descriptor))
     try installer.engine.patch()
     try installer.engine.writeStamp()
